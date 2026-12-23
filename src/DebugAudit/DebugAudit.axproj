@@ -1,0 +1,40 @@
+{
+  "$schema": "https://axiom-lang.local/schema/axproj-1.0.json",
+  "name": "Axiom.BCL.DebugAudit",
+  "version": "1.0.0",
+  "description": "AXIOM-only BCL runtime debugging and audit module modeled on scibASIC DebugAudit.vb: variable captures, assertions, timing scopes, marks, bounded event buffer and JSON reports. Compiled as a static library for other AXIOM projects.",
+  "author": "AXIOM BCL",
+  "outputType": "staticLibrary",
+  "outputName": "Axiom.BCL.DebugAudit",
+  "outputDirectory": "bin",
+  "targetTriple": "x86_64-pc-windows-msvc",
+  "references": [ "../Json/Json.axproj" ],
+  "sources": {
+    "include": [ "**/*.axm" ],
+    "exclude": [ "bin/**", "obj/**" ]
+  },
+  "exports": [
+    "debug_audit_capture",
+    "debug_audit_capture_as",
+    "debug_audit_snapshot",
+    "debug_audit_check",
+    "debug_audit_check_always",
+    "debug_audit_test",
+    "debug_audit_require",
+    "debug_audit_are_equal",
+    "debug_audit_watch_begin",
+    "debug_audit_watch_end",
+    "debug_audit_mark",
+    "debug_audit_failure_count",
+    "debug_audit_last_failure",
+    "debug_audit_records",
+    "debug_audit_captures",
+    "debug_audit_set_max_events",
+    "debug_audit_set_throw_on_failure",
+    "debug_audit_clear_captures",
+    "debug_audit_reset",
+    "debug_audit_dump",
+    "debug_audit_to_json",
+    "debug_audit_save_report"
+  ]
+}

@@ -1,0 +1,41 @@
+{
+  "$schema": "https://axiom-lang.local/schema/axproj-1.0.json",
+  "name": "Axiom.BCL.Json",
+  "version": "1.0.0",
+  "description": "AXIOM-only BCL JSON library (RFC 8259 parsing, flat DOM node table, serialization, pretty printing and builders) compiled as a static library for other AXIOM projects.",
+  "author": "AXIOM BCL",
+  "outputType": "staticLibrary",
+  "outputName": "Axiom.BCL.Json",
+  "outputDirectory": "bin",
+  "targetTriple": "x86_64-pc-windows-msvc",
+  "sources": {
+    "include": [ "**/*.axm" ],
+    "exclude": [ "bin/**", "obj/**" ]
+  },
+  "exports": [
+    "json_parse",
+    "json_stringify",
+    "json_pretty",
+    "json_node_count",
+    "json_kind",
+    "json_text",
+    "json_key",
+    "json_parent",
+    "json_child_count",
+    "json_child_at",
+    "json_get",
+    "json_value_str",
+    "json_value_int",
+    "json_value_f64",
+    "json_value_bool",
+    "json_quote",
+    "json_string",
+    "json_int",
+    "json_f64",
+    "json_bool",
+    "json_null",
+    "json_array",
+    "json_object",
+    "json_object_from_pairs"
+  ]
+}
