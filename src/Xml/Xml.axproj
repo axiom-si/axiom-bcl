@@ -1,0 +1,35 @@
+{
+  "$schema": "https://axiom-lang.local/schema/axproj-1.0.json",
+  "name": "Axiom.BCL.Xml",
+  "version": "1.0.0",
+  "description": "AXIOM-only BCL XML library (recursive-descent parsing, flat DOM node table, entity decoding, attribute access, serialization and pretty printing) compiled as a static library for other AXIOM projects.",
+  "author": "AXIOM BCL",
+  "outputType": "staticLibrary",
+  "outputName": "Axiom.BCL.Xml",
+  "outputDirectory": "bin",
+  "targetTriple": "x86_64-pc-windows-msvc",
+  "sources": {
+    "include": [ "**/*.axm" ],
+    "exclude": [ "bin/**", "obj/**" ]
+  },
+  "exports": [
+    "xml_parse",
+    "xml_serialize",
+    "xml_pretty",
+    "xml_escape",
+    "xml_escape_attr",
+    "xml_element",
+    "xml_document",
+    "xml_node_count",
+    "xml_kind",
+    "xml_name",
+    "xml_text",
+    "xml_attrs",
+    "xml_parent",
+    "xml_child_count",
+    "xml_child_at",
+    "xml_attr",
+    "xml_find",
+    "xml_inner_text"
+  ]
+}

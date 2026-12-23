@@ -197,6 +197,110 @@ returns metrics/confusion data) and `demo/VbMlpTensorDemo/VbMlpTensorDemo.vbproj
 selfcheck, loss decrease, accuracy, confusion matrix, probability normalization/argmax and determinism;
 4->16 tanh->3, 600 epochs, lr 0.5, seed 42 reaches ~98.3% train / ~96.7% test accuracy on the 120/30 split).
 
+### `src/Json` — `Axiom.BCL.Json`
+RFC 8259 JSON parsing, serialization, DOM queries and document generation written in pure AXIOM.
+A parsed document is a flat node table `(Vec (Tuple Str Str Str Int))` of `(kind text key parent)`,
+with root index 0; children follow their parent in source order and object member names are stored in `key`.
+Used by `Axiom.BCL.DebugAudit` for structured JSON reports.
+
+Public AXIOM API:
+- `json_parse(text) -> (Vec (Tuple Str Str Str Int))`, `json_stringify(nodes) -> Str`, `json_pretty(nodes) -> Str`
+- `json_node_count(nodes)`, `json_kind(nodes, i)`, `json_text(nodes, i)`, `json_key(nodes, i)`, `json_parent(nodes, i)`
+- `json_child_count(nodes, parent)`, `json_child_at(nodes, parent, k) -> (Opt Int)`, `json_get(nodes, parent, key) -> (Opt Int)`
+- `json_value_str(nodes, i) -> (Opt Str)`, `json_value_int(nodes, i) -> (Opt Int)`,
+  `json_value_f64(nodes, i) -> (Opt F64)`, `json_value_bool(nodes, i) -> (Opt Bool)`
+- Builders: `json_quote(text)`, `json_string(value)`, `json_int(value)`, `json_f64(value)`, `json_bool(value)`,
+  `json_null`, `json_array(items)`, `json_object(keys, values)`, `json_object_from_pairs(pairs)`
+
+Build:
+```bash
+axc build bcl/src/Json/Json.axproj
+```
+Outputs `bcl/src/Json/bin/Axiom.BCL.Json.{ll,obj,lib,h}` and `Axiom.BCL.Json.annotations.json`.
+
+### `src/DebugAudit` — `Axiom.BCL.DebugAudit`
+Runtime debugging/audit library modeled on scibASIC `DebugAudit.vb` (references `../Json/Json.axproj`).
+Its API uses the five compiler-active custom annotations (`[@conditional "DEBUG"]`,
+`[@caller_arg]`, `[@caller_file]`, `[@caller_line]`, `[@caller_member]`) so call sites receive
+source expression text, file, line and enclosing function name automatically.
+Tests are discovered by `axc audit` via `[@test]` / `[@audit_setup]` / `[@audit_teardown]` /
+`[@audit_skip]`.
+
+Public AXIOM API:
+- Captures: `debug_audit_capture(value)`, `debug_audit_capture_as(name, value)`, `debug_audit_snapshot(keys, values)`
+- Assertions: `debug_audit_check(flag)`, `debug_audit_check_always(flag, msg)`,
+  `debug_audit_test(flag)`, `debug_audit_require(flag)`, `debug_audit_are_equal(expected, actual)`
+- Timing & marks: `debug_audit_watch_begin(name)`, `debug_audit_watch_end`, `debug_audit_mark(name, value)`
+- State & reports: `debug_audit_failure_count`, `debug_audit_last_failure`, `debug_audit_records`,
+  `debug_audit_captures`, `debug_audit_set_max_events`, `debug_audit_set_throw_on_failure`,
+  `debug_audit_clear_captures`, `debug_audit_reset`, `debug_audit_dump`, `debug_audit_to_json`,
+  `debug_audit_save_report`
+
+Build and run tests:
+```bash
+axc build bcl/src/DebugAudit/DebugAudit.axproj
+axc audit test/Valid/debug_audit_selfcheck.axm --report report.json
+```
+See [`skill/debug-audit.md`](skill/debug-audit.md) for the complete usage guide.
+
+### `src/Xml` — `Axiom.BCL.Xml`
+XML parsing, DOM queries, entity decoding and serialization written in pure AXIOM.
+A parsed document is a flat node table `(Vec (Tuple Str Str Str Str Int))` of `(kind name text attrs parent)`;
+root index 0 is a document node, attributes are stored as a space-separated encoded `key="value"` string.
+Supported: elements, self-closing tags, attributes (single/double quoted), comments, CDATA,
+processing instructions (skipped), predefined and numeric character entities.
+
+Public AXIOM API:
+- `xml_parse(text)`, `xml_serialize(nodes)`, `xml_pretty(nodes)`
+- `xml_node_count`, `xml_kind`, `xml_name`, `xml_text`, `xml_attrs`, `xml_parent`
+- `xml_child_count`, `xml_child_at`, `xml_attr(nodes, i, key)`, `xml_find(nodes, parent, tagName)`, `xml_inner_text`
+- Builders: `xml_escape`, `xml_escape_attr`, `xml_element(name, attrs, body)`, `xml_document(body)`
+
+Build:
+```bash
+axc build bcl/src/Xml/Xml.axproj
+```
+
+### `src/Html` — `Axiom.BCL.Html`
+Tolerant HTML5-style parsing and generation written in pure AXIOM (same flat node-table layout as XML,
+tag and attribute names lowercased). Handles DOCTYPE, comments, void elements
+(`br`, `img`, `input`, `meta`, `link`, `hr`, ...), boolean and unquoted attributes, entities and
+mismatched closing tags.
+
+Public AXIOM API:
+- `html_parse(text)`, `html_serialize(nodes)`, `html_pretty(nodes)`
+- `html_node_count`, `html_kind`, `html_tag`, `html_text`, `html_attrs`, `html_parent`
+- `html_child_count`, `html_child_at`, `html_attr(nodes, i, key)`, `html_find(nodes, parent, tagName)`, `html_inner_text`
+- Builders: `html_escape`, `html_escape_attr`, `html_element(tag, attrs, body)`, `html_document(body)`
+
+Build:
+```bash
+axc build bcl/src/Html/Html.axproj
+```
+
+### `src/Yaml` — `Axiom.BCL.Yaml`
+Indentation-based YAML parsing and block-style generation written in pure AXIOM (references `../Json/Json.axproj`).
+Uses the same flat node table as `Axiom.BCL.Json`: `(Vec (Tuple Str Str Str Int))` = `(kind text key parent)`,
+root index 0; supports block mappings, block sequences, compact `- key: value` items, quoted/plain scalars,
+null/bool/number/string typing, comments, and JSON-subset flow collections (`[1, 2]`, `{k: v}`).
+
+Public AXIOM API:
+- `yaml_parse(text)`, `yaml_stringify(nodes)`, `yaml_pretty(nodes)`
+- `yaml_node_count`, `yaml_kind`, `yaml_text`, `yaml_key`, `yaml_parent`
+- `yaml_child_count`, `yaml_child_at`, `yaml_get(nodes, parent, key)`
+- `yaml_value_str/int/f64/bool(nodes, i)`
+- Builders: `yaml_quote`, `yaml_string`, `yaml_int`, `yaml_f64`, `yaml_bool`, `yaml_null`,
+  `yaml_array(items)`, `yaml_object(keys, values)`, `yaml_object_from_pairs(pairs)`
+
+Build:
+```bash
+axc build bcl/src/Yaml/Yaml.axproj
+```
+
+DebugAudit test suite for all three libraries lives in
+`test/Valid/BclFormatsAudit/BclFormatsAudit.axproj` and runs with
+`axc audit test/Valid/BclFormatsAudit/BclFormatsAudit.axproj --report report.json`.
+
 ## C/C++ headers and release publishing
 
 Every `library` / `staticLibrary` AXIOM project generates a C/C++ header

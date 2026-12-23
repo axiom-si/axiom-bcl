@@ -1,0 +1,525 @@
+; AXIOM BCL: HTML parsing, DOM queries, serialization and generation (AXIOM-only static library).
+;
+; Public API (exported by Html.axproj):
+;   html_parse(text)                     -> (Vec (Tuple Str Str Str Str Int))  flat DOM node table
+;   html_serialize(nodes)                -> Str                               compact serialization
+;   html_pretty(nodes)                   -> Str                               indented serialization
+;   html_escape(text)                    -> Str                               escape text content
+;   html_escape_attr(text)               -> Str                               escape attribute value
+;   html_element(name, attrs, body)      -> Str                               build an element string
+;   html_document(body)                  -> Str                               build an HTML declaration + body
+;   html_node_count(nodes)               -> Int
+;   html_kind(nodes, i)                  -> Str                               document/element/text/comment/cdata
+;   html_tag(nodes, i)                  -> Str                               tag name ("" otherwise)
+;   html_text(nodes, i)                  -> Str                               text/comment/cdata content
+;   html_attrs(nodes, i)                 -> Str                               encoded attribute string
+;   html_parent(nodes, i)                -> Int
+;   html_child_count(nodes, parent)      -> Int
+;   html_child_at(nodes, parent, k)      -> (Opt Int)
+;   html_attr(nodes, i, key)             -> (Opt Str)                         decoded attribute value
+;   html_find(nodes, parent, tagName)    -> (Opt Int)                         first descendant element
+;   html_inner_text(nodes, i)            -> Str                               concatenated descendant text
+;
+; Representation: each node is (kind name text attrs parent); root index 0 is a document node.
+; Attributes are stored as an encoded string of space-separated key="escaped-value" pairs.
+; Traps (panic): malformed tags, mismatched closing tags, unterminated comments/CDATA/quotes.
+
+(use str [chars join parse_int ord chr starts_with?])
+(use coll [len slice append push! keys map])
+
+(def html_none_str (Opt Str) (let ((x (Opt Str) None)) x))
+(def html_none_int (Opt Int) (let ((x (Opt Int) None)) x))
+
+; ---------------------------------------------------------------------
+; Character and string helpers
+; ---------------------------------------------------------------------
+
+(defn html_chars_to_str (cs (Vec Char)) (start Int) (endIdx Int) -> Str
+  (loop ((k start) (out ""))
+    (if (= k endIdx)
+        out
+        (recur (+ k 1) (append out (str (at cs k)))))))
+
+(defn html_is_ws (code Int) -> Bool
+  (or (= code 32) (or (= code 9) (or (= code 10) (= code 13)))))
+
+(defn html_is_name_char (code Int) -> Bool
+  (and (> code 32) (not (or (= code 60) (or (= code 62) (or (= code 47) (or (= code 61) (= code 34))))))))
+
+(defn html_skip_ws (cs (Vec Char)) (n Int) (i (Ref Int)) -> Unit
+  (loop ()
+    (if (and (< (at i) n) (html_is_ws (ord (at cs (at i)))))
+        (let () (set! (at i) (+ (at i) 1)) (recur))
+        ())))
+
+(defn html_read_name (cs (Vec Char)) (n Int) (i (Ref Int)) -> Str
+  (let ((start (at i)))
+    (loop ()
+      (if (and (< (at i) n) (html_is_name_char (ord (at cs (at i)))))
+          (let () (set! (at i) (+ (at i) 1)) (recur))
+          (html_chars_to_str cs start (at i))))))
+
+(defn html_read_quoted (cs (Vec Char)) (n Int) (i (Ref Int)) (q Char) -> Str
+  (let ()
+    (set! (at i) (+ (at i) 1))
+    (let ((start (at i)))
+      (loop ()
+        (if (>= (at i) n)
+            (panic "html: unterminated quoted attribute")
+            (if (= (at cs (at i)) q)
+                (let ((raw (html_chars_to_str cs start (at i))))
+                  (set! (at i) (+ (at i) 1))
+                  raw)
+                (let () (set! (at i) (+ (at i) 1)) (recur))))))))
+
+(defn html_matches (cs (Vec Char)) (n Int) (i (Ref Int)) (marker Str) -> Bool
+  (let ((mcs (chars marker))
+        (mlen (len mcs))
+        (ok (Ref Bool) (ref true)))
+    (loop ((k 0))
+      (if (= k mlen)
+          (at ok)
+          (if (and (< (+ (at i) k) n) (= (at cs (+ (at i) k)) (at mcs k)))
+              (recur (+ k 1))
+              (let () (set! (at ok) false) (at ok)))))))
+
+(defn html_expect_literal (cs (Vec Char)) (n Int) (i (Ref Int)) (marker Str) -> Unit
+  (if (html_matches cs n i marker)
+      (set! (at i) (+ (at i) (len marker)))
+      (panic (fmt "html: expected '{}'" marker))))
+
+(defn html_read_until (cs (Vec Char)) (n Int) (i (Ref Int)) (marker Str) -> Str
+  (let ((start (at i)))
+    (loop ()
+      (if (>= (at i) n)
+          (panic (fmt "html: unterminated '{}' section" marker))
+          (if (html_matches cs n i marker)
+              (let ((content (html_chars_to_str cs start (at i))))
+                (set! (at i) (+ (at i) (len marker)))
+                content)
+              (let () (set! (at i) (+ (at i) 1)) (recur)))))))
+
+(defn html_hex_value (code Int) -> Int
+  (if (and (>= code 48) (<= code 57)) (- code 48)
+      (if (and (>= code 65) (<= code 70)) (- code 55)
+          (if (and (>= code 97) (<= code 102)) (- code 87)
+              -1))))
+
+(defn html_hex_str (text Str) -> Int
+  (let ((cs (chars text))
+        (n (len cs)))
+    (loop ((k 0) (acc 0))
+      (if (= k n)
+          acc
+          (let ((d (html_hex_value (ord (at cs k)))))
+            (if (< d 0)
+                -1
+                (recur (+ k 1) (+ (* acc 16) d))))))))
+
+(defn html_escape (text Str) -> Str
+  (let ((cs (chars text))
+        (n (len cs)))
+    (loop ((k 0) (out ""))
+      (if (= k n)
+          out
+          (let ((ch (at cs k)))
+            (if (= ch (chr 38)) (recur (+ k 1) (append out "&amp;"))
+                (if (= ch (chr 60)) (recur (+ k 1) (append out "&lt;"))
+                    (if (= ch (chr 62)) (recur (+ k 1) (append out "&gt;"))
+                        (recur (+ k 1) (append out (str ch)))))))))))
+
+(defn html_escape_attr (text Str) -> Str
+  (let ((cs (chars text))
+        (n (len cs)))
+    (loop ((k 0) (out ""))
+      (if (= k n)
+          out
+          (let ((ch (at cs k)))
+            (if (= ch (chr 38)) (recur (+ k 1) (append out "&amp;"))
+                (if (= ch (chr 34)) (recur (+ k 1) (append out "&quot;"))
+                    (if (= ch (chr 60)) (recur (+ k 1) (append out "&lt;"))
+                        (if (= ch (chr 62)) (recur (+ k 1) (append out "&gt;"))
+                            (recur (+ k 1) (append out (str ch))))))))))))
+
+(defn html_lower (text Str) -> Str
+  (let ((cs (chars text))
+        (n (len cs)))
+    (loop ((k 0) (out ""))
+      (if (= k n)
+          out
+          (let ((code (ord (at cs k))))
+            (if (and (>= code 65) (<= code 90))
+                (recur (+ k 1) (append out (str (chr (+ code 32)))))
+                (recur (+ k 1) (append out (str (at cs k))))))))))
+
+(defn html_is_void (tag Str) -> Bool
+  (or (= tag "area") (or (= tag "base") (or (= tag "br") (or (= tag "col")
+      (or (= tag "embed") (or (= tag "hr") (or (= tag "img") (or (= tag "input")
+      (or (= tag "link") (or (= tag "meta") (or (= tag "param") (or (= tag "source")
+      (or (= tag "track") (= tag "wbr")))))))))))))))
+
+(defn html_entity_value (entity Str) -> Str
+  (if (= entity "amp") "&"
+      (if (= entity "lt") "<"
+          (if (= entity "gt") ">"
+              (if (= entity "quot") "\""
+                  (if (= entity "apos") "'"
+                      (if (starts_with? entity "#x")
+                          (let ((code (html_hex_str (slice entity 2 (len entity)))))
+                            (if (and (> code 0) (or (< code 55296) (> code 57343)) (<= code 1114111))
+                                (str (chr code))
+                                ""))
+                          (if (starts_with? entity "#")
+                              (match (parse_int (slice entity 1 (len entity)))
+                                ((Some code)
+                                  (if (and (> code 0) (or (< code 55296) (> code 57343)) (<= code 1114111))
+                                      (str (chr code))
+                                      ""))
+                                (None ""))
+                              ""))))))))
+
+(defn html_find_semi (cs (Vec Char)) (n Int) (from Int) -> Int
+  (loop ((k from))
+    (if (>= k n)
+        -1
+        (if (= (at cs k) (chr 59))
+            k
+            (recur (+ k 1))))))
+
+(defn html_decode_entities (text Str) -> Str
+  (let ((cs (chars text))
+        (n (len cs)))
+    (loop ((k 0) (out ""))
+      (if (= k n)
+          out
+          (if (= (at cs k) (chr 38))
+              (let ((semi (html_find_semi cs n (+ k 1))))
+                (if (> semi 0)
+                    (let ((entity (html_chars_to_str cs (+ k 1) semi))
+                          (decoded (html_entity_value entity)))
+                      (if (= decoded "")
+                          (recur (+ semi 1) (append out (html_chars_to_str cs k (+ semi 1))))
+                          (recur (+ semi 1) (append out decoded))))
+                    (recur (+ k 1) (append out "&"))))
+              (recur (+ k 1) (append out (str (at cs k)))))))))
+
+(defn html_read_unquoted (cs (Vec Char)) (n Int) (i (Ref Int)) -> Str
+  (let ((start (at i)))
+    (loop ()
+      (if (and (< (at i) n)
+               (not (html_is_ws (ord (at cs (at i)))))
+               (not (= (at cs (at i)) (chr 62)))
+               (not (= (at cs (at i)) (chr 47))))
+          (let () (set! (at i) (+ (at i) 1)) (recur))
+          (html_chars_to_str cs start (at i))))))
+
+(defn html_parse_attrs (cs (Vec Char)) (n Int) (i (Ref Int)) -> Str
+  (loop ((out ""))
+    (html_skip_ws cs n i)
+    (if (or (>= (at i) n)
+            (= (at cs (at i)) (chr 62))
+            (and (= (at cs (at i)) (chr 47)) (< (+ (at i) 1) n) (= (at cs (+ (at i) 1)) (chr 62))))
+        out
+        (let ((name (html_lower (html_read_name cs n i))))
+          (if (= name "")
+              (let () (set! (at i) (+ (at i) 1)) (recur out))
+              (let ()
+                (html_skip_ws cs n i)
+                (let ((hasEq (and (< (at i) n) (= (at cs (at i)) (chr 61)))))
+                  (if hasEq
+                      (let ()
+                        (set! (at i) (+ (at i) 1))
+                        (html_skip_ws cs n i)
+                        (let ((q (if (< (at i) n) (at cs (at i)) (chr 34))))
+                          (if (or (= q (chr 34)) (= q (chr 39)))
+                              (let ((raw (html_read_quoted cs n i q))
+                                    (encoded (html_escape_attr (html_decode_entities raw))))
+                                (recur (append out (append " " (append name (append "=\"" (append encoded "\"")))))))
+                              (let ((raw (html_read_unquoted cs n i))
+                                    (encoded (html_escape_attr (html_decode_entities raw))))
+                                (recur (append out (append " " (append name (append "=\"" (append encoded "\""))))))))))
+                      (recur (append out (append " " (append name "=\"\""))))))))))))
+
+; ---------------------------------------------------------------------
+; Parser
+; ---------------------------------------------------------------------
+
+(defn html_read_text (cs (Vec Char)) (n Int) (i (Ref Int)) -> Str
+  (let ((start (at i)))
+    (loop ()
+      (if (and (< (at i) n) (not (= (at cs (at i)) (chr 60))))
+          (let () (set! (at i) (+ (at i) 1)) (recur))
+          (html_chars_to_str cs start (at i))))))
+
+(defn html_trim (text Str) -> Str
+  (let ((cs (chars text))
+        (n (len cs)))
+    (loop ((start 0) (endIdx n))
+      (if (and (< start endIdx) (html_is_ws (ord (at cs start))))
+          (recur (+ start 1) endIdx)
+          (if (and (> endIdx start) (html_is_ws (ord (at cs (- endIdx 1)))))
+              (recur start (- endIdx 1))
+              (html_chars_to_str cs start endIdx))))))
+
+(defn html_upper (text Str) -> Str
+  (let ((cs (chars text))
+        (n (len cs)))
+    (loop ((k 0) (out ""))
+      (if (= k n)
+          out
+          (let ((code (ord (at cs k))))
+            (if (and (>= code 97) (<= code 122))
+                (recur (+ k 1) (append out (str (chr (- code 32)))))
+                (recur (+ k 1) (append out (str (at cs k))))))))))
+
+(defn html_parse_doctype (cs (Vec Char)) (n Int) (i (Ref Int))
+                          (nodes (Vec (Tuple Str Str Str Str Int))) (parent Int) -> Unit
+  (let ()
+    (set! (at i) (+ (at i) 2))
+    (let ((raw (html_read_until cs n i ">")))
+      (let ((prefix (if (>= (len raw) 7) (html_upper (slice raw 0 7)) "")))
+        (if (= prefix "DOCTYPE")
+            (push! nodes (tuple "doctype" "" (html_trim (slice raw 7 (len raw))) "" parent))
+            ())))))
+
+(defn html_parse_close (cs (Vec Char)) (n Int) (i (Ref Int))
+                       (nodes (Vec (Tuple Str Str Str Str Int))) (stack (Vec Int)) -> Unit
+  (let ()
+    (set! (at i) (+ (at i) 2))
+    (let ((closeName (html_lower (html_read_name cs n i))))
+      (html_skip_ws cs n i)
+      (if (and (< (at i) n) (= (at cs (at i)) (chr 62)))
+          (set! (at i) (+ (at i) 1))
+          (panic "html: expected '>' in closing tag"))
+      (loop ()
+        (if (<= (len stack) 1)
+            ()
+            (let ((topIdx (at stack (- (len stack) 1))))
+              (if (= closeName (at (at nodes topIdx) 1))
+                  (let () (pop! stack) ())
+                  (let () (pop! stack) (recur)))))))))
+
+(defn html_parse_open (cs (Vec Char)) (n Int) (i (Ref Int))
+                      (nodes (Vec (Tuple Str Str Str Str Int))) (stack (Vec Int)) (parent Int) -> Unit
+  (let ()
+    (set! (at i) (+ (at i) 1))
+    (let ((tagName (html_lower (html_read_name cs n i))))
+      (if (= tagName "")
+          (panic "html: expected tag name after '<'")
+          (let ((attrStr (html_parse_attrs cs n i))
+                (selfClose (and (< (at i) n) (= (at cs (at i)) (chr 47)))))
+            (if (and (< (at i) n) (or (= (at cs (at i)) (chr 62)) (= (at cs (at i)) (chr 47))))
+                (let ()
+                  (set! (at i) (+ (at i) (if selfClose 2 1)))
+                  (let ((idx (len nodes)))
+                    (push! nodes (tuple "element" tagName "" attrStr parent))
+                    (if (or selfClose (html_is_void tagName))
+                        ()
+                        (push! stack idx))))
+                (panic "html: expected '>' in opening tag")))))))
+
+(defn html_parse_dispatch (cs (Vec Char)) (n Int) (i (Ref Int))
+                          (nodes (Vec (Tuple Str Str Str Str Int))) (stack (Vec Int)) -> Unit
+  (let ((parent (at stack (- (len stack) 1))))
+    (if (html_matches cs n i "<!--")
+        (let ()
+          (set! (at i) (+ (at i) 4))
+          (let ((content (html_read_until cs n i "-->")))
+            (push! nodes (tuple "comment" "" content "" parent))))
+        (if (html_matches cs n i "<![CDATA[")
+            (let ()
+              (set! (at i) (+ (at i) 9))
+              (let ((content (html_read_until cs n i "]]>")))
+                (push! nodes (tuple "cdata" "" content "" parent))))
+            (if (html_matches cs n i "<!")
+                (html_parse_doctype cs n i nodes parent)
+            (if (html_matches cs n i "<?")
+                (let ()
+                  (set! (at i) (+ (at i) 2))
+                  (html_read_until cs n i "?>")
+                  ())
+                (if (html_matches cs n i "</")
+                    (html_parse_close cs n i nodes stack)
+                    (if (= (at cs (at i)) (chr 60))
+                        (html_parse_open cs n i nodes stack parent)
+                        (let ((content (html_decode_entities (html_read_text cs n i))))
+                          (push! nodes (tuple "text" "" content "" parent)))))))))))
+
+(defn html_parse (text Str) -> (Vec (Tuple Str Str Str Str Int))
+  (let ((cs (chars text))
+        (n (len cs))
+        (i (Ref Int) (ref 0))
+        (nodes (Vec (Tuple Str Str Str Str Int)) (vec))
+        (stack (Vec Int) (vec)))
+    (push! nodes (tuple "document" "" "" "" -1))
+    (push! stack 0)
+    (loop ()
+      (html_skip_ws cs n i)
+      (if (>= (at i) n)
+          nodes
+          (let ()
+            (html_parse_dispatch cs n i nodes stack)
+            (recur))))))
+
+; ---------------------------------------------------------------------
+; DOM queries
+; ---------------------------------------------------------------------
+
+(defn html_node_count (nodes (Vec (Tuple Str Str Str Str Int))) -> Int
+  (len nodes))
+
+(defn html_kind (nodes (Vec (Tuple Str Str Str Str Int))) (i Int) -> Str
+  (at (at nodes i) 0))
+
+(defn html_tag (nodes (Vec (Tuple Str Str Str Str Int))) (i Int) -> Str
+  (at (at nodes i) 1))
+
+(defn html_text (nodes (Vec (Tuple Str Str Str Str Int))) (i Int) -> Str
+  (at (at nodes i) 2))
+
+(defn html_attrs (nodes (Vec (Tuple Str Str Str Str Int))) (i Int) -> Str
+  (at (at nodes i) 3))
+
+(defn html_parent (nodes (Vec (Tuple Str Str Str Str Int))) (i Int) -> Int
+  (at (at nodes i) 4))
+
+(defn html_child_indices (nodes (Vec (Tuple Str Str Str Str Int))) (parent Int) -> (Vec Int)
+  (let ((out (Vec Int) (vec)))
+    (for (idx (range 1 (len nodes)))
+      (if (= (html_parent nodes idx) parent)
+          (push! out idx)
+          ()))
+    out))
+
+(defn html_child_count (nodes (Vec (Tuple Str Str Str Str Int))) (parent Int) -> Int
+  (len (html_child_indices nodes parent)))
+
+(defn html_child_at (nodes (Vec (Tuple Str Str Str Str Int))) (parent Int) (k Int) -> (Opt Int)
+  (let ((kids (html_child_indices nodes parent)))
+    (if (and (>= k 0) (< k (len kids)))
+        (Some (at kids k))
+        html_none_int)))
+
+(defn html_attr (nodes (Vec (Tuple Str Str Str Str Int))) (i Int) (key Str) -> (Opt Str)
+  (let ((attrs (html_attrs nodes i))
+        (cs (chars attrs))
+        (n (len cs))
+        (needle (append " " (append key "=\"")))
+        (nlen (len needle)))
+    (loop ((k 0))
+      (if (> (+ k nlen) n)
+          html_none_str
+          (if (html_matches_at cs n k needle)
+              (let ((start (+ k nlen)))
+                (loop ((j start))
+                  (if (>= j n)
+                      (Some (html_chars_to_str cs start j))
+                      (if (= (at cs j) (chr 34))
+                          (Some (html_chars_to_str cs start j))
+                          (recur (+ j 1))))))
+              (recur (+ k 1)))))))
+
+(defn html_matches_at (cs (Vec Char)) (n Int) (start Int) (marker Str) -> Bool
+  (let ((mcs (chars marker))
+        (mlen (len mcs))
+        (ok (Ref Bool) (ref true)))
+    (loop ((k 0))
+      (if (= k mlen)
+          (at ok)
+          (if (and (< (+ start k) n) (= (at cs (+ start k)) (at mcs k)))
+              (recur (+ k 1))
+              (let () (set! (at ok) false) (at ok)))))))
+
+(defn html_find (nodes (Vec (Tuple Str Str Str Str Int))) (parent Int) (tagName Str) -> (Opt Int)
+  (let ((kids (html_child_indices nodes parent)))
+    (loop ((k 0))
+      (if (= k (len kids))
+          html_none_int
+          (let ((c (at kids k)))
+            (if (and (= (html_kind nodes c) "element") (= (html_tag nodes c) tagName))
+                (Some c)
+                (match (html_find nodes c tagName)
+                  ((Some found) (Some found))
+                  (None (recur (+ k 1))))))))))
+
+(defn html_inner_text (nodes (Vec (Tuple Str Str Str Str Int))) (i Int) -> Str
+  (let ((kids (html_child_indices nodes i)))
+    (loop ((k 0) (out ""))
+      (if (= k (len kids))
+          out
+          (let ((c (at kids k)))
+            (recur (+ k 1)
+                   (append out
+                           (if (= (html_kind nodes c) "text")
+                               (html_text nodes c)
+                               (html_inner_text nodes c)))))))))
+
+; ---------------------------------------------------------------------
+; Serialization and builders
+; ---------------------------------------------------------------------
+
+(defn html_write_node (nodes (Vec (Tuple Str Str Str Str Int))) (i Int) -> Str
+  (let ((kind (html_kind nodes i)))
+    (if (= kind "element")
+        (let ((tag (html_tag nodes i))
+              (attrs (html_attrs nodes i)))
+          (if (html_is_void tag)
+              (append "<" (append tag (append attrs ">")))
+              (let ((kids (html_child_indices nodes i))
+                    (body (loop ((k 0) (out ""))
+                            (if (= k (len kids))
+                                out
+                                (recur (+ k 1) (append out (html_write_node nodes (at kids k))))))))
+                (append (append "<" (append tag attrs))
+                        (append ">" (append body (append "</" (append tag ">"))))))))
+        (if (= kind "text") (html_escape (html_text nodes i))
+            (if (= kind "comment") (append "<!--" (append (html_text nodes i) "-->"))
+                (if (= kind "doctype") (append "<!DOCTYPE " (append (html_text nodes i) ">"))
+                    (if (= kind "cdata") (append "<![CDATA[" (append (html_text nodes i) "]]>"))
+                        "")))))))
+
+(defn html_serialize (nodes (Vec (Tuple Str Str Str Str Int))) -> Str
+  (let ((kids (html_child_indices nodes 0)))
+    (loop ((k 0) (out ""))
+      (if (= k (len kids))
+          out
+          (recur (+ k 1) (append out (html_write_node nodes (at kids k))))))))
+
+(defn html_pretty_node (nodes (Vec (Tuple Str Str Str Str Int))) (i Int) (indent Int) -> Str
+  (let ((kind (html_kind nodes i))
+        (pad (join "" (for_collect (_p (range 0 indent)) "  "))))
+    (if (= kind "element")
+        (let ((tag (html_tag nodes i))
+              (attrs (html_attrs nodes i))
+              (kids (html_child_indices nodes i)))
+          (if (html_is_void tag)
+              (append pad (append "<" (append tag (append attrs ">"))))
+              (if (= (len kids) 0)
+                  (append pad (append "<" (append tag (append attrs ">"))))
+                  (append pad
+                          (append (append "<" (append tag (append attrs ">")))
+                                  (append "
+"
+                                          (append (join "
+"
+                                                        (for_collect (c kids)
+                                                          (html_pretty_node nodes c (+ indent 1))))
+                                                  (append "
+"
+                                                          (append pad (append "</" (append tag ">")))))))))))
+        (append pad (html_write_node nodes i)))))
+
+(defn html_pretty (nodes (Vec (Tuple Str Str Str Str Int))) -> Str
+  (let ((kids (html_child_indices nodes 0)))
+    (join "
+" (for_collect (c kids) (html_pretty_node nodes c 0)))))
+
+(defn html_element (tag Str) (attrs Str) (body Str) -> Str
+  (let ((attrPart (if (= attrs "") "" (append " " attrs)))
+        (lowerTag (html_lower tag)))
+    (if (html_is_void lowerTag)
+        (append "<" (append lowerTag (append attrPart ">")))
+        (append "<" (append lowerTag (append attrPart (append ">" (append body (append "</" (append lowerTag ">"))))))))))
+
+(defn html_document (body Str) -> Str
+  (append "<!DOCTYPE html>\n" body))

@@ -1,0 +1,441 @@
+; AXIOM BCL: XML parsing, DOM queries, serialization and generation (AXIOM-only static library).
+;
+; Public API (exported by Xml.axproj):
+;   xml_parse(text)                     -> (Vec (Tuple Str Str Str Str Int))  flat DOM node table
+;   xml_serialize(nodes)                -> Str                               compact serialization
+;   xml_pretty(nodes)                   -> Str                               indented serialization
+;   xml_escape(text)                    -> Str                               escape text content
+;   xml_escape_attr(text)               -> Str                               escape attribute value
+;   xml_element(name, attrs, body)      -> Str                               build an element string
+;   xml_document(body)                  -> Str                               build an XML declaration + body
+;   xml_node_count(nodes)               -> Int
+;   xml_kind(nodes, i)                  -> Str                               document/element/text/comment/cdata
+;   xml_name(nodes, i)                  -> Str                               tag name ("" otherwise)
+;   xml_text(nodes, i)                  -> Str                               text/comment/cdata content
+;   xml_attrs(nodes, i)                 -> Str                               encoded attribute string
+;   xml_parent(nodes, i)                -> Int
+;   xml_child_count(nodes, parent)      -> Int
+;   xml_child_at(nodes, parent, k)      -> (Opt Int)
+;   xml_attr(nodes, i, key)             -> (Opt Str)                         decoded attribute value
+;   xml_find(nodes, parent, tagName)    -> (Opt Int)                         first descendant element
+;   xml_inner_text(nodes, i)            -> Str                               concatenated descendant text
+;
+; Representation: each node is (kind name text attrs parent); root index 0 is a document node.
+; Attributes are stored as an encoded string of space-separated key="escaped-value" pairs.
+; Traps (panic): malformed tags, mismatched closing tags, unterminated comments/CDATA/quotes.
+
+(use str [chars join parse_int ord chr starts_with?])
+(use coll [len slice append push! keys map])
+
+(def xml_none_str (Opt Str) (let ((x (Opt Str) None)) x))
+(def xml_none_int (Opt Int) (let ((x (Opt Int) None)) x))
+
+; ---------------------------------------------------------------------
+; Character and string helpers
+; ---------------------------------------------------------------------
+
+(defn xml_chars_to_str (cs (Vec Char)) (start Int) (endIdx Int) -> Str
+  (loop ((k start) (out ""))
+    (if (= k endIdx)
+        out
+        (recur (+ k 1) (append out (str (at cs k)))))))
+
+(defn xml_is_ws (code Int) -> Bool
+  (or (= code 32) (or (= code 9) (or (= code 10) (= code 13)))))
+
+(defn xml_is_name_char (code Int) -> Bool
+  (and (> code 32) (not (or (= code 60) (or (= code 62) (or (= code 47) (or (= code 61) (= code 34))))))))
+
+(defn xml_skip_ws (cs (Vec Char)) (n Int) (i (Ref Int)) -> Unit
+  (loop ()
+    (if (and (< (at i) n) (xml_is_ws (ord (at cs (at i)))))
+        (let () (set! (at i) (+ (at i) 1)) (recur))
+        ())))
+
+(defn xml_read_name (cs (Vec Char)) (n Int) (i (Ref Int)) -> Str
+  (let ((start (at i)))
+    (loop ()
+      (if (and (< (at i) n) (xml_is_name_char (ord (at cs (at i)))))
+          (let () (set! (at i) (+ (at i) 1)) (recur))
+          (xml_chars_to_str cs start (at i))))))
+
+(defn xml_read_quoted (cs (Vec Char)) (n Int) (i (Ref Int)) (q Char) -> Str
+  (let ()
+    (set! (at i) (+ (at i) 1))
+    (let ((start (at i)))
+      (loop ()
+        (if (>= (at i) n)
+            (panic "xml: unterminated quoted attribute")
+            (if (= (at cs (at i)) q)
+                (let ((raw (xml_chars_to_str cs start (at i))))
+                  (set! (at i) (+ (at i) 1))
+                  raw)
+                (let () (set! (at i) (+ (at i) 1)) (recur))))))))
+
+(defn xml_matches (cs (Vec Char)) (n Int) (i (Ref Int)) (marker Str) -> Bool
+  (let ((mcs (chars marker))
+        (mlen (len mcs))
+        (ok (Ref Bool) (ref true)))
+    (loop ((k 0))
+      (if (= k mlen)
+          (at ok)
+          (if (and (< (+ (at i) k) n) (= (at cs (+ (at i) k)) (at mcs k)))
+              (recur (+ k 1))
+              (let () (set! (at ok) false) (at ok)))))))
+
+(defn xml_expect_literal (cs (Vec Char)) (n Int) (i (Ref Int)) (marker Str) -> Unit
+  (if (xml_matches cs n i marker)
+      (set! (at i) (+ (at i) (len marker)))
+      (panic (fmt "xml: expected '{}'" marker))))
+
+(defn xml_read_until (cs (Vec Char)) (n Int) (i (Ref Int)) (marker Str) -> Str
+  (let ((start (at i)))
+    (loop ()
+      (if (>= (at i) n)
+          (panic (fmt "xml: unterminated '{}' section" marker))
+          (if (xml_matches cs n i marker)
+              (let ((content (xml_chars_to_str cs start (at i))))
+                (set! (at i) (+ (at i) (len marker)))
+                content)
+              (let () (set! (at i) (+ (at i) 1)) (recur)))))))
+
+(defn xml_hex_value (code Int) -> Int
+  (if (and (>= code 48) (<= code 57)) (- code 48)
+      (if (and (>= code 65) (<= code 70)) (- code 55)
+          (if (and (>= code 97) (<= code 102)) (- code 87)
+              -1))))
+
+(defn xml_hex_str (text Str) -> Int
+  (let ((cs (chars text))
+        (n (len cs)))
+    (loop ((k 0) (acc 0))
+      (if (= k n)
+          acc
+          (let ((d (xml_hex_value (ord (at cs k)))))
+            (if (< d 0)
+                -1
+                (recur (+ k 1) (+ (* acc 16) d))))))))
+
+(defn xml_escape (text Str) -> Str
+  (let ((cs (chars text))
+        (n (len cs)))
+    (loop ((k 0) (out ""))
+      (if (= k n)
+          out
+          (let ((ch (at cs k)))
+            (if (= ch (chr 38)) (recur (+ k 1) (append out "&amp;"))
+                (if (= ch (chr 60)) (recur (+ k 1) (append out "&lt;"))
+                    (if (= ch (chr 62)) (recur (+ k 1) (append out "&gt;"))
+                        (if (= ch (chr 34)) (recur (+ k 1) (append out "&quot;"))
+                            (if (= ch (chr 39)) (recur (+ k 1) (append out "&apos;"))
+                                (recur (+ k 1) (append out (str ch)))))))))))))
+
+(defn xml_escape_attr (text Str) -> Str
+  (xml_escape text))
+
+(defn xml_entity_value (entity Str) -> Str
+  (if (= entity "amp") "&"
+      (if (= entity "lt") "<"
+          (if (= entity "gt") ">"
+              (if (= entity "quot") "\""
+                  (if (= entity "apos") "'"
+                      (if (starts_with? entity "#x")
+                          (let ((code (xml_hex_str (slice entity 2 (len entity)))))
+                            (if (and (> code 0) (or (< code 55296) (> code 57343)) (<= code 1114111))
+                                (str (chr code))
+                                ""))
+                          (if (starts_with? entity "#")
+                              (match (parse_int (slice entity 1 (len entity)))
+                                ((Some code)
+                                  (if (and (> code 0) (or (< code 55296) (> code 57343)) (<= code 1114111))
+                                      (str (chr code))
+                                      ""))
+                                (None ""))
+                              ""))))))))
+
+(defn xml_find_semi (cs (Vec Char)) (n Int) (from Int) -> Int
+  (loop ((k from))
+    (if (>= k n)
+        -1
+        (if (= (at cs k) (chr 59))
+            k
+            (recur (+ k 1))))))
+
+(defn xml_decode_entities (text Str) -> Str
+  (let ((cs (chars text))
+        (n (len cs)))
+    (loop ((k 0) (out ""))
+      (if (= k n)
+          out
+          (if (= (at cs k) (chr 38))
+              (let ((semi (xml_find_semi cs n (+ k 1))))
+                (if (> semi 0)
+                    (let ((entity (xml_chars_to_str cs (+ k 1) semi))
+                          (decoded (xml_entity_value entity)))
+                      (if (= decoded "")
+                          (recur (+ semi 1) (append out (xml_chars_to_str cs k (+ semi 1))))
+                          (recur (+ semi 1) (append out decoded))))
+                    (recur (+ k 1) (append out "&"))))
+              (recur (+ k 1) (append out (str (at cs k)))))))))
+
+(defn xml_parse_attrs (cs (Vec Char)) (n Int) (i (Ref Int)) -> Str
+  (loop ((out ""))
+    (xml_skip_ws cs n i)
+    (if (or (>= (at i) n)
+            (= (at cs (at i)) (chr 62))
+            (and (= (at cs (at i)) (chr 47)) (< (+ (at i) 1) n) (= (at cs (+ (at i) 1)) (chr 62))))
+        out
+        (let ((name (xml_read_name cs n i)))
+          (if (= name "")
+              (let () (set! (at i) (+ (at i) 1)) (recur out))
+              (let ()
+                (xml_skip_ws cs n i)
+                (let ((hasEq (and (< (at i) n) (= (at cs (at i)) (chr 61)))))
+                  (if hasEq
+                      (let ()
+                        (set! (at i) (+ (at i) 1))
+                        (xml_skip_ws cs n i)
+                        (let ((q (if (< (at i) n) (at cs (at i)) (chr 34))))
+                          (if (or (= q (chr 34)) (= q (chr 39)))
+                              (let ((raw (xml_read_quoted cs n i q))
+                                    (encoded (xml_escape_attr (xml_decode_entities raw))))
+                                (recur (append out (append " " (append name (append "=\"" (append encoded "\"")))))))
+                              (recur (append out (append " " (append name "=\"\"")))))))
+                      (recur (append out (append " " (append name "=\"\""))))))))))))
+
+; ---------------------------------------------------------------------
+; Parser
+; ---------------------------------------------------------------------
+
+(defn xml_read_text (cs (Vec Char)) (n Int) (i (Ref Int)) -> Str
+  (let ((start (at i)))
+    (loop ()
+      (if (and (< (at i) n) (not (= (at cs (at i)) (chr 60))))
+          (let () (set! (at i) (+ (at i) 1)) (recur))
+          (xml_chars_to_str cs start (at i))))))
+
+(defn xml_parse_close (cs (Vec Char)) (n Int) (i (Ref Int))
+                       (nodes (Vec (Tuple Str Str Str Str Int))) (stack (Vec Int)) -> Unit
+  (let ()
+    (set! (at i) (+ (at i) 2))
+    (let ((closeName (xml_read_name cs n i)))
+      (xml_skip_ws cs n i)
+      (if (and (< (at i) n) (= (at cs (at i)) (chr 62)))
+          (set! (at i) (+ (at i) 1))
+          (panic "xml: expected '>' in closing tag"))
+      (let ((topIdx (at stack (- (len stack) 1))))
+        (if (or (<= (len stack) 1)
+                (not (= closeName (at (at nodes topIdx) 1))))
+            (panic (fmt "xml: mismatched closing tag '{}'" closeName))
+            (let () (pop! stack) ()))))))
+
+(defn xml_parse_open (cs (Vec Char)) (n Int) (i (Ref Int))
+                      (nodes (Vec (Tuple Str Str Str Str Int))) (stack (Vec Int)) (parent Int) -> Unit
+  (let ()
+    (set! (at i) (+ (at i) 1))
+    (let ((tagName (xml_read_name cs n i)))
+      (if (= tagName "")
+          (panic "xml: expected tag name after '<'")
+          (let ((attrStr (xml_parse_attrs cs n i))
+                (selfClose (and (< (at i) n) (= (at cs (at i)) (chr 47)))))
+            (if (and (< (at i) n) (or (= (at cs (at i)) (chr 62)) (= (at cs (at i)) (chr 47))))
+                (let ()
+                  (set! (at i) (+ (at i) (if selfClose 2 1)))
+                  (let ((idx (len nodes)))
+                    (push! nodes (tuple "element" tagName "" attrStr parent))
+                    (if selfClose
+                        ()
+                        (push! stack idx))))
+                (panic "xml: expected '>' in opening tag")))))))
+
+(defn xml_parse_dispatch (cs (Vec Char)) (n Int) (i (Ref Int))
+                          (nodes (Vec (Tuple Str Str Str Str Int))) (stack (Vec Int)) -> Unit
+  (let ((parent (at stack (- (len stack) 1))))
+    (if (xml_matches cs n i "<!--")
+        (let ()
+          (set! (at i) (+ (at i) 4))
+          (let ((content (xml_read_until cs n i "-->")))
+            (push! nodes (tuple "comment" "" content "" parent))))
+        (if (xml_matches cs n i "<![CDATA[")
+            (let ()
+              (set! (at i) (+ (at i) 9))
+              (let ((content (xml_read_until cs n i "]]>")))
+                (push! nodes (tuple "cdata" "" content "" parent))))
+            (if (xml_matches cs n i "<?")
+                (let ()
+                  (set! (at i) (+ (at i) 2))
+                  (xml_read_until cs n i "?>")
+                  ())
+                (if (xml_matches cs n i "</")
+                    (xml_parse_close cs n i nodes stack)
+                    (if (= (at cs (at i)) (chr 60))
+                        (xml_parse_open cs n i nodes stack parent)
+                        (let ((content (xml_decode_entities (xml_read_text cs n i))))
+                          (push! nodes (tuple "text" "" content "" parent))))))))))
+
+(defn xml_parse (text Str) -> (Vec (Tuple Str Str Str Str Int))
+  (let ((cs (chars text))
+        (n (len cs))
+        (i (Ref Int) (ref 0))
+        (nodes (Vec (Tuple Str Str Str Str Int)) (vec))
+        (stack (Vec Int) (vec)))
+    (push! nodes (tuple "document" "" "" "" -1))
+    (push! stack 0)
+    (loop ()
+      (xml_skip_ws cs n i)
+      (if (>= (at i) n)
+          nodes
+          (let ()
+            (xml_parse_dispatch cs n i nodes stack)
+            (recur))))))
+
+; ---------------------------------------------------------------------
+; DOM queries
+; ---------------------------------------------------------------------
+
+(defn xml_node_count (nodes (Vec (Tuple Str Str Str Str Int))) -> Int
+  (len nodes))
+
+(defn xml_kind (nodes (Vec (Tuple Str Str Str Str Int))) (i Int) -> Str
+  (at (at nodes i) 0))
+
+(defn xml_name (nodes (Vec (Tuple Str Str Str Str Int))) (i Int) -> Str
+  (at (at nodes i) 1))
+
+(defn xml_text (nodes (Vec (Tuple Str Str Str Str Int))) (i Int) -> Str
+  (at (at nodes i) 2))
+
+(defn xml_attrs (nodes (Vec (Tuple Str Str Str Str Int))) (i Int) -> Str
+  (at (at nodes i) 3))
+
+(defn xml_parent (nodes (Vec (Tuple Str Str Str Str Int))) (i Int) -> Int
+  (at (at nodes i) 4))
+
+(defn xml_child_indices (nodes (Vec (Tuple Str Str Str Str Int))) (parent Int) -> (Vec Int)
+  (let ((out (Vec Int) (vec)))
+    (for (idx (range 1 (len nodes)))
+      (if (= (xml_parent nodes idx) parent)
+          (push! out idx)
+          ()))
+    out))
+
+(defn xml_child_count (nodes (Vec (Tuple Str Str Str Str Int))) (parent Int) -> Int
+  (len (xml_child_indices nodes parent)))
+
+(defn xml_child_at (nodes (Vec (Tuple Str Str Str Str Int))) (parent Int) (k Int) -> (Opt Int)
+  (let ((kids (xml_child_indices nodes parent)))
+    (if (and (>= k 0) (< k (len kids)))
+        (Some (at kids k))
+        xml_none_int)))
+
+(defn xml_attr (nodes (Vec (Tuple Str Str Str Str Int))) (i Int) (key Str) -> (Opt Str)
+  (let ((attrs (xml_attrs nodes i))
+        (cs (chars attrs))
+        (n (len cs))
+        (needle (append " " (append key "=\"")))
+        (nlen (len needle)))
+    (loop ((k 0))
+      (if (> (+ k nlen) n)
+          xml_none_str
+          (if (xml_matches_at cs n k needle)
+              (let ((start (+ k nlen)))
+                (loop ((j start))
+                  (if (>= j n)
+                      (Some (xml_chars_to_str cs start j))
+                      (if (= (at cs j) (chr 34))
+                          (Some (xml_chars_to_str cs start j))
+                          (recur (+ j 1))))))
+              (recur (+ k 1)))))))
+
+(defn xml_matches_at (cs (Vec Char)) (n Int) (start Int) (marker Str) -> Bool
+  (let ((mcs (chars marker))
+        (mlen (len mcs))
+        (ok (Ref Bool) (ref true)))
+    (loop ((k 0))
+      (if (= k mlen)
+          (at ok)
+          (if (and (< (+ start k) n) (= (at cs (+ start k)) (at mcs k)))
+              (recur (+ k 1))
+              (let () (set! (at ok) false) (at ok)))))))
+
+(defn xml_find (nodes (Vec (Tuple Str Str Str Str Int))) (parent Int) (tagName Str) -> (Opt Int)
+  (let ((kids (xml_child_indices nodes parent)))
+    (loop ((k 0))
+      (if (= k (len kids))
+          xml_none_int
+          (let ((c (at kids k)))
+            (if (and (= (xml_kind nodes c) "element") (= (xml_name nodes c) tagName))
+                (Some c)
+                (match (xml_find nodes c tagName)
+                  ((Some found) (Some found))
+                  (None (recur (+ k 1))))))))))
+
+(defn xml_inner_text (nodes (Vec (Tuple Str Str Str Str Int))) (i Int) -> Str
+  (let ((kids (xml_child_indices nodes i)))
+    (loop ((k 0) (out ""))
+      (if (= k (len kids))
+          out
+          (let ((c (at kids k)))
+            (recur (+ k 1)
+                   (append out
+                           (if (= (xml_kind nodes c) "text")
+                               (xml_text nodes c)
+                               (xml_inner_text nodes c)))))))))
+
+; ---------------------------------------------------------------------
+; Serialization and builders
+; ---------------------------------------------------------------------
+
+(defn xml_write_node (nodes (Vec (Tuple Str Str Str Str Int))) (i Int) -> Str
+  (let ((kind (xml_kind nodes i)))
+    (if (= kind "element")
+        (let ((name (xml_name nodes i))
+              (attrs (xml_attrs nodes i))
+              (kids (xml_child_indices nodes i))
+              (body (loop ((k 0) (out ""))
+                      (if (= k (len kids))
+                          out
+                          (recur (+ k 1) (append out (xml_write_node nodes (at kids k))))))))
+          (append (append "<" (append name attrs))
+                  (append ">" (append body (append "</" (append name ">"))))))
+        (if (= kind "text") (xml_escape (xml_text nodes i))
+            (if (= kind "comment") (append "<!--" (append (xml_text nodes i) "-->"))
+                (if (= kind "cdata") (append "<![CDATA[" (append (xml_text nodes i) "]]>"))
+                    ""))))))
+
+(defn xml_serialize (nodes (Vec (Tuple Str Str Str Str Int))) -> Str
+  (let ((kids (xml_child_indices nodes 0)))
+    (loop ((k 0) (out ""))
+      (if (= k (len kids))
+          out
+          (recur (+ k 1) (append out (xml_write_node nodes (at kids k))))))))
+
+(defn xml_pretty_node (nodes (Vec (Tuple Str Str Str Str Int))) (i Int) (indent Int) -> Str
+  (let ((kind (xml_kind nodes i))
+        (pad (join "" (for_collect (_p (range 0 indent)) "  "))))
+    (if (= kind "element")
+        (let ((name (xml_name nodes i))
+              (attrs (xml_attrs nodes i))
+              (kids (xml_child_indices nodes i)))
+          (if (= (len kids) 0)
+              (append pad (append "<" (append name (append attrs "/>"))))
+              (append pad
+                      (append (append "<" (append name (append attrs ">")))
+                              (append "\n"
+                                      (append (join "\n"
+                                                    (for_collect (c kids)
+                                                      (xml_pretty_node nodes c (+ indent 1))))
+                                              (append "\n"
+                                                      (append pad (append "</" (append name ">"))))))))))
+        (append pad (xml_write_node nodes i)))))
+
+(defn xml_pretty (nodes (Vec (Tuple Str Str Str Str Int))) -> Str
+  (let ((kids (xml_child_indices nodes 0)))
+    (join "\n" (for_collect (c kids) (xml_pretty_node nodes c 0)))))
+
+(defn xml_element (name Str) (attrs Str) (body Str) -> Str
+  (let ((attrPart (if (= attrs "") "" (append " " attrs))))
+    (append "<" (append name (append attrPart (append ">" (append body (append "</" (append name ">")))))))))
+
+(defn xml_document (body Str) -> Str
+  (append "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" body))

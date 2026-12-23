@@ -1,0 +1,35 @@
+{
+  "$schema": "https://axiom-lang.local/schema/axproj-1.0.json",
+  "name": "Axiom.BCL.Html",
+  "version": "1.0.0",
+  "description": "AXIOM-only BCL HTML library (tolerant HTML5 parsing with void elements, unquoted attributes, DOCTYPE, flat DOM node table, serialization and builders) compiled as a static library for other AXIOM projects.",
+  "author": "AXIOM BCL",
+  "outputType": "staticLibrary",
+  "outputName": "Axiom.BCL.Html",
+  "outputDirectory": "bin",
+  "targetTriple": "x86_64-pc-windows-msvc",
+  "sources": {
+    "include": [ "**/*.axm" ],
+    "exclude": [ "bin/**", "obj/**" ]
+  },
+  "exports": [
+    "html_parse",
+    "html_serialize",
+    "html_pretty",
+    "html_escape",
+    "html_escape_attr",
+    "html_element",
+    "html_document",
+    "html_node_count",
+    "html_kind",
+    "html_tag",
+    "html_text",
+    "html_attrs",
+    "html_parent",
+    "html_child_count",
+    "html_child_at",
+    "html_attr",
+    "html_find",
+    "html_inner_text"
+  ]
+}

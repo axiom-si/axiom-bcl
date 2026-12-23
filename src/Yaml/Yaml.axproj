@@ -1,0 +1,42 @@
+{
+  "$schema": "https://axiom-lang.local/schema/axproj-1.0.json",
+  "name": "Axiom.BCL.Yaml",
+  "version": "1.0.0",
+  "description": "AXIOM-only BCL YAML library (indentation-based block mappings/sequences, JSON-subset flow collections, flat DOM node table, serialization and builders) compiled as a static library for other AXIOM projects.",
+  "author": "AXIOM BCL",
+  "outputType": "staticLibrary",
+  "outputName": "Axiom.BCL.Yaml",
+  "outputDirectory": "bin",
+  "targetTriple": "x86_64-pc-windows-msvc",
+  "references": [ "../Json/Json.axproj" ],
+  "sources": {
+    "include": [ "**/*.axm" ],
+    "exclude": [ "bin/**", "obj/**" ]
+  },
+  "exports": [
+    "yaml_parse",
+    "yaml_stringify",
+    "yaml_pretty",
+    "yaml_node_count",
+    "yaml_kind",
+    "yaml_text",
+    "yaml_key",
+    "yaml_parent",
+    "yaml_child_count",
+    "yaml_child_at",
+    "yaml_get",
+    "yaml_value_str",
+    "yaml_value_int",
+    "yaml_value_f64",
+    "yaml_value_bool",
+    "yaml_quote",
+    "yaml_string",
+    "yaml_int",
+    "yaml_f64",
+    "yaml_bool",
+    "yaml_null",
+    "yaml_array",
+    "yaml_object",
+    "yaml_object_from_pairs"
+  ]
+}
