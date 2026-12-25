@@ -96,6 +96,43 @@ Demo/test projects: `demo/StatsAxiom/StatsDemo.axproj` (AXIOM library referencin
 using DataFrame/CSV APIs on `demo/bezdekIris.csv`) and `demo/VbStatsDemo/VbStatsDemo.vbproj`
 (VB.NET consumer verifying t-test statistics/p-values and BH FDR adjusted p-values).
 
+### `src/Cuda` — `Axiom.BCL.Cuda`
+Optional CUDA compute substrate, built as an ordinary AXIOM static library. Its CUDA C kernels
+live in `kernels/tensor_ops.cu` and are embedded in the library through the project's
+`"resources": { "cuda/tensor_ops": "kernels/tensor_ops.cu" }` entry. AXIOM source reads the
+source text with `(resource_text "cuda/tensor_ops")`; the resource is kept in the same compiled
+object as the library code and is therefore retained when static libraries are linked.
+
+The runtime bridge loads `nvcuda.dll` and an installed NVRTC (`nvrtc64*.dll`) only when CUDA is
+actually used. It compiles the embedded source for the current device through NVRTC and executes
+the resulting kernels through the CUDA driver. No CUDA headers, import libraries or SDK are
+needed to build an AXIOM project. Set `AXIOM_CUDA_DISABLE=1` to force the unavailable state,
+`AXIOM_CUDA_DEVICE=<index>` to select a device, or `AXIOM_CUDA_LIBDIR` to point at the directory
+containing the NVRTC DLL. Failed initialisation or compilation is reported by `cuda_status` and
+`cuda_last_error`; it does not abort a CPU-only program.
+
+Public AXIOM API (`_f64` and `_f32` variants):
+- `cuda_status()`, `cuda_available?()`, `cuda_last_error()`
+- `cuda_{f64,f32}_unary(op, data)`, `cuda_{f64,f32}_binary(op, a, b, shape, a_strides, b_strides)`
+- `cuda_{f64,f32}_matmul(a, b, m, n, k)`, `cuda_{f64,f32}_dot(a, b)`
+- `cuda_{f64,f32}_reduce(op, data)`, `cuda_{f64,f32}_axis(op, data, outer, inner, ksize)`
+- `cuda_{f64,f32}_softmax(data, rows, dim)`
+
+The bridge moves inputs to the device and outputs back for each call, uses synchronous execution
+and deterministic reduction order, and releases all temporary device memory on success or
+failure. `dot` and full reductions currently use one GPU thread; this layer targets correct
+offload rather than maximum throughput. Unary/binary elementwise kernels, matmul, dot, full and
+axis reductions and softmax are supported. Binary broadcast kernels support up to 8 dimensions:
+in explicit `"cuda"` mode a higher-rank binary operation traps as unsupported, while `"auto"`
+mode keeps such an operation on the CPU.
+
+Build to a static library:
+```bash
+axc build bcl/src/Cuda/Cuda.axproj
+```
+Scripts discover and build this project automatically through its `.axproj` reference from Tensor.
+The GPU DebugAudit suite is `test/Valid/CudaGpuAudit/CudaGpuAudit.axproj`.
+
 ### `src/Tensor` — `Axiom.BCL.Tensor`
 TensorFlow-like tensor library written entirely in AXIOM (no VB interop). Provides immutable
 FP64 and FP32 tensor objects with identical operator suites, NumPy/TensorFlow-style
@@ -128,8 +165,20 @@ Build:
 ```bash
 axc build bcl/src/Tensor/Tensor.axproj
 ```
-Outputs `bcl/src/Tensor/bin/Axiom.BCL.Tensor.{ll,obj,lib}` (the library is independent
-of the CSV/DataFrame/Stats BCL layers).
+Outputs `bcl/src/Tensor/bin/Axiom.BCL.Tensor.{ll,obj,lib}` (the library does not depend on the
+CSV/DataFrame/Stats layers; it references `Axiom.BCL.Cuda`, whose runtime dependency is optional).
+
+Compute backend: `tensor_backend()` reports `"cpu"`, `"cuda"` or `"auto"` and
+`tensor_set_backend(mode)` changes the process-wide mode for subsequent calls. The default is
+`"cpu"`. `"cuda"` requires a usable CUDA device and NVRTC and traps on runtime failures; `"auto"`
+uses CUDA when available and eligible, otherwise the original CPU path. Selection affects
+elementwise binary/unary operations, matmul/dot, full and axis reductions, and softmax for F64 and
+F32. Creation, layout changes, slicing, concatenation, indexing and comparisons stay on the CPU.
+Tensors remain ordinary host-memory values: each GPU operation uploads its inputs and downloads
+its result. Traps are validated before backend dispatch, so both paths enforce the same shape and
+index rules. CPU and CUDA results are reproducible on a given backend but are not guaranteed to be
+bit-identical; compare them with `all_close` and appropriate tolerances. CUDA error paths never
+silently resume on the CPU after a GPU operation has started.
 
 Demo/test projects: `demo/TensorAxiom/TensorDemo.axproj` (AXIOM library referencing this
 project and exporting VB-friendly wrappers plus an AXIOM selfcheck) and

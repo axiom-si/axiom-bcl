@@ -21,6 +21,41 @@
 (use math [sqrt exp log sin cos abs])
 
 ; ---------------------------------------------------------------------
+; Optional compute backend (CPU is the default)
+; ---------------------------------------------------------------------
+
+(def tensor_backend_mode (Ref Str) (ref "cpu"))
+
+(defn tensor_backend -> Str
+  (at tensor_backend_mode))
+
+(defn tensor_select_cuda -> Unit
+  (when (not (cuda_available?))
+    (panic (fmt "tensor_set_backend: CUDA is unavailable: {}" (cuda_status))))
+  (set! (at tensor_backend_mode) "cuda"))
+
+(defn tensor_set_backend (mode Str) -> Unit
+  (cond
+    ((= mode "cpu") (set! (at tensor_backend_mode) "cpu"))
+    ((= mode "auto") (set! (at tensor_backend_mode) "auto"))
+    ((= mode "cuda") (tensor_select_cuda))
+    (else (panic (fmt "tensor_set_backend: unknown backend '{}'; use cpu, cuda or auto" mode)))))
+
+(defn tensor_cuda_selected -> Bool
+  (let ((mode (at tensor_backend_mode)))
+    (cond
+      ((= mode "cuda") true)
+      ((= mode "auto") (cuda_available?))
+      (else false))))
+
+(defn tensor_cuda_binary_selected (rank Int) -> Bool
+  (let ((mode (at tensor_backend_mode)))
+    (cond
+      ((= mode "cuda") true)
+      ((= mode "auto") (and (<= rank 8) (cuda_available?)))
+      (else false))))
+
+; ---------------------------------------------------------------------
 ; Shape helpers (dtype-independent)
 ; ---------------------------------------------------------------------
 
@@ -172,26 +207,30 @@
         (osa (tensor_bcast_strides sa os))
         (osb (tensor_bcast_strides sb os))
         (ost (tensor_shape_strides os))
-        (n (tensor_shape_size os))
-        (out (Vec F64) (vec)))
-    (loop ((i 0))
-      (if (= i n)
-          (tuple os out)
-          (let ((oa (tensor_flat_offset osa os ost i))
-                (ob (tensor_flat_offset osb os ost i)))
-            (push! out (tensor_f64_bin_apply op (at da oa) (at db ob)))
-            (recur (+ i 1)))))))
+        (n (tensor_shape_size os)))
+    (if (and (> n 0) (tensor_cuda_binary_selected (len os)))
+        (tuple os (cuda_f64_binary op da db os osa osb))
+        (let ((out (Vec F64) (vec)))
+          (loop ((i 0))
+            (if (= i n)
+                (tuple os out)
+                (let ((oa (tensor_flat_offset osa os ost i))
+                      (ob (tensor_flat_offset osb os ost i)))
+                  (push! out (tensor_f64_bin_apply op (at da oa) (at db ob)))
+                  (recur (+ i 1)))))))))
 
 (defn tensor_f64_unary (a (Tuple (Vec Int) (Vec F64))) (op Int) -> (Tuple (Vec Int) (Vec F64))
   (let ((da (at a 1))
-        (n (len da))
-        (out (Vec F64) (vec)))
-    (loop ((i 0))
-      (if (= i n)
-          (tuple (tensor_shape_copy (at a 0)) out)
-          (let ((v (at da i)))
-            (push! out (tensor_f64_un_apply op v))
-            (recur (+ i 1)))))))
+        (n (len da)))
+    (if (and (> n 0) (tensor_cuda_selected))
+        (tuple (tensor_shape_copy (at a 0)) (cuda_f64_unary op da))
+        (let ((out (Vec F64) (vec)))
+          (loop ((i 0))
+            (if (= i n)
+                (tuple (tensor_shape_copy (at a 0)) out)
+                (let ((v (at da i)))
+                  (push! out (tensor_f64_un_apply op v))
+                  (recur (+ i 1)))))))))
 
 ; ---------------------------------------------------------------------
 ; FP64 tensor: creation
@@ -301,16 +340,18 @@
       (when (not (= k k2))
         (panic (fmt "tensor_f64_matmul: inner dimensions mismatch ({} vs {})" k k2)))
       (let ((da (at a 1))
-            (db (at b 1))
-            (out (Vec F64) (vec)))
-        (for (i (range 0 m))
-          (for (j (range 0 n))
-            (let ((s (loop ((p 0) (acc 0.0))
-                       (if (= p k)
-                           acc
-                           (recur (+ p 1) (+ acc (* (at da (+ (* i k) p)) (at db (+ (* p n) j)))))))))
-              (push! out s))))
-        (tuple [m n] out)))))
+            (db (at b 1)))
+        (if (tensor_cuda_selected)
+            (tuple [m n] (cuda_f64_matmul da db m n k))
+            (let ((out (Vec F64) (vec)))
+              (for (i (range 0 m))
+                (for (j (range 0 n))
+                  (let ((s (loop ((p 0) (acc 0.0))
+                             (if (= p k)
+                                 acc
+                                 (recur (+ p 1) (+ acc (* (at da (+ (* i k) p)) (at db (+ (* p n) j)))))))))
+                    (push! out s))))
+              (tuple [m n] out)))))))
 
 (defn tensor_f64_dot (a (Tuple (Vec Int) (Vec F64))) (b (Tuple (Vec Int) (Vec F64))) -> (Tuple (Vec Int) (Vec F64))
   (let ((sa (at a 0))
@@ -323,11 +364,13 @@
         (panic (fmt "tensor_f64_dot: length mismatch ({} vs {})" n m)))
       (let ((da (at a 1))
             (db (at b 1)))
-        (let ((s (loop ((i 0) (acc 0.0))
-                   (if (= i n)
-                       acc
-                       (recur (+ i 1) (+ acc (* (at da i) (at db i))))))))
-          (tensor_f64_scalar s))))))
+        (if (and (> n 0) (tensor_cuda_selected))
+            (tensor_f64_scalar (at (cuda_f64_dot da db) 0))
+            (let ((s (loop ((i 0) (acc 0.0))
+                       (if (= i n)
+                           acc
+                           (recur (+ i 1) (+ acc (* (at da i) (at db i))))))))
+              (tensor_f64_scalar s)))))))
 
 (defn tensor_f64_transpose (a (Tuple (Vec Int) (Vec F64))) -> (Tuple (Vec Int) (Vec F64))
   (let ((sa (at a 0))
@@ -394,55 +437,65 @@
 (defn tensor_f64_reduce_sum (a (Tuple (Vec Int) (Vec F64))) -> (Tuple (Vec Int) (Vec F64))
   (let ((d (at a 1))
         (n (len d)))
-    (tensor_f64_scalar
-      (loop ((i 0) (acc 0.0))
-        (if (= i n)
-            acc
-            (recur (+ i 1) (+ acc (at d i))))))))
+    (if (and (> n 0) (tensor_cuda_selected))
+        (tensor_f64_scalar (at (cuda_f64_reduce 0 d) 0))
+        (tensor_f64_scalar
+          (loop ((i 0) (acc 0.0))
+            (if (= i n)
+                acc
+                (recur (+ i 1) (+ acc (at d i)))))))))
 
 (defn tensor_f64_reduce_prod (a (Tuple (Vec Int) (Vec F64))) -> (Tuple (Vec Int) (Vec F64))
   (let ((d (at a 1))
         (n (len d)))
-    (tensor_f64_scalar
-      (loop ((i 0) (acc 1.0))
-        (if (= i n)
-            acc
-            (recur (+ i 1) (* acc (at d i))))))))
+    (if (and (> n 0) (tensor_cuda_selected))
+        (tensor_f64_scalar (at (cuda_f64_reduce 1 d) 0))
+        (tensor_f64_scalar
+          (loop ((i 0) (acc 1.0))
+            (if (= i n)
+                acc
+                (recur (+ i 1) (* acc (at d i)))))))))
 
 (defn tensor_f64_reduce_mean (a (Tuple (Vec Int) (Vec F64))) -> (Tuple (Vec Int) (Vec F64))
   (let ((d (at a 1))
         (n (len d)))
     (when (= n 0)
       (panic "tensor_f64_reduce_mean: empty tensor"))
-    (let ((s (loop ((i 0) (acc 0.0))
-               (if (= i n)
-                   acc
-                   (recur (+ i 1) (+ acc (at d i)))))))
-      (tensor_f64_scalar (/ s (toF64 n))))))
+    (if (tensor_cuda_selected)
+        (tensor_f64_scalar (at (cuda_f64_reduce 2 d) 0))
+        (let ((s (loop ((i 0) (acc 0.0))
+                   (if (= i n)
+                       acc
+                       (recur (+ i 1) (+ acc (at d i)))))))
+          (tensor_f64_scalar (/ s (toF64 n)))))))
 
 (defn tensor_f64_reduce_max (a (Tuple (Vec Int) (Vec F64))) -> (Tuple (Vec Int) (Vec F64))
   (let ((d (at a 1))
         (n (len d)))
     (when (= n 0)
       (panic "tensor_f64_reduce_max: empty tensor"))
-    (tensor_f64_scalar
-      (loop ((i 1) (best (at d 0)))
-        (if (= i n)
-            best
-            (let ((v (at d i)))
-              (recur (+ i 1) (if (> v best) v best))))))))
+    (if (tensor_cuda_selected)
+        (tensor_f64_scalar (at (cuda_f64_reduce 3 d) 0))
+        (tensor_f64_scalar
+          (loop ((i 1) (best (at d 0)))
+            (if (= i n)
+                best
+                (let ((v (at d i)))
+                  (recur (+ i 1) (if (> v best) v best)))))))))
 
 (defn tensor_f64_reduce_min (a (Tuple (Vec Int) (Vec F64))) -> (Tuple (Vec Int) (Vec F64))
   (let ((d (at a 1))
         (n (len d)))
     (when (= n 0)
       (panic "tensor_f64_reduce_min: empty tensor"))
-    (tensor_f64_scalar
-      (loop ((i 1) (best (at d 0)))
-        (if (= i n)
-            best
-            (let ((v (at d i)))
-              (recur (+ i 1) (if (< v best) v best))))))))
+    (if (tensor_cuda_selected)
+        (tensor_f64_scalar (at (cuda_f64_reduce 4 d) 0))
+        (tensor_f64_scalar
+          (loop ((i 1) (best (at d 0)))
+            (if (= i n)
+                best
+                (let ((v (at d i)))
+                  (recur (+ i 1) (if (< v best) v best)))))))))
 
 (defn tensor_f64_axis_sum (a (Tuple (Vec Int) (Vec F64))) (axis Int) (is_mean Bool) -> (Tuple (Vec Int) (Vec F64))
   (let ((sa (at a 0))
@@ -465,20 +518,22 @@
                        (if (= d ax)
                            acc
                            (recur (+ d 1) (* acc (at sa d))))))
-              (ksize (at sa ax))
-              (out (Vec F64) (vec)))
+              (ksize (at sa ax)))
           (when (and is_mean (= ksize 0))
             (panic "tensor_f64_mean_axis: cannot reduce an empty axis"))
-          (for (o (range 0 (* outer inner)))
-            (let ((oi (div o inner))
-                  (ii (mod o inner))
-                  (base (* (* oi ksize) inner)))
-              (let ((s (loop ((k 0) (acc 0.0))
-                         (if (= k ksize)
-                             acc
-                             (recur (+ k 1) (+ acc (at da (+ (+ base ii) (* k inner)))))))))
-                (push! out (if is_mean (/ s (toF64 ksize)) s)))))
-          (tuple out_shape out))))))
+          (if (and (> ksize 0) (tensor_cuda_selected))
+              (tuple out_shape (cuda_f64_axis (if is_mean 1 0) da outer inner ksize))
+              (let ((out (Vec F64) (vec)))
+                (for (o (range 0 (* outer inner)))
+                  (let ((oi (div o inner))
+                        (ii (mod o inner))
+                        (base (* (* oi ksize) inner)))
+                    (let ((s (loop ((k 0) (acc 0.0))
+                               (if (= k ksize)
+                                   acc
+                                   (recur (+ k 1) (+ acc (at da (+ (+ base ii) (* k inner)))))))))
+                      (push! out (if is_mean (/ s (toF64 ksize)) s)))))
+                (tuple out_shape out))))))))
 
 (defn tensor_f64_axis_extreme (a (Tuple (Vec Int) (Vec F64))) (axis Int) (is_max Bool) -> (Tuple (Vec Int) (Vec F64))
   (let ((sa (at a 0))
@@ -501,24 +556,26 @@
                        (if (= d ax)
                            acc
                            (recur (+ d 1) (* acc (at sa d))))))
-              (ksize (at sa ax))
-              (out (Vec F64) (vec)))
+              (ksize (at sa ax)))
           (when (= ksize 0)
             (panic "tensor_f64: cannot reduce axis of size 0 with max/min"))
-          (for (o (range 0 (* outer inner)))
-            (let ((oi (div o inner))
-                  (ii (mod o inner))
-                  (base (* (* oi ksize) inner)))
-              (let ((best (loop ((k 1) (acc (at da (+ base ii))))
-                           (if (= k ksize)
-                               acc
-                               (let ((v (at da (+ (+ base ii) (* k inner)))))
-                                 (recur (+ k 1)
-                                        (if is_max
-                                            (if (> v acc) v acc)
-                                            (if (< v acc) v acc))))))))
-                (push! out best))))
-          (tuple out_shape out))))))
+          (if (tensor_cuda_selected)
+              (tuple out_shape (cuda_f64_axis (if is_max 2 3) da outer inner ksize))
+              (let ((out (Vec F64) (vec)))
+                (for (o (range 0 (* outer inner)))
+                  (let ((oi (div o inner))
+                        (ii (mod o inner))
+                        (base (* (* oi ksize) inner)))
+                    (let ((best (loop ((k 1) (acc (at da (+ base ii))))
+                                 (if (= k ksize)
+                                     acc
+                                     (let ((v (at da (+ (+ base ii) (* k inner)))))
+                                       (recur (+ k 1)
+                                              (if is_max
+                                                  (if (> v acc) v acc)
+                                                  (if (< v acc) v acc))))))))
+                      (push! out best))))
+                (tuple out_shape out))))))))
 
 ; ---------------------------------------------------------------------
 ; FP64 tensor: indexing, concatenation, comparisons, softmax
@@ -643,23 +700,25 @@
           (outer (div n (at sa (- rank 1)))))
       (when (= last 0)
         (panic "tensor_f64_softmax: last dimension must be non-zero"))
-      (let ((out (Vec F64) (vec n 0.0)))
-        (for (o (range 0 outer))
-          (let ((base (* o last)))
-            (let ((m (loop ((k 1) (best (at da base)))
-                       (if (= k last)
-                           best
-                           (let ((v (at da (+ base k))))
-                             (recur (+ k 1) (if (> v best) v best)))))))
-              (let ((s (loop ((k 0) (acc 0.0))
-                         (if (= k last)
-                             acc
-                             (let ((e (exp (- (at da (+ base k)) m))))
-                               (set! (at out (+ base k)) e)
-                               (recur (+ k 1) (+ acc e)))))))
-                (for (k (range 0 last))
-                  (set! (at out (+ base k)) (/ (at out (+ base k)) s)))))))
-        (tuple (tensor_shape_copy sa) out)))))
+      (if (tensor_cuda_selected)
+          (tuple (tensor_shape_copy sa) (cuda_f64_softmax da outer last))
+          (let ((out (Vec F64) (vec n 0.0)))
+            (for (o (range 0 outer))
+              (let ((base (* o last)))
+                (let ((m (loop ((k 1) (best (at da base)))
+                           (if (= k last)
+                               best
+                               (let ((v (at da (+ base k))))
+                                 (recur (+ k 1) (if (> v best) v best)))))))
+                  (let ((s (loop ((k 0) (acc 0.0))
+                             (if (= k last)
+                                 acc
+                                 (let ((e (exp (- (at da (+ base k)) m))))
+                                   (set! (at out (+ base k)) e)
+                                   (recur (+ k 1) (+ acc e)))))))
+                    (for (k (range 0 last))
+                      (set! (at out (+ base k)) (/ (at out (+ base k)) s)))))))
+            (tuple (tensor_shape_copy sa) out))))))
 
 ; ---------------------------------------------------------------------
 ; FP64 tensor: public operators
@@ -818,26 +877,30 @@
         (osa (tensor_bcast_strides sa os))
         (osb (tensor_bcast_strides sb os))
         (ost (tensor_shape_strides os))
-        (n (tensor_shape_size os))
-        (out (Vec F32) (vec)))
-    (loop ((i 0))
-      (if (= i n)
-          (tuple os out)
-          (let ((oa (tensor_flat_offset osa os ost i))
-                (ob (tensor_flat_offset osb os ost i)))
-            (push! out (tensor_f32_bin_apply op (at da oa) (at db ob)))
-            (recur (+ i 1)))))))
+        (n (tensor_shape_size os)))
+    (if (and (> n 0) (tensor_cuda_binary_selected (len os)))
+        (tuple os (cuda_f32_binary op da db os osa osb))
+        (let ((out (Vec F32) (vec)))
+          (loop ((i 0))
+            (if (= i n)
+                (tuple os out)
+                (let ((oa (tensor_flat_offset osa os ost i))
+                      (ob (tensor_flat_offset osb os ost i)))
+                  (push! out (tensor_f32_bin_apply op (at da oa) (at db ob)))
+                  (recur (+ i 1)))))))))
 
 (defn tensor_f32_unary (a (Tuple (Vec Int) (Vec F32))) (op Int) -> (Tuple (Vec Int) (Vec F32))
   (let ((da (at a 1))
-        (n (len da))
-        (out (Vec F32) (vec)))
-    (loop ((i 0))
-      (if (= i n)
-          (tuple (tensor_shape_copy (at a 0)) out)
-          (let ((v (at da i)))
-            (push! out (tensor_f32_un_apply op v))
-            (recur (+ i 1)))))))
+        (n (len da)))
+    (if (and (> n 0) (tensor_cuda_selected))
+        (tuple (tensor_shape_copy (at a 0)) (cuda_f32_unary op da))
+        (let ((out (Vec F32) (vec)))
+          (loop ((i 0))
+            (if (= i n)
+                (tuple (tensor_shape_copy (at a 0)) out)
+                (let ((v (at da i)))
+                  (push! out (tensor_f32_un_apply op v))
+                  (recur (+ i 1)))))))))
 
 ; ---------------------------------------------------------------------
 ; FP64 tensor: creation
@@ -947,16 +1010,18 @@
       (when (not (= k k2))
         (panic (fmt "tensor_f32_matmul: inner dimensions mismatch ({} vs {})" k k2)))
       (let ((da (at a 1))
-            (db (at b 1))
-            (out (Vec F32) (vec)))
-        (for (i (range 0 m))
-          (for (j (range 0 n))
-            (let ((s (loop ((p 0) (acc 0.0f32))
-                       (if (= p k)
-                           acc
-                           (recur (+ p 1) (+ acc (* (at da (+ (* i k) p)) (at db (+ (* p n) j)))))))))
-              (push! out s))))
-        (tuple [m n] out)))))
+            (db (at b 1)))
+        (if (tensor_cuda_selected)
+            (tuple [m n] (cuda_f32_matmul da db m n k))
+            (let ((out (Vec F32) (vec)))
+              (for (i (range 0 m))
+                (for (j (range 0 n))
+                  (let ((s (loop ((p 0) (acc 0.0f32))
+                             (if (= p k)
+                                 acc
+                                 (recur (+ p 1) (+ acc (* (at da (+ (* i k) p)) (at db (+ (* p n) j)))))))))
+                    (push! out s))))
+              (tuple [m n] out)))))))
 
 (defn tensor_f32_dot (a (Tuple (Vec Int) (Vec F32))) (b (Tuple (Vec Int) (Vec F32))) -> (Tuple (Vec Int) (Vec F32))
   (let ((sa (at a 0))
@@ -969,11 +1034,13 @@
         (panic (fmt "tensor_f32_dot: length mismatch ({} vs {})" n m)))
       (let ((da (at a 1))
             (db (at b 1)))
-        (let ((s (loop ((i 0) (acc 0.0f32))
-                   (if (= i n)
-                       acc
-                       (recur (+ i 1) (+ acc (* (at da i) (at db i))))))))
-          (tensor_f32_scalar s))))))
+        (if (and (> n 0) (tensor_cuda_selected))
+            (tensor_f32_scalar (at (cuda_f32_dot da db) 0))
+            (let ((s (loop ((i 0) (acc 0.0f32))
+                       (if (= i n)
+                           acc
+                           (recur (+ i 1) (+ acc (* (at da i) (at db i))))))))
+              (tensor_f32_scalar s)))))))
 
 (defn tensor_f32_transpose (a (Tuple (Vec Int) (Vec F32))) -> (Tuple (Vec Int) (Vec F32))
   (let ((sa (at a 0))
@@ -1040,55 +1107,65 @@
 (defn tensor_f32_reduce_sum (a (Tuple (Vec Int) (Vec F32))) -> (Tuple (Vec Int) (Vec F32))
   (let ((d (at a 1))
         (n (len d)))
-    (tensor_f32_scalar
-      (loop ((i 0) (acc 0.0f32))
-        (if (= i n)
-            acc
-            (recur (+ i 1) (+ acc (at d i))))))))
+    (if (and (> n 0) (tensor_cuda_selected))
+        (tensor_f32_scalar (at (cuda_f32_reduce 0 d) 0))
+        (tensor_f32_scalar
+          (loop ((i 0) (acc 0.0f32))
+            (if (= i n)
+                acc
+                (recur (+ i 1) (+ acc (at d i)))))))))
 
 (defn tensor_f32_reduce_prod (a (Tuple (Vec Int) (Vec F32))) -> (Tuple (Vec Int) (Vec F32))
   (let ((d (at a 1))
         (n (len d)))
-    (tensor_f32_scalar
-      (loop ((i 0) (acc 1.0f32))
-        (if (= i n)
-            acc
-            (recur (+ i 1) (* acc (at d i))))))))
+    (if (and (> n 0) (tensor_cuda_selected))
+        (tensor_f32_scalar (at (cuda_f32_reduce 1 d) 0))
+        (tensor_f32_scalar
+          (loop ((i 0) (acc 1.0f32))
+            (if (= i n)
+                acc
+                (recur (+ i 1) (* acc (at d i)))))))))
 
 (defn tensor_f32_reduce_mean (a (Tuple (Vec Int) (Vec F32))) -> (Tuple (Vec Int) (Vec F32))
   (let ((d (at a 1))
         (n (len d)))
     (when (= n 0)
       (panic "tensor_f32_reduce_mean: empty tensor"))
-    (let ((s (loop ((i 0) (acc 0.0f32))
-               (if (= i n)
-                   acc
-                   (recur (+ i 1) (+ acc (at d i)))))))
-      (tensor_f32_scalar (/ s (toF32 n))))))
+    (if (tensor_cuda_selected)
+        (tensor_f32_scalar (at (cuda_f32_reduce 2 d) 0))
+        (let ((s (loop ((i 0) (acc 0.0f32))
+                   (if (= i n)
+                       acc
+                       (recur (+ i 1) (+ acc (at d i)))))))
+          (tensor_f32_scalar (/ s (toF32 n)))))))
 
 (defn tensor_f32_reduce_max (a (Tuple (Vec Int) (Vec F32))) -> (Tuple (Vec Int) (Vec F32))
   (let ((d (at a 1))
         (n (len d)))
     (when (= n 0)
       (panic "tensor_f32_reduce_max: empty tensor"))
-    (tensor_f32_scalar
-      (loop ((i 1) (best (at d 0)))
-        (if (= i n)
-            best
-            (let ((v (at d i)))
-              (recur (+ i 1) (if (> v best) v best))))))))
+    (if (tensor_cuda_selected)
+        (tensor_f32_scalar (at (cuda_f32_reduce 3 d) 0))
+        (tensor_f32_scalar
+          (loop ((i 1) (best (at d 0)))
+            (if (= i n)
+                best
+                (let ((v (at d i)))
+                  (recur (+ i 1) (if (> v best) v best)))))))))
 
 (defn tensor_f32_reduce_min (a (Tuple (Vec Int) (Vec F32))) -> (Tuple (Vec Int) (Vec F32))
   (let ((d (at a 1))
         (n (len d)))
     (when (= n 0)
       (panic "tensor_f32_reduce_min: empty tensor"))
-    (tensor_f32_scalar
-      (loop ((i 1) (best (at d 0)))
-        (if (= i n)
-            best
-            (let ((v (at d i)))
-              (recur (+ i 1) (if (< v best) v best))))))))
+    (if (tensor_cuda_selected)
+        (tensor_f32_scalar (at (cuda_f32_reduce 4 d) 0))
+        (tensor_f32_scalar
+          (loop ((i 1) (best (at d 0)))
+            (if (= i n)
+                best
+                (let ((v (at d i)))
+                  (recur (+ i 1) (if (< v best) v best)))))))))
 
 (defn tensor_f32_axis_sum (a (Tuple (Vec Int) (Vec F32))) (axis Int) (is_mean Bool) -> (Tuple (Vec Int) (Vec F32))
   (let ((sa (at a 0))
@@ -1111,20 +1188,22 @@
                        (if (= d ax)
                            acc
                            (recur (+ d 1) (* acc (at sa d))))))
-              (ksize (at sa ax))
-              (out (Vec F32) (vec)))
+              (ksize (at sa ax)))
           (when (and is_mean (= ksize 0))
             (panic "tensor_f32_mean_axis: cannot reduce an empty axis"))
-          (for (o (range 0 (* outer inner)))
-            (let ((oi (div o inner))
-                  (ii (mod o inner))
-                  (base (* (* oi ksize) inner)))
-              (let ((s (loop ((k 0) (acc 0.0f32))
-                         (if (= k ksize)
-                             acc
-                             (recur (+ k 1) (+ acc (at da (+ (+ base ii) (* k inner)))))))))
-                (push! out (if is_mean (/ s (toF32 ksize)) s)))))
-          (tuple out_shape out))))))
+          (if (and (> ksize 0) (tensor_cuda_selected))
+              (tuple out_shape (cuda_f32_axis (if is_mean 1 0) da outer inner ksize))
+              (let ((out (Vec F32) (vec)))
+                (for (o (range 0 (* outer inner)))
+                  (let ((oi (div o inner))
+                        (ii (mod o inner))
+                        (base (* (* oi ksize) inner)))
+                    (let ((s (loop ((k 0) (acc 0.0f32))
+                               (if (= k ksize)
+                                   acc
+                                   (recur (+ k 1) (+ acc (at da (+ (+ base ii) (* k inner)))))))))
+                      (push! out (if is_mean (/ s (toF32 ksize)) s)))))
+                (tuple out_shape out))))))))
 
 (defn tensor_f32_axis_extreme (a (Tuple (Vec Int) (Vec F32))) (axis Int) (is_max Bool) -> (Tuple (Vec Int) (Vec F32))
   (let ((sa (at a 0))
@@ -1147,24 +1226,26 @@
                        (if (= d ax)
                            acc
                            (recur (+ d 1) (* acc (at sa d))))))
-              (ksize (at sa ax))
-              (out (Vec F32) (vec)))
+              (ksize (at sa ax)))
           (when (= ksize 0)
             (panic "tensor_f32: cannot reduce axis of size 0 with max/min"))
-          (for (o (range 0 (* outer inner)))
-            (let ((oi (div o inner))
-                  (ii (mod o inner))
-                  (base (* (* oi ksize) inner)))
-              (let ((best (loop ((k 1) (acc (at da (+ base ii))))
-                           (if (= k ksize)
-                               acc
-                               (let ((v (at da (+ (+ base ii) (* k inner)))))
-                                 (recur (+ k 1)
-                                        (if is_max
-                                            (if (> v acc) v acc)
-                                            (if (< v acc) v acc))))))))
-                (push! out best))))
-          (tuple out_shape out))))))
+          (if (tensor_cuda_selected)
+              (tuple out_shape (cuda_f32_axis (if is_max 2 3) da outer inner ksize))
+              (let ((out (Vec F32) (vec)))
+                (for (o (range 0 (* outer inner)))
+                  (let ((oi (div o inner))
+                        (ii (mod o inner))
+                        (base (* (* oi ksize) inner)))
+                    (let ((best (loop ((k 1) (acc (at da (+ base ii))))
+                                 (if (= k ksize)
+                                     acc
+                                     (let ((v (at da (+ (+ base ii) (* k inner)))))
+                                       (recur (+ k 1)
+                                              (if is_max
+                                                  (if (> v acc) v acc)
+                                                  (if (< v acc) v acc))))))))
+                      (push! out best))))
+                (tuple out_shape out))))))))
 
 ; ---------------------------------------------------------------------
 ; FP64 tensor: indexing, concatenation, comparisons, softmax
@@ -1289,23 +1370,25 @@
           (outer (div n (at sa (- rank 1)))))
       (when (= last 0)
         (panic "tensor_f32_softmax: last dimension must be non-zero"))
-      (let ((out (Vec F32) (vec n 0.0f32)))
-        (for (o (range 0 outer))
-          (let ((base (* o last)))
-            (let ((m (loop ((k 1) (best (at da base)))
-                       (if (= k last)
-                           best
-                           (let ((v (at da (+ base k))))
-                             (recur (+ k 1) (if (> v best) v best)))))))
-              (let ((s (loop ((k 0) (acc 0.0f32))
-                         (if (= k last)
-                             acc
-                             (let ((e (exp (- (at da (+ base k)) m))))
-                               (set! (at out (+ base k)) e)
-                               (recur (+ k 1) (+ acc e)))))))
-                (for (k (range 0 last))
-                  (set! (at out (+ base k)) (/ (at out (+ base k)) s)))))))
-        (tuple (tensor_shape_copy sa) out)))))
+      (if (tensor_cuda_selected)
+          (tuple (tensor_shape_copy sa) (cuda_f32_softmax da outer last))
+          (let ((out (Vec F32) (vec n 0.0f32)))
+            (for (o (range 0 outer))
+              (let ((base (* o last)))
+                (let ((m (loop ((k 1) (best (at da base)))
+                           (if (= k last)
+                               best
+                               (let ((v (at da (+ base k))))
+                                 (recur (+ k 1) (if (> v best) v best)))))))
+                  (let ((s (loop ((k 0) (acc 0.0f32))
+                             (if (= k last)
+                                 acc
+                                 (let ((e (exp (- (at da (+ base k)) m))))
+                                   (set! (at out (+ base k)) e)
+                                   (recur (+ k 1) (+ acc e)))))))
+                    (for (k (range 0 last))
+                      (set! (at out (+ base k)) (/ (at out (+ base k)) s)))))))
+            (tuple (tensor_shape_copy sa) out))))))
 
 ; ---------------------------------------------------------------------
 ; FP64 tensor: public operators

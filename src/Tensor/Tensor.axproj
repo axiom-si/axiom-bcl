@@ -12,7 +12,10 @@
     "include": [ "**/*.axm" ],
     "exclude": [ "bin/**", "obj/**" ]
   },
+  "references": [ "../Cuda/Cuda.axproj" ],
   "exports": [
+    "tensor_backend",
+    "tensor_set_backend",
     "tensor_f64_new",
     "tensor_f64_zeros",
     "tensor_f64_ones",

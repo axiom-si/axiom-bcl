@@ -1,0 +1,36 @@
+{
+  "name": "Axiom.BCL.Cuda",
+  "version": "1.0.0",
+  "description": "Optional CUDA runtime bridge with embedded, runtime-compiled tensor kernels.",
+  "author": "AXIOM BCL",
+  "outputType": "staticLibrary",
+  "outputName": "Axiom.BCL.Cuda",
+  "outputDirectory": "bin",
+  "targetTriple": "x86_64-pc-windows-msvc",
+  "sources": {
+    "include": [ "**/*.axm" ],
+    "exclude": [ "bin/**", "obj/**" ]
+  },
+  "resources": {
+    "cuda/tensor_ops": "kernels/tensor_ops.cu"
+  },
+  "exports": [
+    "cuda_status",
+    "cuda_available?",
+    "cuda_last_error",
+    "cuda_f64_unary",
+    "cuda_f64_binary",
+    "cuda_f64_matmul",
+    "cuda_f64_dot",
+    "cuda_f64_reduce",
+    "cuda_f64_axis",
+    "cuda_f64_softmax",
+    "cuda_f32_unary",
+    "cuda_f32_binary",
+    "cuda_f32_matmul",
+    "cuda_f32_dot",
+    "cuda_f32_reduce",
+    "cuda_f32_axis",
+    "cuda_f32_softmax"
+  ]
+}
