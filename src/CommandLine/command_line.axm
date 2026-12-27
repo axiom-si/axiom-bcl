@@ -321,6 +321,14 @@
                 ())
             (recur (+ i 1)))))))
 
+(defn cli_p_find_param_key (m (Map Str Str)) (count Int) (key Str) -> Bool
+  (loop ((i 0) (found false))
+    (if (or found (>= i count))
+        found
+        (if (= (cli_p_get_str m (append "__pkey:" (str i))) key)
+            (recur (+ i 1) true)
+            (recur (+ i 1) found)))))
+
 (defn cli_p_parse_flat (flat (Vec Str)) (raw Str) -> (Map Str Str)
   (let ((m (Map Str Str) {})
         (n (len flat)))
@@ -365,6 +373,9 @@
                                   (recur (+ i 1) np nf (if (and (= i 0) (= single "")) cur single)))
                               (let ((key (cli_ascii_lower cur))
                                     (val nxt))
+                                (if (cli_p_find_param_key m np key)
+                                    (panic (fmt "The command line switch key \"{}\" is already been added! Here is your input data: CMD {}." key raw))
+                                    ())
                                 (set! (at m (append "__pkey:" (str np))) key)
                                 (set! (at m (append "__pval:" (str np))) val)
                                 (recur (+ i 2) (+ np 1) nf single)))))))))))))

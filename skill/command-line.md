@@ -61,10 +61,12 @@ cli_v2_demo.exe man
 with `--emit-runner <runner.axm>`), compiles it together with `command_line.axm`
 and your sources, and emits `<stem>.cli.exe` next to the input unless `--out <exe>`
 is given. `--ir-out <file.ll>` and `--diags=json` work like other `axc` commands.
-The generated program defines `main`, so user sources must not define `main` and
-must have no `[ @test ]` duplication concerns. When building an AXIOM project with
-`axc build` instead of `axc cli`, reference `bcl/src/CommandLine/CommandLine.axproj`
-and write the entry/dispatch code manually (or include a saved `--emit-runner` source).
+The generated program defines `main`, so user sources must not define `main`.
+If you save a runner with `--emit-runner` inside an `.axproj` directory, keep it
+outside the project's `sources.include` globs (or exclude it) so it is not scanned
+as a CLI container on the next build. When building with `axc build` instead of
+`axc cli`, reference `bcl/src/CommandLine/CommandLine.axproj` and write the
+entry/dispatch code manually (or include a saved `--emit-runner` source).
 
 ## Annotations
 
