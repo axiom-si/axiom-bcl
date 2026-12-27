@@ -1,0 +1,17 @@
+{
+  "$schema": "https://axiom-lang.local/schema/axproj-1.0.json",
+  "name": "Axiom.BCL.Bert",
+  "version": "1.0.0",
+  "description": "AXIOM-only BERT encoder model on Axiom.BCL.Transformer: token/position/segment embeddings, two post-LN multi-head encoder layers, CLS pooler, classification head and tied-embedding masked-language-model head.",
+  "author": "AXIOM BCL",
+  "outputType": "staticLibrary",
+  "outputName": "Axiom.BCL.Bert",
+  "outputDirectory": "bin",
+  "targetTriple": "x86_64-pc-windows-msvc",
+  "sources": { "include": [ "**/*.axm" ], "exclude": [ "bin/**", "obj/**" ] },
+  "exports": [
+    "bert_model_init", "bert_vocab_size", "bert_max_positions", "bert_hidden_size", "bert_heads", "bert_classes",
+    "bert_encode", "bert_pooled", "bert_classify_logits", "bert_classify", "bert_mlm_logits", "bert_mlm_predict", "bert_apply_mlm_mask"
+  ],
+  "references": [ "../Tensor/Tensor.axproj", "../Transformer/Transformer.axproj" ]
+}

@@ -1,0 +1,18 @@
+{
+  "$schema": "https://axiom-lang.local/schema/axproj-1.0.json",
+  "name": "Axiom.BCL.T5",
+  "version": "1.0.0",
+  "description": "AXIOM-only BCL T5 encoder-decoder model on Axiom.BCL.Transformer: shared embeddings, pre-RMSNorm encoder/decoder blocks, relative-position-bucketed multi-head attention, gated feed-forward layers, tied LM head and greedy decoding.",
+  "author": "AXIOM BCL",
+  "outputType": "staticLibrary",
+  "outputName": "Axiom.BCL.T5",
+  "outputDirectory": "bin",
+  "targetTriple": "x86_64-pc-windows-msvc",
+  "sources": { "include": [ "**/*.axm" ], "exclude": [ "bin/**", "obj/**" ] },
+  "exports": [
+    "t5_model_init", "t5_vocab_size", "t5_d_model", "t5_heads", "t5_d_ff", "t5_max_len",
+    "t5_relative_bucket", "t5_attention", "t5_encoder_hidden", "t5_decoder_logits",
+    "t5_forward_logits", "t5_greedy_decode"
+  ],
+  "references": [ "../Tensor/Tensor.axproj", "../Transformer/Transformer.axproj" ]
+}

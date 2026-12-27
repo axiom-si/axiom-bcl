@@ -1,0 +1,20 @@
+{
+  "$schema": "https://axiom-lang.local/schema/axproj-1.0.json",
+  "name": "Axiom.BCL.Transformer",
+  "version": "1.0.0",
+  "description": "AXIOM-only Transformer building blocks on Axiom.BCL.Tensor: layer norm, RMS norm, GELU, sinusoidal positions, embedding lookup, scaled dot-product and multi-head attention with additive masks, feed-forward networks and encoder layers.",
+  "author": "AXIOM BCL",
+  "outputType": "staticLibrary",
+  "outputName": "Axiom.BCL.Transformer",
+  "outputDirectory": "bin",
+  "targetTriple": "x86_64-pc-windows-msvc",
+  "sources": { "include": [ "**/*.axm" ], "exclude": [ "bin/**", "obj/**" ] },
+  "exports": [
+    "transformer_layer_norm", "transformer_rms_norm", "transformer_gelu",
+    "transformer_sinusoidal_positions", "transformer_embedding", "transformer_scale_embedding",
+    "transformer_attention", "transformer_attention_masked", "transformer_causal_mask",
+    "transformer_multihead_attention", "transformer_multihead_attention_masked",
+    "transformer_feed_forward", "transformer_encoder_layer", "transformer_argmax_row"
+  ],
+  "references": [ "../Tensor/Tensor.axproj" ]
+}

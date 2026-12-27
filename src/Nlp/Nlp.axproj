@@ -1,0 +1,21 @@
+{
+  "$schema": "https://axiom-lang.local/schema/axproj-1.0.json",
+  "name": "Axiom.BCL.Nlp",
+  "version": "1.0.0",
+  "description": "AXIOM-only BCL natural-language-processing library: Hugging Face tokenizer.json/tokenizer_config.json loader, GPT-2 byte-level mapping, pretokenization, BPE encoding/decoding, special tokens, padding, masks, batch tokenization and sliding windows. Includes a tested loader for bcl/data/hugging_face_tokenizer.",
+  "author": "AXIOM BCL",
+  "outputType": "staticLibrary",
+  "outputName": "Axiom.BCL.Nlp",
+  "outputDirectory": "bin",
+  "targetTriple": "x86_64-pc-windows-msvc",
+  "sources": { "include": [ "**/*.axm" ], "exclude": [ "bin/**", "obj/**" ] },
+  "exports": [
+    "nlp_tokenizer_load", "nlp_tokenizer_load_dir", "nlp_vocab_size",
+    "nlp_bos_id", "nlp_eos_id", "nlp_pad_id", "nlp_unk_id",
+    "nlp_id_to_token", "nlp_token_to_id", "nlp_added_token_id",
+    "nlp_encode", "nlp_decode", "nlp_token_count", "nlp_encode_batch",
+    "nlp_pretokenize", "nlp_bpe_symbols", "nlp_byte_to_unicode_char", "nlp_unicode_char_to_byte",
+    "nlp_truncate_ids", "nlp_pad_ids", "nlp_attention_mask", "nlp_sliding_windows"
+  ],
+  "references": [ "../Json/Json.axproj" ]
+}

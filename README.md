@@ -321,6 +321,31 @@ Dense input projections, readout and gradient matmuls use Tensor operators (and 
 selected); temporal LIF simulation itself runs in AXIOM loops.
 Audit tests live in `test/Valid/NeuralNetsAudit`.
 
+### `src/Lnn` — `Axiom.BCL.Lnn`
+AXIOM-only liquid neural network built on `Axiom.BCL.Tensor`, implementing a recurrent layer with
+input- and state-dependent liquid time constants. For an input sequence
+`x [batch, timesteps, in_dim]`:
+`z_t = x_t * W_in + h_{t-1} * W_rec + b`,
+`g_t = sigmoid(x_t * W_gate + h_{t-1} * U_gate + b_gate)`,
+`h_t = (1 - g_t * dt) * h_{t-1} + (g_t * dt) * tanh(z_t)`,
+followed by temporal mean pooling `meanh = mean_t(h_t)`, dense readout
+`logits = meanh * W_out + b_out` and softmax. `dt` is in `(0, 1]`.
+`LnnModel = (Tuple F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64)`
+stores `(W_in, W_rec, W_gate, U_gate, b, b_gate, W_out, b_out, dt)`.
+
+Public AXIOM API: `lnn_model_init(in_dim, hidden_dim, out_dim, dt, seed)`, accessors `lnn_win`,
+`lnn_wrec`, `lnn_wgate`, `lnn_ugate`, `lnn_b`, `lnn_bgate`, `lnn_wout`, `lnn_bout`, `lnn_dt`,
+`lnn_hidden_states` (`[batch, timesteps, hidden]`), `lnn_forward_logits`, `lnn_predict_proba`,
+`lnn_one_hot`, `lnn_cross_entropy`, `lnn_loss`, `lnn_predict`, `lnn_accuracy`, `lnn_train_step`,
+`lnn_fit`. Training is full backpropagation through time over all weights (input/readout projects,
+recurrent and gate matrices, biases) using the liquid gate derivative; initialization is
+deterministic Xavier-uniform from the caller's seed.
+
+Build: `axc build bcl/src/Lnn/Lnn.axproj` -> `bcl/src/Lnn/bin/Axiom.BCL.Lnn.{ll,obj,lib}`.
+Input projections, readout and gradient Tensor expressions use the Tensor operator backend
+(including CUDA when selected by the backend setting); the scalar temporal recurrence and BPTT
+loops run in AXIOM. Audit tests live in `test/Valid/NeuralNetsAudit`.
+
 ### `src/Json` — `Axiom.BCL.Json`
 RFC 8259 JSON parsing, serialization, DOM queries and document generation written in pure AXIOM.
 A parsed document is a flat node table `(Vec (Tuple Str Str Str Int))` of `(kind text key parent)`,

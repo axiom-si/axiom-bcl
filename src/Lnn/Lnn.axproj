@@ -1,0 +1,20 @@
+{
+  "$schema": "https://axiom-lang.local/schema/axproj-1.0.json",
+  "name": "Axiom.BCL.Lnn",
+  "version": "1.0.0",
+  "description": "AXIOM-only BCL liquid neural network library built on Axiom.BCL.Tensor: input-dependent liquid time-constant recurrent layer, temporal state pooling, softmax classification and full BPTT training.",
+  "author": "AXIOM BCL",
+  "outputType": "staticLibrary",
+  "outputName": "Axiom.BCL.Lnn",
+  "outputDirectory": "bin",
+  "targetTriple": "x86_64-pc-windows-msvc",
+  "sources": { "include": [ "**/*.axm" ], "exclude": [ "bin/**", "obj/**" ] },
+  "exports": [
+    "lnn_model_init",
+    "lnn_win", "lnn_wrec", "lnn_wgate", "lnn_ugate", "lnn_b", "lnn_bgate", "lnn_wout", "lnn_bout", "lnn_dt",
+    "lnn_hidden_states", "lnn_forward_logits", "lnn_predict_proba",
+    "lnn_one_hot", "lnn_cross_entropy", "lnn_loss", "lnn_predict", "lnn_accuracy",
+    "lnn_train_step", "lnn_fit"
+  ],
+  "references": [ "../Tensor/Tensor.axproj" ]
+}
