@@ -490,6 +490,86 @@ round-trip selfcheck) and `demo/VbNetCdfDemo/VbNetCdfDemo.vbproj` (independently
 the generated classic file, writes external CDF-1/CDF-2/record files for the AXIOM reader,
 and verifies Stats t-tests and K-Means on the NetCDF-loaded DataFrame match the CSV path).
 
+### `src/Pca` — `Axiom.BCL.Pca`
+Tensor-based Principal Component Analysis built on `Axiom.BCL.Tensor` (`references: ["../Tensor/Tensor.axproj"]`).
+Centers columns, computes the sample covariance matrix (divisor `n-1`, or `1` when `n=1`), runs a symmetric
+Jacobi eigendecomposition, sorts eigenvalues descending, and projects `(X - mean) * loadings^T`.
+
+Public AXIOM API:
+- `pca_covariance_tensor(x) -> F64Tensor [d d]`
+- `pca_eigen_sym_tensor(a) -> (Tuple F64Tensor F64Tensor)` = (eigenvalues desc `[d]`, eigenvector rows `[d d]`)
+- `pca_fit_tensor(x, k)` and flat `pca_fit(x_flat, n, d, k)` return
+  `(scores, loadings, mean, explained_variance_ratio, eigenvalues)`; tensors are `[n k]`, `[k d]`, `[d]`, `[k]`, `[k]`
+- `pca_transform_tensor(x, mean, loadings)` and flat `pca_transform(x_flat, n, d, k, mean, loadings) -> (Vec F64)`
+
+Traps on invalid ranks/shapes, `n < 1`, `d < 1`, `k` outside `[1, d]`, non-square eigen input, and length mismatches.
+
+Build:
+```bash
+axc build bcl/src/Pca/Pca.axproj
+```
+Outputs `bcl/src/Pca/bin/Axiom.BCL.Pca.{ll,obj,lib,h}`.
+
+Demo/test projects: `demo/PcaTensorAxiom/PcaTensorDemo.axproj` (Iris PCA fit/covariance/transform APIs plus a
+synthetic selfcheck) and `demo/VbPcaTensorDemo/VbPcaTensorDemo.vbproj` (verifies covariance against an independent
+computation, eigenvalue spectrum `4.228241706034862 / 0.24267074792863316 / 0.07820950004291868 / 0.02383509297345014`,
+orthonormal loadings, explained variance `0.9776852063187949` for `k=2`, zero-mean unit-variance scores and
+transform consistency).
+
+### `src/Nmf` — `Axiom.BCL.Nmf`
+Tensor-based Non-negative Matrix Factorization built on `Axiom.BCL.Tensor` (`references: ["../Tensor/Tensor.axproj"]`).
+Minimizes `0.5 * ||V - W H||_F^2` with Lee-Seung multiplicative updates:
+`H <- H * (W^T V) / (W^T W H + eps)`, `W <- W * (V H^T) / (W H H^T + eps)`. Initialization is deterministic
+(LCG seeded by the caller, scaled by `sqrt(mean(V)/k)`), so identical inputs/parameters/seed give identical factors.
+
+Public AXIOM API:
+- `nmf_fit_tensor(v, k, max_iters, tol, seed)` and flat `nmf_fit(v_flat, m, n, k, max_iters, tol, seed)` return
+  `(W, H, final_loss, iterations)`; tensor `W [m k]`, `H [k n]`; `tol > 0` enables relative-improvement early stop
+- `nmf_loss_tensor(v, w, h) -> F64`, `nmf_loss(v, w, h, m, n, k) -> F64`
+- `nmf_reconstruct_tensor(w, h) -> F64Tensor [m n]`, `nmf_reconstruct(w, h, m, n, k) -> (Vec F64)`
+
+Traps on invalid ranks/shapes, non-positive dimensions, `max_iters < 1`, negative input entries, length mismatches.
+
+Build:
+```bash
+axc build bcl/src/Nmf/Nmf.axproj
+```
+Outputs `bcl/src/Nmf/bin/Axiom.BCL.Nmf.{ll,obj,lib,h}`.
+
+Demo/test projects: `demo/NmfAxiom/NmfDemo.axproj` (Iris factorization + generic array fit/reconstruct APIs plus a
+synthetic selfcheck) and `demo/VbNmfDemo/VbNmfDemo.vbproj` (verifies non-negativity, determinism, loss/reconstruction
+consistency with an independent computation, convergence on an exact rank-2 matrix and loss decrease on Iris).
+
+### `src/Linreg` — `Axiom.BCL.Linreg`
+Tensor-based linear and polynomial least-squares fitting built on `Axiom.BCL.Tensor`
+(`references: ["../Tensor/Tensor.axproj"]`). Solves normal equations `(X^T X + ridge*I) beta = X^T y` with
+Gaussian elimination and partial pivoting; reports `r2 = 1 - SSE/SST` and `rmse = sqrt(SSE/n)`.
+
+Public AXIOM API:
+- `linreg_simple_fit(x, y) -> (intercept, slope, r2)`, `linreg_simple_predict(xs, a, b) -> (Vec F64)`,
+  `linreg_simple_fit_tensor(x, y) -> (Tuple F64 F64 F64)`
+- `linreg_lstsq(x, y, n, p, ridge)` and `linreg_lstsq_tensor(x, y, ridge)` -> `(beta, fitted, r2, rmse)` for a
+  design matrix `X [n p]` (add an intercept column yourself if needed)
+- `linreg_fit(x, y, n, p, ridge)` and `linreg_fit_tensor(x, y, ridge)` -> `(beta, fitted, r2, rmse)` with an
+  automatic intercept (`beta` length `p+1`, ridge does not penalize the intercept)
+- `linreg_predict(x, n, p, beta)` / `linreg_predict_tensor(x, beta)` (intercept model),
+  `linreg_predict_design(x, n, p, beta)` / `linreg_predict_design_tensor(x, beta)`
+- `linreg_polyfit(x, y, degree) -> (coeffs ascending c0..c_degree, r2, rmse)` and `linreg_polyval(x, coeffs) -> (Vec F64)`
+
+Traps on invalid ranks/shapes, mismatched lengths, too few points, zero x variance in simple regression,
+`ridge < 0`, and singular/ill-conditioned systems.
+
+Build:
+```bash
+axc build bcl/src/Linreg/Linreg.axproj
+```
+Outputs `bcl/src/Linreg/bin/Axiom.BCL.Linreg.{ll,obj,lib,h}`.
+
+Demo/test projects: `demo/LinregAxiom/LinregDemo.axproj` (Iris simple/multiple regression plus generic array
+fit/predict/poly APIs and a synthetic selfcheck) and `demo/VbLinregDemo/VbLinregDemo.vbproj` (verifies exact
+linear/polynomial recovery, ridge regression against an independent normal-equation solver, and Iris simple/multiple
+regression parity).
+
 ### `src/Cnn` — `Axiom.BCL.Cnn`
 AXIOM-only convolutional neural network built on `Axiom.BCL.Tensor`. Architecture is
 NHWC input `[batch, H, W, Cin]` -> valid 2D convolution `[K, K, Cin, Cout]` + bias -> ReLU ->
