@@ -1,0 +1,22 @@
+{
+  "$schema": "https://axiom-lang.local/schema/axproj-1.0.json",
+  "name": "Axiom.BCL.Tsne",
+  "version": "1.0.0",
+  "description": "AXIOM-only BCL t-SNE dimensionality reduction library built on Axiom.BCL.Tensor: tensor pairwise distances, perplexity-calibrated Gaussian affinities, Student-t low-dimensional similarities and deterministic momentum gradient descent.",
+  "author": "AXIOM BCL",
+  "outputType": "staticLibrary",
+  "outputName": "Axiom.BCL.Tsne",
+  "outputDirectory": "bin",
+  "targetTriple": "x86_64-pc-windows-msvc",
+  "sources": {
+    "include": [ "**/*.axm" ],
+    "exclude": [ "bin/**", "obj/**" ]
+  },
+  "exports": [
+    "tsne_pairwise_d2",
+    "tsne_affinities",
+    "tsne_fit_tensor",
+    "tsne_fit"
+  ],
+  "references": [ "../Tensor/Tensor.axproj" ]
+}

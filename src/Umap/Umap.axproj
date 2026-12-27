@@ -1,0 +1,22 @@
+{
+  "$schema": "https://axiom-lang.local/schema/axproj-1.0.json",
+  "name": "Axiom.BCL.Umap",
+  "version": "1.0.0",
+  "description": "AXIOM-only BCL UMAP dimensionality reduction library built on Axiom.BCL.Tensor: tensor pairwise distances, fuzzy simplicial-set graph construction (kNN smooth membership + fuzzy union), cross-entropy embedding optimization with deterministic momentum gradient descent and gradient clipping.",
+  "author": "AXIOM BCL",
+  "outputType": "staticLibrary",
+  "outputName": "Axiom.BCL.Umap",
+  "outputDirectory": "bin",
+  "targetTriple": "x86_64-pc-windows-msvc",
+  "sources": {
+    "include": [ "**/*.axm" ],
+    "exclude": [ "bin/**", "obj/**" ]
+  },
+  "exports": [
+    "umap_dist2",
+    "umap_fuzzy_graph",
+    "umap_fit_tensor",
+    "umap_fit"
+  ],
+  "references": [ "../Tensor/Tensor.axproj" ]
+}
