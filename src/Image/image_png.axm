@@ -63,7 +63,7 @@
               (data_off (+ p 8))
               (crc_off (+ p 8 clen)))
           (when (> (+ crc_off 4) (len b))
-            (panic "png: truncated chunk zbuf"))
+            (panic "png: truncated chunk data"))
           (let ((stored_crc (bytes_get_u32 b crc_off))
                 (actual_crc (img_crc32 b (+ p 4) (+ 4 clen))))
             (when (!= stored_crc actual_crc)

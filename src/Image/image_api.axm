@@ -52,3 +52,15 @@
       ((or (ends_with? lp ".png")) (img_save_png path img))
       ((or (ends_with? lp ".jpg") (ends_with? lp ".jpeg")) (img_save_jpeg path img))
       (else (panic (fmt "image: unsupported output extension for '{}' (use .bmp, .png, .jpg or .jpeg)" path))))))
+
+(defn img_format_unknown -> Int
+  img_fmt_unknown)
+
+(defn img_format_bmp -> Int
+  img_fmt_bmp)
+
+(defn img_format_png -> Int
+  img_fmt_png)
+
+(defn img_format_jpeg -> Int
+  img_fmt_jpeg)
