@@ -443,6 +443,53 @@ quality, determinism, and a second parameter set; `n_neighbors=15, max_iters=300
 graph total weight `922.0247902356496`, loss `854.8430232092066`, centroid accuracy `0.9666666666666667`,
 5-NN agreement `0.956`).
 
+### `src/NetCdf` — `Axiom.BCL.NetCdf`
+AXIOM-only NetCDF classic (CDF-1 / CDF-2) reader/writer built on `Axiom.BCL.DataFrame`
+(`references: ["../DataFrame/DataFrame.axproj"]`). It loads DataFrames from NetCDF files
+and writes DataFrames as NetCDF files so a DataFrame (including one loaded from NetCDF)
+can serve as the unified data source for BCL algorithms.
+
+File format support:
+- Reader: CDF-1 (version 1) and CDF-2 (64-bit offset, version 2), fixed and record
+  (unlimited-dimension, interleaved) variables, all classic numeric types
+  (`NC_BYTE`, `NC_SHORT`, `NC_INT`, `NC_FLOAT`, `NC_DOUBLE`) plus `NC_CHAR`, global and
+  variable attributes (skipped/validated), big-endian byte order.
+- Writer: CDF-1 with dimension `row` (fixed length, or unlimited/record when `nrow = 0`),
+  optional `strlen` dimension for text columns; numeric columns become 1-D `NC_INT`
+  (all cells canonical 32-bit integers) or `NC_DOUBLE` (all cells parse as F64) variables,
+  other columns become 2-D `NC_CHAR` `[row, strlen]` variables with NUL padding.
+- DataFrame mapping on read: 1-D variables become columns named after the variable;
+  rank>=2 numeric variable `v` expands into columns `v_0`, `v_1`, ...; 2-D `NC_CHAR`
+  variables become trimmed string columns; numeric cells are formatted with AXIOM's
+  canonical shortest round-trip form.
+
+Public AXIOM API:
+- `nc_is_netcdf(path) -> Bool`, `nc_version(path) -> Int`
+- `nc_var_names(path) -> (Vec Str)`, `nc_dim_names(path) -> (Vec Str)`,
+  `nc_dim_len(path, name) -> Int`
+- `nc_read_var_f64(path, name) -> (Vec F64)`, `nc_read_var_int(path, name) -> (Vec Int)`,
+  `nc_read_var_str(path, name) -> (Vec Str)`
+- `nc_read_df(path) -> DataFrame`, `nc_write_df(path, df) -> Unit`
+- `nc_read_f64_matrix(path, columns) -> (Vec F64)` (row-major feature matrix of named columns)
+
+Binary support added to the AXIOM runtime/prelude for this library:
+`read_binary`, `write_binary`, `str_to_bytes`, `bytes_slice_str`, `bytes_push_*!`
+(`u8`/`u16`/`u32`/`i32`/`i64`/`f32`/`f64`/`bytes`/`str`) and `bytes_get_*`
+(`u8`/`i8`/`u16`/`i16`/`u32`/`i32`/`i64`/`f32`/`f64`) big-endian codecs operating on
+`(Vec Int)` byte buffers.
+
+Build:
+```bash
+axc build bcl/src/NetCdf/NetCdf.axproj
+```
+Outputs `bcl/src/NetCdf/bin/Axiom.BCL.NetCdf.{ll,obj,lib,h}`.
+
+Demo/test projects: `demo/NetCdfAxiom/NetCdfDemo.axproj` (writes Iris CSV DataFrame as
+NetCDF, reloads it, exposes DataFrame metadata/column/algorithm APIs plus a synthetic
+round-trip selfcheck) and `demo/VbNetCdfDemo/VbNetCdfDemo.vbproj` (independently parses
+the generated classic file, writes external CDF-1/CDF-2/record files for the AXIOM reader,
+and verifies Stats t-tests and K-Means on the NetCDF-loaded DataFrame match the CSV path).
+
 ### `src/Cnn` — `Axiom.BCL.Cnn`
 AXIOM-only convolutional neural network built on `Axiom.BCL.Tensor`. Architecture is
 NHWC input `[batch, H, W, Cin]` -> valid 2D convolution `[K, K, Cin, Cout]` + bias -> ReLU ->
