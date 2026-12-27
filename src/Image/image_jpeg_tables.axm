@@ -1,0 +1,253 @@
+; AXIOM BCL: JPEG baseline tables, bit I/O, Huffman tables and 8x8 DCT/IDCT helpers.
+
+(use coll [vec len push! slice range])
+(use str [str fmt])
+(use math [sqrt cos abs floor])
+
+(def img_jpeg_zigzag (Vec Int) [0 1 8 16 9 2 3 10 17 24 32 25 18 11 4 5 12 19 26 33 40 48 41 34 27 20 13 6 7 14 21 28 35 42 49 56 57 50 43 36 29 22 15 23 30 37 44 51 58 59 52 45 38 31 39 46 53 60 61 54 47 55 62 63])
+(def img_jpeg_quant_luma_base (Vec Int) [16 11 10 16 24 40 51 61 12 12 14 19 26 58 60 55 14 13 16 24 40 57 69 56 14 17 22 29 51 87 80 62 18 22 37 56 68 109 103 77 24 35 55 64 81 104 113 92 49 64 78 87 103 121 120 101 72 92 95 98 112 100 103 99])
+(def img_jpeg_quant_chroma_base (Vec Int) [17 18 24 47 99 99 99 99 18 21 26 66 99 99 99 99 24 26 56 99 99 99 99 99 47 66 99 99 99 99 99 99 99 99 99 99 99 99 99 99 99 99 99 99 99 99 99 99 99 99 99 99 99 99 99 99 99 99 99 99 99 99 99 99])
+(def img_jpeg_dc_chroma_bits (Vec Int) [0 3 1 1 1 1 1 1 1 1 1 0 0 0 0 0])
+(def img_jpeg_dc_chroma_syms (Vec Int) [0 1 2 3 4 5 6 7 8 9 10 11])
+(def img_jpeg_ac_luma_bits (Vec Int) [0 2 1 3 3 2 4 3 5 5 4 4 0 0 1 125])
+(def img_jpeg_ac_luma_syms (Vec Int) [1 2 3 0 4 17 5 18 33 49 65 6 19 81 97 7 34 113 20 50 129 145 161 8 35 66 177 193 21 82 209 240 36 51 98 114 130 9 10 22 23 24 25 26 37 38 39 40 41 42 52 53 54 55 56 57 58 67 68 69 70 71 72 73 74 83 84 85 86 87 88 89 90 99 100 101 102 103 104 105 106 115 116 117 118 119 120 121 122 131 132 133 134 135 136 137 138 146 147 148 149 150 151 152 153 154 162 163 164 165 166 167 168 169 170 178 179 180 181 182 183 184 185 186 194 195 196 197 198 199 200 201 202 210 211 212 213 214 215 216 217 218 225 226 227 228 229 230 231 232 233 234 241 242 243 244 245 246 247 248 249 250])
+(def img_jpeg_dc_luma_bits (Vec Int) [0 1 5 1 1 1 1 1 1 0 0 0 0 0 0 0])
+(def img_jpeg_dc_luma_syms (Vec Int) [0 1 2 3 4 5 6 7 8 9 10 11])
+(def img_jpeg_ac_chroma_bits (Vec Int) [0 2 1 2 4 4 3 4 7 5 4 4 0 1 2 119])
+(def img_jpeg_ac_chroma_syms (Vec Int) [0 1 2 3 17 4 5 33 49 6 18 65 81 7 97 113 19 34 50 129 8 20 66 145 161 177 193 9 35 51 82 240 21 98 114 209 10 22 36 52 225 37 241 23 24 25 26 38 39 40 41 42 53 54 55 56 57 58 67 68 69 70 71 72 73 74 83 84 85 86 87 88 89 90 99 100 101 102 103 104 105 106 115 116 117 118 119 120 121 122 130 131 132 133 134 135 136 137 138 146 147 148 149 150 151 152 153 154 162 163 164 165 166 167 168 169 170 178 179 180 181 182 183 184 185 186 194 195 196 197 198 199 200 201 202 210 211 212 213 214 215 216 217 218 226 227 228 229 230 231 232 233 234 242 243 244 245 246 247 248 249 250])
+
+
+; ---------------------------------------------------------------------
+; Transform helpers
+; ---------------------------------------------------------------------
+
+(defn img_jpeg_cos_table -> (Vec F64)
+  (let ((out (Vec F64) (vec 64 0.0)))
+    (for (u (range 0 8))
+      (let ((cu (if (= u 0) (/ 1.0 (sqrt 2.0)) 1.0)))
+        (for (x (range 0 8))
+          (let ((angle (/ (* (* (+ (* 2 x) 1) u) pi) 16.0)))
+            (set! (at out (+ (* u 8) x)) (* (* cu 0.5) (cos angle)))))))
+    out))
+
+(defn img_jpeg_clamp_u8_round (x F64) -> Int
+  (let ((r (floor (+ x 0.5))))
+    (if (< r 0.0) 0 (if (> r 255.0) 255 (toInt r)))))
+
+(defn img_jpeg_round_int (x F64) -> Int
+  (if (< x 0.0)
+      (- 0 (toInt (floor (+ (- 0.0 x) 0.5))))
+      (toInt (floor (+ x 0.5)))))
+
+(defn img_jpeg_clamp_i8 (v Int) -> Int
+  (if (< v -128) -128 (if (> v 127) 127 v)))
+
+(defn img_jpeg_idct_block (coef (Vec Int)) (ct (Vec F64)) -> (Vec Int)
+  (let ((out (Vec Int) (vec 64 0)))
+    (for (y (range 0 8))
+      (for (x (range 0 8))
+        (let ((sum (loop ((v 0) (acc 0.0))
+                     (if (= v 8)
+                         acc
+                         (let ((cy (at ct (+ (* v 8) y))))
+                           (recur (+ v 1)
+                                  (loop ((u 0) (a acc))
+                                    (if (= u 8)
+                                        a
+                                        (recur (+ u 1)
+                                               (+ a (* (toF64 (at coef (+ (* v 8) u)))
+                                                       (at ct (+ (* u 8) x))
+                                                       cy)))))))))))
+          (set! (at out (+ (* y 8) x)) (img_jpeg_clamp_u8_round (+ sum 128.0))))))
+    out))
+
+(defn img_jpeg_fdct_block (samples (Vec Int)) (ct (Vec F64)) -> (Vec F64)
+  (let ((out (Vec F64) (vec 64 0.0)))
+    (for (v (range 0 8))
+      (for (u (range 0 8))
+        (let ((sum (loop ((y 0) (acc 0.0))
+                     (if (= y 8)
+                         acc
+                         (let ((cy (at ct (+ (* v 8) y))))
+                           (recur (+ y 1)
+                                  (loop ((x 0) (a acc))
+                                    (if (= x 8)
+                                        a
+                                        (recur (+ x 1)
+                                               (+ a (* (toF64 (at samples (+ (* y 8) x)))
+                                                       (at ct (+ (* u 8) x))
+                                                       cy)))))))))))
+          (set! (at out (+ (* v 8) u)) sum))))
+    out))
+
+; ---------------------------------------------------------------------
+; JPEG Huffman tables (MSB-first codes)
+; table = (counts first_code first_index symbols maxbits)
+; ---------------------------------------------------------------------
+
+(defn img_jpeg_huff_build (bits (Vec Int)) (syms (Vec Int))
+      -> (Tuple (Vec Int) (Vec Int) (Vec Int) (Vec Int) Int)
+  (let ((counts (Vec Int) (vec 17 0)))
+    (for (i (range 0 16))
+      (set! (at counts (+ i 1)) (at bits i)))
+    (let ((maxbits (loop ((i 16) (m 0))
+                     (if (= i 0)
+                         m
+                         (if (> (at counts i) 0)
+                             i
+                             (recur (- i 1) m))))))
+      (let ((first_code (Vec Int) (vec 17 0))
+            (first_index (Vec Int) (vec 17 0)))
+        (loop ((lenv 1) (c 0))
+          (if (> lenv 16)
+              ()
+              (let ((nc (bit_shl (+ c (at counts (- lenv 1))) 1)))
+                (set! (at first_code lenv) nc)
+                (set! (at first_index lenv)
+                      (+ (at first_index (- lenv 1)) (at counts (- lenv 1))))
+                (recur (+ lenv 1) nc))))
+        (tuple counts first_code first_index syms maxbits)))))
+
+(defn img_jpeg_huff_empty -> (Tuple (Vec Int) (Vec Int) (Vec Int) (Vec Int) Int)
+  (let ((bits (Vec Int) (vec 16 0))
+        (syms (Vec Int) (vec)))
+    (img_jpeg_huff_build bits syms)))
+
+(defn img_jpeg_huff_decode (zbuf (Vec Int)) (pos (Ref Int)) (buf (Ref Int)) (cnt (Ref Int))
+                          (table (Tuple (Vec Int) (Vec Int) (Vec Int) (Vec Int) Int)) -> Int
+  (let ((counts (at table 0))
+        (first_code (at table 1))
+        (first_index (at table 2))
+        (syms (at table 3))
+        (maxbits (at table 4)))
+    (when (= maxbits 0)
+      (panic "jpeg: decoding with an empty Huffman table"))
+    (loop ((lenv 1) (code 0))
+      (if (> lenv maxbits)
+          (panic "jpeg: invalid Huffman code")
+          (let ((bit (img_jpeg_read_bit zbuf pos buf cnt)))
+            (let ((ncode (+ (bit_shl code 1) bit)))
+              (let ((c (at counts lenv)))
+                (if (and (> c 0)
+                         (>= ncode (at first_code lenv))
+                         (< ncode (+ (at first_code lenv) c)))
+                    (at syms (+ (at first_index lenv)
+                                (- ncode (at first_code lenv))))
+                    (recur (+ lenv 1) ncode)))))))))
+
+(defn img_jpeg_huff_enc_build (bits (Vec Int)) (syms (Vec Int))
+      -> (Tuple (Vec Int) (Vec Int))
+  (let ((codes (Vec Int) (vec 256 0))
+        (lens (Vec Int) (vec 256 0)))
+    (loop ((lenv 1) (idx 0) (code 0))
+      (if (> lenv 16)
+          (tuple codes lens)
+          (let ((cnt (at bits (- lenv 1))))
+            (let ((after (loop ((k 0) (c code) (ix idx))
+                           (if (= k cnt)
+                               (tuple ix c)
+                               (let ((sym (at syms ix)))
+                                 (when (or (< sym 0) (> sym 255))
+                                   (panic "jpeg: Huffman symbol out of range"))
+                                 (set! (at codes sym) c)
+                                 (set! (at lens sym) lenv)
+                                 (recur (+ k 1) (+ c 1) (+ ix 1)))))))
+              (recur (+ lenv 1) (at after 0) (bit_shl (at after 1) 1))))))))
+
+; ---------------------------------------------------------------------
+; Bit reader / writer
+; ---------------------------------------------------------------------
+
+(defn img_jpeg_read_entropy_byte (zbuf (Vec Int)) (pos (Ref Int)) -> Int
+  (let ((p (at pos)))
+    (when (>= p (len zbuf))
+      (panic "jpeg: unexpected end of entropy data"))
+    (let ((byte_val (bytes_get_u8 zbuf p)))
+      (if (= byte_val 255)
+          (let ()
+            (when (>= (+ p 1) (len zbuf))
+              (panic "jpeg: truncated byte-stuffing marker"))
+            (let ((next (bytes_get_u8 zbuf (+ p 1))))
+              (if (= next 0)
+                  (let ()
+                    (set! (at pos) (+ p 2))
+                    255)
+                  (panic "jpeg: unexpected marker in entropy data"))))
+          (let ()
+            (set! (at pos) (+ p 1))
+            byte_val)))))
+
+(defn img_jpeg_read_bit (zbuf (Vec Int)) (pos (Ref Int)) (buf (Ref Int)) (cnt (Ref Int)) -> Int
+  (when (= (at cnt) 0)
+    (let ()
+      (set! (at buf) (img_jpeg_read_entropy_byte zbuf pos))
+      (set! (at cnt) 8)))
+  (let ((bit (bit_and (bit_shr (at buf) (- (at cnt) 1)) 1)))
+    (set! (at cnt) (- (at cnt) 1))
+    bit))
+
+(defn img_jpeg_read_bits (zbuf (Vec Int)) (pos (Ref Int)) (buf (Ref Int)) (cnt (Ref Int))
+                         (n Int) -> Int
+  (loop ((i 0) (acc 0))
+    (if (= i n)
+        acc
+        (recur (+ i 1)
+               (+ (bit_shl acc 1) (img_jpeg_read_bit zbuf pos buf cnt))))))
+
+(defn img_jpeg_receive (zbuf (Vec Int)) (pos (Ref Int)) (buf (Ref Int)) (cnt (Ref Int))
+                       (s Int) -> Int
+  (if (= s 0)
+      0
+      (let ((v (img_jpeg_read_bits zbuf pos buf cnt s)))
+        (if (< v (bit_shl 1 (- s 1)))
+            (- v (- (bit_shl 1 s) 1))
+            v))))
+
+(defn img_jpeg_bw_byte! (out (Vec Int)) (byte_val Int) -> Unit
+  (let ((b (bit_and byte_val 255)))
+    (bytes_push_u8! out b)
+    (when (= b 255)
+      (bytes_push_u8! out 0))))
+
+(defn img_jpeg_bw_bit! (out (Vec Int)) (cur (Ref Int)) (nbits (Ref Int)) (bit Int) -> Unit
+  (set! (at cur) (+ (bit_shl (at cur) 1) (bit_and bit 1)))
+  (set! (at nbits) (+ (at nbits) 1))
+  (when (= (at nbits) 8)
+    (img_jpeg_bw_byte! out (at cur))
+    (set! (at cur) 0)
+    (set! (at nbits) 0)))
+
+(defn img_jpeg_bw_bits! (out (Vec Int)) (cur (Ref Int)) (nbits (Ref Int))
+                        (value Int) (count Int) -> Unit
+  (for (i (range 0 count))
+    (let ((shift (- (- count 1) i)))
+      (img_jpeg_bw_bit! out cur nbits (bit_and (bit_shr value shift) 1)))))
+
+(defn img_jpeg_bw_flush! (out (Vec Int)) (cur (Ref Int)) (nbits (Ref Int)) -> Unit
+  (when (> (at nbits) 0)
+    (let ((byte_val (bit_shl (at cur) (- 8 (at nbits)))))
+      (img_jpeg_bw_byte! out byte_val)
+      (set! (at cur) 0)
+      (set! (at nbits) 0))))
+
+; ---------------------------------------------------------------------
+; Coefficient category / amplitude helpers and quantization scaling
+; ---------------------------------------------------------------------
+
+(defn img_jpeg_category (v Int) -> Int
+  (let ((a (if (< v 0) (- 0 v) v)))
+    (loop ((i 0) (x a))
+      (if (= x 0) i (recur (+ i 1) (bit_shr x 1))))))
+
+(defn img_jpeg_amp_bits (v Int) (cat Int) -> Int
+  (if (>= v 0) v (+ v (- (bit_shl 1 cat) 1))))
+
+(defn img_jpeg_scale_quant (base (Vec Int)) (quality Int) -> (Vec Int)
+  (when (or (< quality 1) (> quality 100))
+    (panic "jpeg: quality must be in [1, 100]"))
+  (let ((scale (if (< quality 50) (div 5000 quality) (- 200 (* 2 quality))))
+        (out (Vec Int) (vec 64 0)))
+    (for (i (range 0 64))
+      (let ((q (div (+ (* (at base i) scale) 50) 100)))
+        (set! (at out i) (if (< q 1) 1 (if (> q 255) 255 q)))))
+    out))
