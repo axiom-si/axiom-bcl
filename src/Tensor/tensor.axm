@@ -1,15 +1,16 @@
 ; AXIOM BCL: TensorFlow-like tensor library (AXIOM-only static library).
 ;
-; Two tensor dtypes are provided, with identical operator suites:
+; Three tensor dtypes are provided, with identical operator suites:
 ;   F64Tensor = (Tuple (Vec Int) (Vec F64)) : [shape, flat row-major data]
 ;   F32Tensor = (Tuple (Vec Int) (Vec F32)) : [shape, flat row-major data]
+;   F16Tensor = (Tuple (Vec Int) (Vec U16)) : [shape, IEEE binary16 bit patterns]
 ;
 ; Tensors are immutable values (every operator returns a new tensor and copies
 ; its shape/data), mirroring TensorFlow's functional tensor semantics. Shapes
 ; are dimension vectors in row-major (C) order; rank-0 tensors are scalars with
 ; an empty shape vector and one data element.
 ;
-; Every public operator exists as tensor_f64_* and tensor_f32_* (see
+; Every public operator exists as tensor_f64_*, tensor_f32_* and tensor_f16_* (see
 ; bcl/README.md for the complete operator list). NumPy/TensorFlow-style
 ; broadcasting is applied to all binary elementwise operators.
 ;

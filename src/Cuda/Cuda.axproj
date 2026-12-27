@@ -1,7 +1,7 @@
 {
   "name": "Axiom.BCL.Cuda",
   "version": "1.0.0",
-  "description": "Optional CUDA runtime bridge with embedded, runtime-compiled tensor kernels.",
+  "description": "Optional CUDA runtime bridge with embedded, runtime-compiled FP64/FP32/FP16 tensor kernels.",
   "author": "AXIOM BCL",
   "outputType": "staticLibrary",
   "outputName": "Axiom.BCL.Cuda",

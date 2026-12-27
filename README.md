@@ -111,14 +111,17 @@ needed to build an AXIOM project. Set `AXIOM_CUDA_DISABLE=1` to force the unavai
 containing the NVRTC DLL. Failed initialisation or compilation is reported by `cuda_status` and
 `cuda_last_error`; it does not abort a CPU-only program.
 
-Public AXIOM API (`_f64` and `_f32` variants):
+Public AXIOM API (`_f64`, `_f32` and `_f16` variants):
 - `cuda_status()`, `cuda_available?()`, `cuda_last_error()`
-- `cuda_{f64,f32}_unary(op, data)`, `cuda_{f64,f32}_binary(op, a, b, shape, a_strides, b_strides)`
-- `cuda_{f64,f32}_matmul(a, b, m, n, k)`, `cuda_{f64,f32}_dot(a, b)`
-- `cuda_{f64,f32}_reduce(op, data)`, `cuda_{f64,f32}_axis(op, data, outer, inner, ksize)`
-- `cuda_{f64,f32}_softmax(data, rows, dim)`
+- `cuda_{f64,f32,f16}_unary(op, data)`, `cuda_{f64,f32,f16}_binary(op, a, b, shape, a_strides, b_strides)`
+- `cuda_{f64,f32,f16}_matmul(a, b, m, n, k)`, `cuda_{f64,f32,f16}_dot(a, b)`
+- `cuda_{f64,f32,f16}_reduce(op, data)`, `cuda_{f64,f32,f16}_axis(op, data, outer, inner, ksize)`
+- `cuda_{f64,f32,f16}_softmax(data, rows, dim)`
 
-The bridge moves inputs to the device and outputs back for each call, uses synchronous execution
+FP64/FP32 data use `(Vec F64)`/`(Vec F32)`. FP16 data use `(Vec U16)` carrying raw IEEE
+binary16 bits; the bridge packs them as 16-bit device elements and kernels convert to float for
+arithmetic, rounding every visible result to nearest-even binary16 (overflow to infinity,
+subnormals and signed zero included). The bridge moves inputs to the device and outputs back for each call, uses synchronous execution
 and deterministic reduction order, and releases all temporary device memory on success or
 failure. `dot` and full reductions currently use one GPU thread; this layer targets correct
 offload rather than maximum throughput. Unary/binary elementwise kernels, matmul, dot, full and
@@ -135,20 +138,29 @@ The GPU DebugAudit suite is `test/Valid/CudaGpuAudit/CudaGpuAudit.axproj`.
 
 ### `src/Tensor` — `Axiom.BCL.Tensor`
 TensorFlow-like tensor library written entirely in AXIOM (no VB interop). Provides immutable
-FP64 and FP32 tensor objects with identical operator suites, NumPy/TensorFlow-style
+FP64, FP32 and FP16 tensor objects with identical operator suites, NumPy/TensorFlow-style
 trailing-axis broadcasting and deterministic traps on invalid shapes/indices.
 
 Representation:
-- `F64Tensor = (Tuple (Vec Int) (Vec F64))` and `F32Tensor = (Tuple (Vec Int) (Vec F32))`
-  as `[shape, flat row-major data]`. Rank-0 tensors are scalars (empty shape, one value).
-- Every operator returns a new tensor and copies shape/data (functional semantics).
+- `F64Tensor = (Tuple (Vec Int) (Vec F64))`, `F32Tensor = (Tuple (Vec Int) (Vec F32))` and
+  `F16Tensor = (Tuple (Vec Int) (Vec U16))` as `[shape, flat row-major data]`. Rank-0 tensors
+  are scalars (empty shape, one value).
+- FP16 elements are IEEE 754 binary16 bit patterns in `U16`. Use `f16_encode(f64)` and
+  `f16_decode(bits)` (or the tensor casts) rather than interpreting `U16` as an arithmetic value.
+  The current LLVM backend lowers `U16` as signed 16-bit storage, so raw bits at or above 32768
+  can appear negative through `toInt`; use `f16_decode` or normalize with `(+ raw 65536)`. Raw
+  bit literals above 32767 can be written `(toU16 49152)`.
+- Every operator returns a new tensor and copies shape/data (functional semantics). F16
+  arithmetic uses F32 intermediates and rounds each visible result to binary16 with ties-to-even;
+  subnormals, signed zero, infinity and NaN follow IEEE binary16.
 
-Public AXIOM API (each name exists with `_f64` and `_f32`, e.g. `tensor_f64_matmul` /
-`tensor_f32_matmul`):
+Public AXIOM API (each name exists with `_f64`, `_f32` and `_f16`, e.g. `tensor_f64_matmul` /
+`tensor_f32_matmul` / `tensor_f16_matmul`):
 - Creation: `new(shape, values)`, `zeros`, `ones`, `full`, `scalar`, `vector`, `eye(n)`,
   `arange(start, stop, step)`, `from_rows(rows)`
-- Metadata / cast: `shape`, `ndim`, `size`, `dtype` (`"F64"`/`"F32"`), `to_vec`, `item`,
-  `tensor_f64_to_f32`, `tensor_f32_to_f64`
+- Metadata / cast: `shape`, `ndim`, `size`, `dtype` (`"F64"`/`"F32"`/`"F16"`), `to_vec`, `item`,
+  `tensor_f64_to_f32`, `tensor_f32_to_f64`, `tensor_f64_to_f16`, `tensor_f32_to_f16`,
+  `tensor_f16_to_f64`, `tensor_f16_to_f32`, plus `f16_encode` / `f16_decode`
 - Binary (broadcasting): `add`, `sub`, `mul`, `div`, `maximum`, `minimum`, `pow`
 - Unary / activations: `neg`, `abs`, `sqrt`, `exp`, `log`, `sin`, `cos`, `square`,
   `reciprocal`, `relu`, `sigmoid`, `tanh`, `softmax` (last axis, max-subtracted)
@@ -159,7 +171,13 @@ Public AXIOM API (each name exists with `_f64` and `_f32`, e.g. `tensor_f64_matm
   negative axes allowed)
 - Indexing: `at(indices)` (negative indices allowed), `slice(starts, sizes)`, `row(i)`,
   `concat(other, axis)`
-- Comparison: `all_equal`, `all_close(rtol, atol)`
+- Comparison: `all_equal`, `all_close(rtol, atol)`. F64 takes F64 tolerances, F32 takes F32,
+  and F16 takes F64 tolerances compared against decoded values.
+
+`tensor_f16_new` and other F16 constructors take `(Vec U16)` raw bits, while casts accept
+F64/F32 tensors. `tensor_f16_scalar(value U16)` and `tensor_f16_item` use raw bits;
+`tensor_f16_arange` takes F64 bounds and quantizes bounds/step to FP16. F16 binary kernels also
+support at most rank 8 on CUDA, with the same strict/auto behavior as the other precisions.
 
 Build:
 ```bash
@@ -172,10 +190,11 @@ Compute backend: `tensor_backend()` reports `"cpu"`, `"cuda"` or `"auto"` and
 `tensor_set_backend(mode)` changes the process-wide mode for subsequent calls. The default is
 `"cpu"`. `"cuda"` requires a usable CUDA device and NVRTC and traps on runtime failures; `"auto"`
 uses CUDA when available and eligible, otherwise the original CPU path. Selection affects
-elementwise binary/unary operations, matmul/dot, full and axis reductions, and softmax for F64 and
-F32. Creation, layout changes, slicing, concatenation, indexing and comparisons stay on the CPU.
-Tensors remain ordinary host-memory values: each GPU operation uploads its inputs and downloads
-its result. Traps are validated before backend dispatch, so both paths enforce the same shape and
+elementwise binary/unary operations, matmul/dot, full and axis reductions, and softmax for F64,
+F32 and F16. Creation, layout changes, slicing, concatenation, indexing and comparisons stay on
+the CPU. F16 CUDA arithmetic uses float intermediates and binary16 rounding just like the CPU
+path. Tensors remain ordinary host-memory values: each GPU operation uploads its inputs and
+downloads its result. Traps are validated before backend dispatch, so both paths enforce the same shape and
 index rules. CPU and CUDA results are reproducible on a given backend but are not guaranteed to be
 bit-identical; compare them with `all_close` and appropriate tolerances. CUDA error paths never
 silently resume on the CPU after a GPU operation has started.
