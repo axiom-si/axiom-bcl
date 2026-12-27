@@ -572,6 +572,40 @@ fit/predict/poly APIs and a synthetic selfcheck) and `demo/VbLinregDemo/VbLinreg
 linear/polynomial recovery, ridge regression against an independent normal-equation solver, and Iris simple/multiple
 regression parity).
 
+### `src/Image` — `Axiom.BCL.Image`
+AXIOM-only image codec library for BMP, PNG and JPEG files. An image value is
+`(Tuple Int Int (Vec Int))` = (width, height, RGB pixels) with row-major top-to-bottom RGB8 pixels
+(alpha ignored; grayscale/palette expanded to RGB).
+
+Public AXIOM API:
+- Image values: `img_new(w, h)`, `img_from_pixels(w, h, pixels)`, `img_width`, `img_height`,
+  `img_pixels`, `img_copy`, `img_get_pixel(img, x, y) -> (r, g, b)`,
+  `img_set_pixel(img, x, y, r, g, b)`, `img_fill(img, r, g, b)`
+- Format helpers: `img_detect_format(path) -> Int`, `img_format_unknown/bmp/png/jpeg() -> Int`,
+  `img_load(path)`, `img_save(path, img)` (extension `.bmp` / `.png` / `.jpg` / `.jpeg`)
+- BMP: `img_load_bmp(path)`, `img_save_bmp(path, img)` — reader supports BI_RGB 8-bit palette,
+  24-bit BGR and 32-bit BGRA, bottom-up and top-down; writer emits 24-bit BI_RGB bottom-up with
+  4-byte padded rows.
+- PNG: `img_load_png(path)`, `img_save_png(path, img)` — reader supports non-interlaced 8/16-bit
+  color types 0/2/3/4/6, filters 0..4 and DEFLATE stored/fixed/dynamic Huffman blocks; writer emits
+  8-bit RGB (color type 2) with filter 0 rows and stored zlib blocks.
+- JPEG: `img_load_jpeg(path)`, `img_save_jpeg(path, img)`, `img_save_jpeg_quality(path, img, quality)`
+  — baseline sequential SOF0 decoder (8-bit, 1 or 3 components, 4:4:4/4:2:2/4:2:0 with bilinear chroma
+  upsampling, DRI restarts; progressive/arithmetic JPEGs are rejected); baseline encoder writes 4:4:4
+  JFIF with scaled Annex-K quantization tables (quality 1..100) and standard Huffman tables.
+
+Build:
+```bash
+axc build bcl/src/Image/Image.axproj
+```
+Outputs `bcl/src/Image/bin/Axiom.BCL.Image.{ll,obj,lib,h}`.
+
+Demo/test projects: `demo/ImageAxiom/ImageDemo.axproj` (writes/reads BMP/PNG/JPEG pattern images and
+exports VB.NET-friendly array/path APIs plus a selfcheck) and `demo/VbImageDemo/VbImageDemo.vbproj`
+(decodes Pillow-generated RGB/RGBA/gray/palette PNG/BMP and 4:4:4/4:2:0/gray JPEG fixtures, independently
+validates BMP headers/pixels, PNG chunk CRCs/zlib stored block/Adler32 and JPEG markers, and verifies
+round trips and conversions). Image fixtures live in `demo/ImageAxiom/fixtures/`.
+
 ### `src/Cnn` — `Axiom.BCL.Cnn`
 AXIOM-only convolutional neural network built on `Axiom.BCL.Tensor`. Architecture is
 NHWC input `[batch, H, W, Cin]` -> valid 2D convolution `[K, K, Cin, Cout]` + bias -> ReLU ->
