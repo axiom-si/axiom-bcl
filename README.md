@@ -265,6 +265,70 @@ returns metrics/confusion data) and `demo/VbMlpTensorDemo/VbMlpTensorDemo.vbproj
 selfcheck, loss decrease, accuracy, confusion matrix, probability normalization/argmax and determinism;
 4->16 tanh->3, 600 epochs, lr 0.5, seed 42 reaches ~98.3% train / ~96.7% test accuracy on the 120/30 split).
 
+### `src/FuzzyCmeans` — `Axiom.BCL.FuzzyCmeans`
+Tensor-based Fuzzy C-Means (FCM) clustering built on `Axiom.BCL.Tensor` (`references: ["../Tensor/Tensor.axproj"]`).
+Membership matrix `U` has shape `[n c]` with values in `[0,1]` and rows summing to 1; fuzzifier `m > 1`.
+Centers `v_j = sum_i u_ij^m x_i / sum_i u_ij^m`; memberships `u_ij = (max(d2_ij, 1e-12))^(-1/(m-1))`
+normalized per row; objective `J_m = sum_i sum_j u_ij^m ||x_i - v_j||^2`. Squared distances use tensor
+broadcast subtraction/square/`sum_axis`, center/membership updates use `matmul`/`transpose`/`pow`/
+row-column sums, and initialization is deterministic positive random rows normalized per row using
+a caller-supplied LCG seed.
+
+Public AXIOM API:
+- `fcm_init_memberships(n, c, seed) -> F64Tensor [n c]`
+- `fcm_dist2(x, centers) -> F64Tensor [n c]`
+- `fcm_update_centers(x, u, m) -> F64Tensor [c d]`
+- `fcm_update_memberships(dists, m) -> F64Tensor [n c]`
+- `fcm_objective(x, centers, u, m) -> F64`
+- `fcm_fit_tensor(x, c, m, max_iters, eps, seed)` and `fcm_fit(x_flat, n, d, c, m, max_iters, eps, seed)`
+  return `(Tuple (Vec F64) (Vec F64) F64 Int)` = (memberships flat `[n*c]`, centers flat `[c*d]`, objective, iterations)
+- `fcm_predict_memberships_tensor(x, centers, m) -> F64Tensor`, `fcm_predict_memberships(x_flat, n, d, centers_flat, c, m) -> (Vec F64)`
+- `fcm_predict_labels(x_flat, n, d, centers_flat, c, m) -> (Vec Int)`, `fcm_memberships_to_labels(u_flat, n, c) -> (Vec Int)`
+
+Traps on invalid ranks/shapes, `c` outside `[1, n]`, `m <= 1`, `max_iters < 1`, negative `eps`, and length mismatches.
+
+Build:
+```bash
+axc build bcl/src/FuzzyCmeans/FuzzyCmeans.axproj
+```
+Outputs `bcl/src/FuzzyCmeans/bin/Axiom.BCL.FuzzyCmeans.{ll,obj,lib,h}`.
+
+Demo/test projects: `demo/FuzzyCmeansAxiom/FuzzyCmeansDemo.axproj` (reads `demo/bezdekIris.csv` through
+`Axiom.BCL.DataFrame`/`Csv`, exposes fit/labels/predict/purity APIs and a synthetic selfcheck) and
+`demo/VbFuzzyCmeansDemo/VbFuzzyCmeansDemo.vbproj` (VB.NET verifies membership rows sum to 1, argmax labels,
+independently recomputed fuzzy weighted centers and objective, purity, prediction and same-seed determinism;
+Iris `c=3, m=2, max_iters=100, eps=1e-6, seed=7`: objective `60.505710629536594`, 35 iterations,
+cluster sizes 50/40/60, purity `0.8933333333333333`).
+
+### `src/Dbscan` — `Axiom.BCL.Dbscan`
+Tensor-based DBSCAN density clustering built on `Axiom.BCL.Tensor` (`references: ["../Tensor/Tensor.axproj"]`).
+The pairwise squared Euclidean distance matrix `[n n]` is computed with tensor broadcasting
+(`reshape X [n 1 d] - reshape X [1 n d]`, square, `sum_axis 2`). A point is a core point when its
+epsilon-neighborhood (distance `<= eps`, including itself) has at least `min_pts` points; core points
+are expanded deterministically into clusters, border points join a same-cluster core point's cluster,
+and remaining points are labeled noise `-1`.
+
+Public AXIOM API:
+- `dbscan_dist2(x) -> F64Tensor [n n]`
+- `dbscan_region_query(dist2, point, eps) -> (Vec Int)` (sorted neighbor indices within `eps`)
+- `dbscan_fit_tensor(x, eps, min_pts)` and `dbscan_fit(x_flat, n, d, eps, min_pts)`
+  return `(Tuple (Vec Int) Int)` = (labels with `-1` noise and clusters `0..k-1`, cluster count `k`)
+
+Traps on invalid ranks/shapes, non-square distance matrix, point index out of range, `eps < 0`,
+`min_pts < 1`, and length mismatches.
+
+Build:
+```bash
+axc build bcl/src/Dbscan/Dbscan.axproj
+```
+Outputs `bcl/src/Dbscan/bin/Axiom.BCL.Dbscan.{ll,obj,lib,h}`.
+
+Demo/test projects: `demo/DbscanAxiom/DbscanDemo.axproj` (reads `demo/bezdekIris.csv` via DataFrame/CSV,
+exposes fit/purity APIs and a synthetic selfcheck) and `demo/VbDbscanDemo/VbDbscanDemo.vbproj` (VB.NET
+independently validates core/border/noise/connectivity properties, purity, determinism and a second
+parameter set; Iris `eps=0.4, min_pts=4`: 4 clusters, 25 noise, 125 clustered, purity `0.976`;
+`eps=0.3, min_pts=2`: 21 clusters, 43 noise, purity `106/107`).
+
 ### `src/Cnn` — `Axiom.BCL.Cnn`
 AXIOM-only convolutional neural network built on `Axiom.BCL.Tensor`. Architecture is
 NHWC input `[batch, H, W, Cin]` -> valid 2D convolution `[K, K, Cin, Cout]` + bias -> ReLU ->
