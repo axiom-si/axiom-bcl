@@ -3,7 +3,9 @@
 AXIOM-only BCL (Base Class Library) sources for the AXIOM programming language.
 BCL projects are written in AXIOM and compiled as static AXIOM libraries
 (`outputType: "staticLibrary"`) that other AXIOM projects reference through their
-`.axproj` `references` list. Static AXIOM libraries emit only `.ll` / `.obj` / `.lib`
+`.axproj` `references` list.
+Each BCL project is organized by topic into multiple `.axm` source files (e.g. `parse`, `fit`,
+`predict`, `render`) that `axc` compiles together as one library module. Static AXIOM libraries emit only `.ll` / `.obj` / `.lib`
 (no DLL and no VB.NET P/Invoke interop module).
 
 ## Projects

@@ -11,7 +11,7 @@ description: >
 ---
 ```
 
-`Axiom.BCL.CommandLine` (`bcl/src/CommandLine/` (split by topic into `cli_*.axm` files)) is the AXIOM
+`Axiom.BCL.CommandLine` (`bcl/src/CommandLine/`, split by topic into `cli_*.axm` files) is the AXIOM
 counterpart of `Microsoft.VisualBasic.CommandLine` (scibasic.net), implementing
 the **v2 architecture**: subcommands are ordinary AXIOM `defn`s with concrete
 typed parameters, and their CLI metadata comes from annotations instead of

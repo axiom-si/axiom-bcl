@@ -10,9 +10,9 @@ description: >
 ---
 ```
 
-`Axiom.BCL.DebugAudit` (`bcl/src/DebugAudit/` (`audit_*.axm` topic files)) is the AXIOM counterpart of
+`Axiom.BCL.DebugAudit` (`bcl/src/DebugAudit/`, split by topic into `audit_*.axm` files) is the AXIOM counterpart of
 `Microsoft.VisualBasic.ApplicationServices.Debugging.DebugAudit` in scibASIC# / .NET.
-It is a pure-AXIOM static library that depends on `Axiom.BCL.Json` (`bcl/src/Json/` (`json_*.axm` topic files))
+It is a pure-AXIOM static library that depends on `Axiom.BCL.Json` (`bcl/src/Json/`, split by topic into `json_*.axm` files)
 for JSON report generation.
 
 ## When to Activate
