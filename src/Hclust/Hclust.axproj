@@ -1,0 +1,23 @@
+{
+  "$schema": "https://axiom-lang.local/schema/axproj-1.0.json",
+  "name": "Axiom.BCL.Hclust",
+  "version": "1.0.0",
+  "description": "AXIOM-only BCL agglomerative hierarchical clustering library built on Axiom.BCL.Tensor: tensor pairwise squared-distance matrix, single/complete/average/Ward linkage, dendrogram linkage matrix, and cuts by cluster count or distance height.",
+  "author": "AXIOM BCL",
+  "outputType": "staticLibrary",
+  "outputName": "Axiom.BCL.Hclust",
+  "outputDirectory": "bin",
+  "targetTriple": "x86_64-pc-windows-msvc",
+  "sources": {
+    "include": [ "**/*.axm" ],
+    "exclude": [ "bin/**", "obj/**" ]
+  },
+  "exports": [
+    "hclust_dist2",
+    "hclust_linkage_tensor",
+    "hclust_linkage",
+    "hclust_cut_k",
+    "hclust_cut_height"
+  ],
+  "references": [ "../Tensor/Tensor.axproj" ]
+}
