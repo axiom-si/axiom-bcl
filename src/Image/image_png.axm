@@ -32,10 +32,10 @@
 
 (defn img_png_channels (color_type Int) -> Int
   (cond
-    ((= (at color_type) 0) 1)
-    ((= (at color_type) 2) 3)
-    ((= (at color_type) 3) 1)
-    ((= (at color_type) 4) 2)
+    ((= color_type 0) 1)
+    ((= color_type 2) 3)
+    ((= color_type 3) 1)
+    ((= color_type 4) 2)
     ((= color_type 6) 4)
     (else (panic (fmt "png: unsupported color type {}" color_type)))))
 
