@@ -1,0 +1,36 @@
+{
+  "$schema": "https://axiom-lang.local/schema/axproj-1.0.json",
+  "name": "Axiom.BCL.Image",
+  "version": "1.0.0",
+  "description": "AXIOM-only BCL image codec library: canonical RGB8 image type, BMP (8/24/32-bit) and PNG (RGB/gray/palette/RGBA, 8/16-bit, DEFLATE) readers/writers, JPEG baseline reader/writer, and format auto-detection/load/save helpers.",
+  "author": "AXIOM BCL",
+  "outputType": "staticLibrary",
+  "outputName": "Axiom.BCL.Image",
+  "outputDirectory": "bin",
+  "targetTriple": "x86_64-pc-windows-msvc",
+  "sources": {
+    "include": [ "**/*.axm" ],
+    "exclude": [ "bin/**", "obj/**" ]
+  },
+  "exports": [
+    "img_new",
+    "img_from_pixels",
+    "img_width",
+    "img_height",
+    "img_pixels",
+    "img_copy",
+    "img_get_pixel",
+    "img_set_pixel",
+    "img_fill",
+    "img_load_bmp",
+    "img_save_bmp",
+    "img_load_png",
+    "img_save_png",
+    "img_detect_format",
+    "img_load",
+    "img_save",
+    "img_load_jpeg",
+    "img_save_jpeg",
+    "img_save_jpeg_quality"
+  ]
+}

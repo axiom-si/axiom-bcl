@@ -1,0 +1,54 @@
+; AXIOM BCL: image format detection and unified load/save entry points.
+
+(use coll [vec len push! slice range])
+(use str [str fmt chars join])
+(use io [read_binary write_binary file_exists?])
+
+(defn img_detect_format (path Str) -> Int
+  (let ((b (read_binary path)))
+    (cond
+      ((and (>= (len b) 2)
+            (= (bytes_get_u8 b 0) 66)
+            (= (bytes_get_u8 b 1) 77))
+       img_fmt_bmp)
+      ((and (>= (len b) 8)
+            (= (bytes_get_u8 b 0) 137)
+            (= (bytes_get_u8 b 1) 80)
+            (= (bytes_get_u8 b 2) 78)
+            (= (bytes_get_u8 b 3) 71)
+            (= (bytes_get_u8 b 4) 13)
+            (= (bytes_get_u8 b 5) 10)
+            (= (bytes_get_u8 b 6) 26)
+            (= (bytes_get_u8 b 7) 10))
+       img_fmt_png)
+      ((and (>= (len b) 3)
+            (= (bytes_get_u8 b 0) 255)
+            (= (bytes_get_u8 b 1) 216)
+            (= (bytes_get_u8 b 2) 255))
+       img_fmt_jpeg)
+      (else img_fmt_unknown))))
+
+(defn img_load (path Str) -> (Tuple Int Int (Vec Int))
+  (let ((fmt (img_detect_format path)))
+    (cond
+      ((= fmt img_fmt_bmp) (img_load_bmp path))
+      ((= fmt img_fmt_png) (img_load_png path))
+      ((= fmt img_fmt_jpeg) (img_load_jpeg path))
+      (else (panic "image: unknown or unsupported image format")))))
+
+(defn img_str_lower_ascii (s Str) -> Str
+  (let ((cs (chars s))
+        (parts (Vec Str) (vec)))
+    (for (i (range 0 (len cs)))
+      (let ((code (ord (at cs i))))
+        (let ((lc (if (and (>= code 65) (<= code 90)) (+ code 32) code)))
+          (push! parts (str (chr lc))))))
+    (join "" parts)))
+
+(defn img_save (path Str) (img (Tuple Int Int (Vec Int))) -> Unit
+  (let ((lp (img_str_lower_ascii path)))
+    (cond
+      ((or (ends_with? lp ".bmp")) (img_save_bmp path img))
+      ((or (ends_with? lp ".png")) (img_save_png path img))
+      ((or (ends_with? lp ".jpg") (ends_with? lp ".jpeg")) (img_save_jpeg path img))
+      (else (panic (fmt "image: unsupported output extension for '{}' (use .bmp, .png, .jpg or .jpeg)" path))))))

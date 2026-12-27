@@ -38,18 +38,18 @@
                            (bit_ushr c 1))))
           (recur (+ i 1) next_c)))))
 
-(defn img_crc32 (data (Vec Int)) (start Int) (count Int) -> Int
+(defn img_crc32 (zbuf (Vec Int)) (start Int) (count Int) -> Int
   (let ((c (loop ((i 0) (acc 0xFFFFFFFF))
              (if (= i count)
                  acc
                  (recur (+ i 1)
-                        (img_crc32_update acc (bytes_get_u8 data (+ start i))))))))
+                        (img_crc32_update acc (bytes_get_u8 zbuf (+ start i))))))))
     (bit_xor c 0xFFFFFFFF)))
 
-(defn img_adler32 (data (Vec Int)) (start Int) (count Int) -> Int
+(defn img_adler32 (zbuf (Vec Int)) (start Int) (count Int) -> Int
   (loop ((i 0) (s1 1) (s2 0))
     (if (= i count)
         (+ (* s2 65536) s1)
-        (let ((ns1 (mod (+ s1 (bytes_get_u8 data (+ start i))) 65521))
+        (let ((ns1 (mod (+ s1 (bytes_get_u8 zbuf (+ start i))) 65521))
               (ns2 (mod (+ s2 s1) 65521)))
           (recur (+ i 1) ns1 ns2)))))
