@@ -341,6 +341,42 @@ independently validates core/border/noise/connectivity properties, purity, deter
 parameter set; Iris `eps=0.4, min_pts=4`: 4 clusters, 25 noise, 125 clustered, purity `0.976`;
 `eps=0.3, min_pts=2`: 21 clusters, 43 noise, purity `106/107`).
 
+### `src/Hclust` — `Axiom.BCL.Hclust`
+Tensor-based agglomerative hierarchical clustering and dendrogram library built on `Axiom.BCL.Tensor`
+(`references: ["../Tensor/Tensor.axproj"]`). The `[n n]` squared Euclidean distance matrix is computed with
+tensor broadcasting (`hclust_dist2`); linkage construction scans the closest active pair deterministically
+and applies Lance-Williams updates for four methods:
+`0 = single` (minimum distance), `1 = complete` (maximum distance), `2 = average` (UPGMA, arithmetic mean
+of distances), `3 = Ward` (squared-distance minimum-variance formula with `sqrt` merge distance).
+Linkage output is a flat row-major `[(n-1) x 4]` matrix
+`(left_child_id, right_child_id, merge_distance, cluster_size)`: leaves are node ids `0..n-1`, merge `r`
+creates node id `n+r`, and merge distances are non-decreasing.
+
+Public AXIOM API:
+- `hclust_dist2(x) -> F64Tensor [n n]`
+- `hclust_linkage_tensor(x, method) -> F64Tensor [(n-1) 4]`
+- `hclust_linkage(x_flat, n, d, method) -> (Vec F64)` flat linkage matrix
+- `hclust_cut_k(linkage, n, k) -> (Vec Int)` cut dendrogram into exactly `k` clusters (`1 <= k <= n`);
+  labels `0..k-1` assigned in order of first leaf appearance
+- `hclust_cut_height(linkage, n, height) -> (Vec Int)` merge all linkage rows with distance `<= height`
+  and return cluster labels
+
+Traps on invalid ranks/shapes, empty data, invalid method code, mismatched flat array lengths,
+invalid linkage length, and `k` outside `[1, n]`.
+
+Build:
+```bash
+axc build bcl/src/Hclust/Hclust.axproj
+```
+Outputs `bcl/src/Hclust/bin/Axiom.BCL.Hclust.{ll,obj,lib,h}`.
+
+Demo/test projects: `demo/HclustAxiom/HclustDemo.axproj` (reads `demo/bezdekIris.csv` through
+`Axiom.BCL.DataFrame`/`Csv` and exports linkage/cut/purity APIs plus a synthetic selfcheck) and
+`demo/VbHclustDemo/VbHclustDemo.vbproj` (VB.NET verifies dendrogram structure, child ids, merge sizes,
+non-decreasing distances, root size 150, cuts by k and height, determinism, and all four linkage methods;
+average linkage on Iris `k=3`: sizes 50/64/36, purity `0.9066666666666666`, last merge distance
+`4.062682686118028`; single/complete/ward k=3 purities `0.68`, `0.84`, `0.8933333333333333`).
+
 ### `src/Cnn` — `Axiom.BCL.Cnn`
 AXIOM-only convolutional neural network built on `Axiom.BCL.Tensor`. Architecture is
 NHWC input `[batch, H, W, Cin]` -> valid 2D convolution `[K, K, Cin, Cout]` + bias -> ReLU ->
