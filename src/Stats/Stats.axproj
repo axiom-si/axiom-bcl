@@ -2,7 +2,7 @@
   "$schema": "https://axiom-lang.local/schema/axproj-1.0.json",
   "name": "Axiom.BCL.Stats",
   "version": "1.0.0",
-  "description": "AXIOM-only BCL statistics library: Student/Welch/paired t-tests, t-distribution p-values and Benjamini-Hochberg FDR adjusted p-values, with DataFrame/CSV convenience helpers.",
+  "description": "AXIOM-only BCL statistics library: Student/Welch/paired t-tests, t-distribution p-values, Fisher exact test, variance-ratio F-test, chi-square goodness-of-fit/independence tests, and Benjamini-Hochberg FDR adjusted p-values, with DataFrame/CSV convenience helpers.",
   "author": "AXIOM BCL",
   "outputType": "staticLibrary",
   "outputName": "Axiom.BCL.Stats",

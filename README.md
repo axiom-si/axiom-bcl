@@ -75,12 +75,23 @@ DataFrame/CSV group helpers.
 
 Public AXIOM API:
 - Descriptive: `stats_mean`, `stats_variance` (sample, n-1), `stats_sd`
-- Special functions: `stats_lgamma`, `stats_betacf`, `stats_betai`
-- p-values: `stats_t_pvalue_two_sided(t, df)`, `stats_t_pvalue_one_sided(t, df)` (upper tail)
+- Special functions: `stats_lgamma`, `stats_betacf`, `stats_betai`, `stats_gammp` (regularized lower incomplete gamma), `stats_gammq` (regularized upper incomplete gamma)
+- p-values: `stats_t_pvalue_two_sided(t, df)`, `stats_t_pvalue_one_sided(t, df)` (upper tail),
+  `stats_f_pvalue_upper(f_stat, df1, df2)`, `stats_f_pvalue_two_sided(f_stat, df1, df2)`,
+  `stats_chisq_pvalue_upper(x, df)`
 - t-tests (return `(Tuple F64 F64 F64)` = t, two-sided p, df):
   `stats_t_test_one_sample(xs, mu0)`, `stats_t_test_student(a, b)` (equal variance/pooled),
   `stats_t_test_welch(a, b)` (unequal variance), `stats_t_test_ind(a, b, equal_var)`,
   `stats_t_test_paired(a, b)`
+- Fisher's exact test: `stats_fisher_exact(a, b, c, d)` for the 2x2 table `[[a,b],[c,d]]`,
+  returning `(Tuple F64 F64 F64)` = (two-sided p, p_less `P(X <= a)`, p_greater `P(X >= a)`);
+  two-sided p sums hypergeometric probabilities `<= P(observed)` (relative tolerance 1e-7)
+- F-test (variance ratio): `stats_f_test(a, b)` returns `(Tuple F64 F64 F64 F64 F64)` =
+  (f_stat = var(a)/var(b), two-sided p, upper-tail p, df1 = n_a-1, df2 = n_b-1)
+- Chi-square tests (each returns `(Tuple F64 F64 F64)` = (chi2 statistic, p-value, df)):
+  - `stats_chisq_gof(observed, expected)` goodness-of-fit, `df = k-1`
+  - `stats_chisq_independence(table)` contingency-table independence for a rectangular
+    `(Vec (Vec F64))` table, `df = (rows-1)*(cols-1)`
 - Multiple testing: `stats_fdr_bh(pvalues)` — Benjamini-Hochberg adjusted p-values in input order
 - DataFrame/CSV helpers: `stats_t_test_df_groups(df, value_col, group_col, group_a, group_b, equal_var)`,
   `stats_t_test_csv_groups(path, value_col, group_col, group_a, group_b, equal_var)`
@@ -94,7 +105,8 @@ DataFrame/CSV static libraries if needed).
 
 Demo/test projects: `demo/StatsAxiom/StatsDemo.axproj` (AXIOM library referencing this project and
 using DataFrame/CSV APIs on `demo/bezdekIris.csv`) and `demo/VbStatsDemo/VbStatsDemo.vbproj`
-(VB.NET consumer verifying t-test statistics/p-values and BH FDR adjusted p-values).
+(VB.NET consumer verifying t-test statistics/p-values, BH FDR adjusted p-values, Fisher exact,
+F-test and chi-square reference values).
 
 ### `src/Cuda` — `Axiom.BCL.Cuda`
 Optional CUDA compute substrate, built as an ordinary AXIOM static library. Its CUDA C kernels
