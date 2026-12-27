@@ -1,0 +1,31 @@
+{
+  "$schema": "https://axiom-lang.local/schema/axproj-1.0.json",
+  "name": "Axiom.BCL.Linreg",
+  "version": "1.0.0",
+  "description": "AXIOM-only BCL linear and polynomial least-squares fitting library built on Axiom.BCL.Tensor: simple linear regression, multiple linear regression with intercept, general least squares with ridge penalty, polynomial fit/prediction and R2/RMSE diagnostics.",
+  "author": "AXIOM BCL",
+  "outputType": "staticLibrary",
+  "outputName": "Axiom.BCL.Linreg",
+  "outputDirectory": "bin",
+  "targetTriple": "x86_64-pc-windows-msvc",
+  "sources": {
+    "include": [ "**/*.axm" ],
+    "exclude": [ "bin/**", "obj/**" ]
+  },
+  "references": [ "../Tensor/Tensor.axproj" ],
+  "exports": [
+    "linreg_simple_fit",
+    "linreg_simple_predict",
+    "linreg_lstsq",
+    "linreg_fit",
+    "linreg_predict",
+    "linreg_predict_design",
+    "linreg_polyfit",
+    "linreg_polyval",
+    "linreg_fit_tensor",
+    "linreg_lstsq_tensor",
+    "linreg_predict_tensor",
+    "linreg_predict_design_tensor",
+    "linreg_simple_fit_tensor"
+  ]
+}
