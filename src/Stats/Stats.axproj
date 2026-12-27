@@ -29,6 +29,15 @@
     "stats_t_test_paired",
     "stats_fdr_bh",
     "stats_t_test_df_groups",
-    "stats_t_test_csv_groups"
+    "stats_t_test_csv_groups",
+    "stats_gammp",
+    "stats_gammq",
+    "stats_f_pvalue_upper",
+    "stats_f_pvalue_two_sided",
+    "stats_f_test",
+    "stats_chisq_pvalue_upper",
+    "stats_chisq_gof",
+    "stats_chisq_independence",
+    "stats_fisher_exact"
   ]
 }
