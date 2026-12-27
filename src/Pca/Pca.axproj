@@ -1,0 +1,24 @@
+{
+  "$schema": "https://axiom-lang.local/schema/axproj-1.0.json",
+  "name": "Axiom.BCL.Pca",
+  "version": "1.0.0",
+  "description": "AXIOM-only BCL Principal Component Analysis library built on Axiom.BCL.Tensor: centering, sample covariance, symmetric Jacobi eigendecomposition, explained variance ratios and score/loadings projection.",
+  "author": "AXIOM BCL",
+  "outputType": "staticLibrary",
+  "outputName": "Axiom.BCL.Pca",
+  "outputDirectory": "bin",
+  "targetTriple": "x86_64-pc-windows-msvc",
+  "sources": {
+    "include": [ "**/*.axm" ],
+    "exclude": [ "bin/**", "obj/**" ]
+  },
+  "references": [ "../Tensor/Tensor.axproj" ],
+  "exports": [
+    "pca_covariance_tensor",
+    "pca_eigen_sym_tensor",
+    "pca_fit_tensor",
+    "pca_fit",
+    "pca_transform_tensor",
+    "pca_transform"
+  ]
+}
