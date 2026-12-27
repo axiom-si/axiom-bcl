@@ -1,0 +1,212 @@
+; AXIOM BCL: UMAP-style dimensionality reduction built on Axiom.BCL.Tensor.
+;
+; Pipeline:
+;   1. umap_dist2(x): tensor-broadcast pairwise squared Euclidean distances [n n].
+;   2. umap_fuzzy_graph(x, n_neighbors): build a fuzzy simplicial-set graph:
+;      - for each point i select its k = n_neighbors nearest neighbors by Euclidean
+;        distance (deterministic tie-breaking by index);
+;      - rho_i = distance to the nearest neighbor; binary-search sigma_i so that
+;        sum_j exp(-max(d_ij - rho_i, 0)/sigma_i) = log2(k) (natural-log weights);
+;      - directed membership v_{j|i} = exp(-max(d_ij - rho_i, 0)/sigma_i);
+;      - symmetrize with the fuzzy union w_ij = v_{j|i} + v_{i|j} - v_{j|i}*v_{i|j}.
+;   3. umap_fit_tensor(x, n_neighbors, max_iters, learning_rate, seed):
+;      initialize Y [n 2] deterministically (LCG uniform in [-0.1, 0.1]);
+;      optimize the fuzzy cross-entropy using the UMAP default low-dimensional
+;      curve (min_dist=0.1, spread=1.0): q_ij = 1 / (1 + a * d_ij^(2b)) with
+;      a = 1.5769434603113077, b = 0.8950608781227859; full-batch gradient with
+;      momentum 0.9 and per-point gradient-norm clipping to 1.0:
+;        coef_ij = 2*a*b * d2^(b-1) * q_ij * (w_ij - q_ij) / (1 - q_ij),
+;        grad_i  = sum_j coef_ij * (y_i - y_j).
+;   Result = (Tuple (Vec F64) F64) = (embedding flat [n*2], final fuzzy cross-entropy).
+;
+; Traps (panic): invalid ranks/shapes, n < 2, n_neighbors outside [2, n-1],
+; max_iters < 1, learning_rate <= 0, length mismatch.
+
+(use coll [vec len push! range])
+(use math [sqrt exp log abs])
+
+; ---------------------------------------------------------------------
+; Tensor pairwise distances and deterministic PRNG
+; ---------------------------------------------------------------------
+
+(defn umap_dist2 (x (Tuple (Vec Int) (Vec F64))) -> (Tuple (Vec Int) (Vec F64))
+  (let ((sx (tensor_f64_shape x)))
+    (when (not (= (len sx) 2))
+      (panic "umap_dist2: x must have rank 2 [n d]"))
+    (let ((n (at sx 0))
+          (d (at sx 1)))
+      (when (or (< n 1) (< d 1))
+        (panic "umap_dist2: dimensions must be positive"))
+      (let ((a (tensor_f64_reshape x [n 1 d]))
+            (b (tensor_f64_reshape x [1 n d])))
+        (let ((diff (tensor_f64_sub a b)))
+          (tensor_f64_sum_axis (tensor_f64_square diff) 2))))))
+
+(defn umap_rng_next (state Int) -> (Tuple Int Int)
+  (let ((ns (mod (+ (* state 1103515245) 12345) 2147483648)))
+    (tuple ns (div ns 65536))))
+
+; ---------------------------------------------------------------------
+; Fuzzy simplicial-set graph construction
+; ---------------------------------------------------------------------
+
+(defn umap_fuzzy_graph (x (Tuple (Vec Int) (Vec F64))) (n_neighbors Int) -> (Tuple (Vec Int) (Vec F64))
+  (let ((sx (tensor_f64_shape x)))
+    (when (not (= (len sx) 2))
+      (panic "umap_fuzzy_graph: x must have rank 2 [n d]"))
+    (let ((n (at sx 0))
+          (d (at sx 1)))
+      (when (or (< n 2) (< d 1))
+        (panic "umap_fuzzy_graph: n must be >= 2 and d must be positive"))
+      (when (or (< n_neighbors 2) (> n_neighbors (- n 1)))
+        (panic "umap_fuzzy_graph: n_neighbors must be in [2, n-1]"))
+      (let ((d2flat (tensor_f64_to_vec (umap_dist2 x)))
+            (k n_neighbors)
+            (dist (Vec F64) (vec (* n n) 0.0))
+            (directed (Vec F64) (vec (* n n) 0.0))
+            (target (/ (log (toF64 n_neighbors)) (log 2.0))))
+        (for (i (range 0 n))
+          (for (j (range 0 n))
+            (let ((v (at d2flat (+ (* i n) j))))
+              (set! (at dist (+ (* i n) j)) (sqrt (if (< v 0.0) 0.0 v))))))
+        (for (i (range 0 n))
+          (let ((used (Vec Int) (vec n 0))
+                (nb (Vec Int) (vec)))
+            (for (t (range 0 k))
+              (let ((best (loop ((j 0) (best_j -1) (best_d 1.0e300))
+                           (if (= j n)
+                               (tuple best_j best_d)
+                               (if (or (= j i) (!= (at used j) 0))
+                                   (recur (+ j 1) best_j best_d)
+                                   (let ((dval (at dist (+ (* i n) j))))
+                                     (if (or (= best_j -1) (< dval best_d))
+                                         (recur (+ j 1) j dval)
+                                         (recur (+ j 1) best_j best_d))))))))
+                (let ((bj (at best 0)))
+                  (set! (at used bj) 1)
+                  (push! nb bj))))
+            (let ((rho (at dist (+ (* i n) (at nb 0)))))
+              (let ((sigma (loop ((it 0) (low 0.0) (high -1.0) (sigma 1.0))
+                             (if (>= it 64)
+                                 sigma
+                                 (let ((s (loop ((t 0) (acc 0.0))
+                                              (if (= t k)
+                                                  acc
+                                                  (let ((dval (at dist (+ (* i n) (at nb t)))))
+                                                    (let ((gap (if (> dval rho) (- dval rho) 0.0)))
+                                                      (recur (+ t 1) (+ acc (exp (- (/ gap sigma)))))))))))
+                                   (if (< (abs (- s target)) 1.0e-5)
+                                       sigma
+                                       (if (> s target)
+                                           (let ((new_high sigma))
+                                             (recur (+ it 1) low new_high (/ (+ low new_high) 2.0)))
+                                           (let ((new_low sigma))
+                                             (if (< high 0.0)
+                                                 (recur (+ it 1) new_low high (* sigma 2.0))
+                                                 (recur (+ it 1) new_low high (/ (+ new_low high) 2.0)))))))))))
+                (for (t (range 0 k))
+                  (let ((j (at nb t)))
+                    (let ((dval (at dist (+ (* i n) j))))
+                      (let ((gap (if (> dval rho) (- dval rho) 0.0)))
+                        (set! (at directed (+ (* i n) j)) (exp (- (/ gap sigma))))))))))))
+        (let ((wmat (Vec F64) (vec (* n n) 0.0)))
+          (for (i (range 0 n))
+            (for (j (range 0 n))
+              (when (< i j)
+                (let ((vij (at directed (+ (* i n) j)))
+                      (vji (at directed (+ (* j n) i))))
+                  (let ((w (+ (+ vij vji) (- 0.0 (* vij vji)))))
+                    (set! (at wmat (+ (* i n) j)) w)
+                    (set! (at wmat (+ (* j n) i)) w))))))
+          (tensor_f64_new [n n] wmat))))))
+
+; ---------------------------------------------------------------------
+; Cross-entropy embedding optimization
+; ---------------------------------------------------------------------
+
+(defn umap_fit_tensor (x (Tuple (Vec Int) (Vec F64))) (n_neighbors Int) (max_iters Int) (learning_rate F64) (seed Int) -> (Tuple (Vec F64) F64)
+  (let ((sx (tensor_f64_shape x)))
+    (when (not (= (len sx) 2))
+      (panic "umap_fit: x must have rank 2 [n d]"))
+    (let ((n (at sx 0))
+          (d (at sx 1)))
+      (when (or (< n 2) (< d 1))
+        (panic "umap_fit: n must be >= 2 and d must be positive"))
+      (when (< max_iters 1)
+        (panic "umap_fit: max_iters must be >= 1"))
+      (when (<= learning_rate 0.0)
+        (panic "umap_fit: learning_rate must be positive"))
+      (let ((g_t (umap_fuzzy_graph x n_neighbors)))
+        (let ((gflat (tensor_f64_to_vec g_t)))
+          (let ((yflat (Vec F64) (vec))
+                (vflat (Vec F64) (vec (* 2 n) 0.0))
+                (gbuf (Vec F64) (vec (* 2 n) 0.0)))
+            (loop ((k 0) (st (mod seed 2147483648)))
+              (if (= k (* 2 n))
+                  true
+                  (let ((nxt (umap_rng_next st)))
+                    (let ((u (- (* (/ (toF64 (at nxt 1)) 32768.0) 2.0) 1.0)))
+                      (push! yflat (* u 0.1))
+                      (recur (+ k 1) (at nxt 0))))))
+            (let ((a 1.5769434603113077)
+                  (b 0.8950608781227859))
+              (for (iter (range 0 max_iters))
+                (for (i (range 0 n))
+                  (let ((yi0 (at yflat (* i 2)))
+                        (yi1 (at yflat (+ (* i 2) 1))))
+                    (let ((g (loop ((j 0) (gx 0.0) (gy 0.0))
+                                 (if (= j n)
+                                     (tuple gx gy)
+                                     (if (= j i)
+                                         (recur (+ j 1) gx gy)
+                                         (let ((yj0 (at yflat (* j 2)))
+                                               (yj1 (at yflat (+ (* j 2) 1))))
+                                           (let ((dx (- yi0 yj0))
+                                                 (dy (- yi1 yj1)))
+                                             (let ((d2 (+ (* dx dx) (* dy dy))))
+                                               (let ((d2s (if (< d2 1.0e-12) 1.0e-12 d2)))
+                                                 (let ((powb (exp (* b (log d2s)))))
+                                                   (let ((q (/ 1.0 (+ 1.0 (* a powb)))))
+                                                     (let ((powbm1 (/ powb d2s)))
+                                                       (let ((w (at gflat (+ (* i n) j))))
+                                                         (let ((ratio (/ (- w q) (+ (- 1.0 q) 1.0e-12))))
+                                                           (let ((coef (* (* (* 2.0 a) b) powbm1 q ratio)))
+                                                             (recur (+ j 1) (+ gx (* coef dx)) (+ gy (* coef dy))))))))))))))))))
+                      (let ((norm (sqrt (+ (* (at g 0) (at g 0)) (* (at g 1) (at g 1))))))
+                        (let ((scale (if (> norm 1.0) (/ 1.0 norm) 1.0)))
+                          (set! (at gbuf (* i 2)) (* (at g 0) scale))
+                          (set! (at gbuf (+ (* i 2) 1)) (* (at g 1) scale)))))))
+                (for (i (range 0 n))
+                  (let ((vx0 (- (* 0.9 (at vflat (* i 2))) (* learning_rate (at gbuf (* i 2)))))
+                        (vy0 (- (* 0.9 (at vflat (+ (* i 2) 1))) (* learning_rate (at gbuf (+ (* i 2) 1))))))
+                    (set! (at vflat (* i 2)) vx0)
+                    (set! (at vflat (+ (* i 2) 1)) vy0)
+                    (set! (at yflat (* i 2)) (+ (at yflat (* i 2)) vx0))
+                    (set! (at yflat (+ (* i 2) 1)) (+ (at yflat (+ (* i 2) 1)) vy0)))))
+              (let ((loss (loop ((i 0) (acc 0.0))
+                             (if (= i n)
+                                 acc
+                                 (let ((yi0 (at yflat (* i 2)))
+                                       (yi1 (at yflat (+ (* i 2) 1))))
+                                   (let ((acc2 (loop ((j (+ i 1)) (a2 acc))
+                                                  (if (= j n)
+                                                      a2
+                                                      (let ((dx (- yi0 (at yflat (* j 2))))
+                                                            (dy (- yi1 (at yflat (+ (* j 2) 1)))))
+                                                        (let ((d2 (+ (* dx dx) (* dy dy))))
+                                                          (let ((d2s (if (< d2 1.0e-12) 1.0e-12 d2)))
+                                                            (let ((q (/ 1.0 (+ 1.0 (* a (exp (* b (log d2s))))))))
+                                                              (let ((w (at gflat (+ (* i n) j))))
+                                                                (let ((oneq (if (< (- 1.0 q) 1.0e-15) 1.0e-15 (- 1.0 q))))
+                                                                  (let ((term (+ (- 0.0 (* w (log q)))
+                                                                                 (- 0.0 (* (- 1.0 w) (log oneq))))))
+                                                                    (recur (+ j 1) (+ a2 term)))))))))))))
+                                     (recur (+ i 1) acc2)))))))
+                (tuple yflat loss)))))))))
+
+(defn umap_fit (x (Vec F64)) (n Int) (d Int) (n_neighbors Int) (max_iters Int) (learning_rate F64) (seed Int) -> (Tuple (Vec F64) F64)
+  (when (or (< n 2) (< d 1))
+    (panic "umap_fit: n must be >= 2 and d must be positive"))
+  (when (not (= (len x) (* n d)))
+    (panic (fmt "umap_fit: data length {} does not match n*d {}" (len x) (* n d))))
+  (umap_fit_tensor (tensor_f64_new [n d] x) n_neighbors max_iters learning_rate seed))

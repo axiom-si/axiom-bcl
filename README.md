@@ -377,6 +377,72 @@ non-decreasing distances, root size 150, cuts by k and height, determinism, and 
 average linkage on Iris `k=3`: sizes 50/64/36, purity `0.9066666666666666`, last merge distance
 `4.062682686118028`; single/complete/ward k=3 purities `0.68`, `0.84`, `0.8933333333333333`).
 
+### `src/Tsne` — `Axiom.BCL.Tsne`
+Tensor-based t-SNE dimensionality reduction built on `Axiom.BCL.Tensor` (`references: ["../Tensor/Tensor.axproj"]`).
+`tsne_pairwise_d2` computes the `[n n]` pairwise squared Euclidean distance matrix with tensor broadcasting.
+`tsne_affinities(d2, perplexity)` binary-searches the Gaussian precision `beta_i` per point so the conditional
+distribution `p_{j|i} ~ exp(-beta_i d2_ij)` has entropy `log(perplexity)`, then symmetrizes
+`P_ij = (p_{j|i}+p_{i|j})/(2n)`. `tsne_fit_tensor` initializes `Y [n 2]` deterministically (LCG uniform in
+`[-1e-4, 1e-4]`) and minimizes `KL(P || Q)` with Student-t low-dimensional similarities
+`Q_ij = w_ij / sum_{a!=b} w_ab`, `w_ij = (1 + ||y_i-y_j||^2)^(-1)`, using early exaggeration 12 (first third
+of iterations, momentum 0.5) then exaggeration 1 and momentum 0.8.
+
+Public AXIOM API:
+- `tsne_pairwise_d2(x) -> F64Tensor [n n]`
+- `tsne_affinities(d2, perplexity) -> F64Tensor [n n]`
+- `tsne_fit_tensor(x, perplexity, max_iters, learning_rate, seed)` and
+  `tsne_fit(x_flat, n, d, perplexity, max_iters, learning_rate, seed)` return
+  `(Tuple (Vec F64) F64)` = (embedding flat `[n*2]`, final KL divergence)
+
+Traps on invalid ranks/shapes, `n < 2`, perplexity outside `(0, n-1)`, `max_iters < 1`,
+non-positive learning rate, and length mismatch.
+
+Build:
+```bash
+axc build bcl/src/Tsne/Tsne.axproj
+```
+Outputs `bcl/src/Tsne/bin/Axiom.BCL.Tsne.{ll,obj,lib,h}`.
+
+Demo/test projects: `demo/TsneAxiom/TsneDemo.axproj` (reads `demo/bezdekIris.csv` via DataFrame/CSV and
+exports affinity/embedding APIs plus a synthetic selfcheck) and
+`demo/VbTsneDemo/VbTsneDemo.vbproj` (verifies affinity symmetry/non-negativity/unit sum, embedding finiteness
+and non-degeneracy, determinism, and 2D cluster structure; `perplexity=30, max_iters=600, lr=50, seed=42`:
+KL `0.13893515778377455`, centroid accuracy `0.9466666666666667`, 5-NN agreement `0.9533333333333334`).
+
+### `src/Umap` — `Axiom.BCL.Umap`
+Tensor-based UMAP-style dimensionality reduction built on `Axiom.BCL.Tensor` (`references: ["../Tensor/Tensor.axproj"]`).
+`umap_fuzzy_graph(x, n_neighbors)` builds a fuzzy simplicial-set graph: k-nearest neighbors per point,
+local connectivity `rho_i` = nearest-neighbor distance, binary search of `sigma_i` so that
+`sum_j exp(-max(d_ij-rho_i,0)/sigma_i) = log2(k)`, directed memberships `v_{j|i}`, and fuzzy union
+`w_ij = v_{j|i}+v_{i|j}-v_{j|i}*v_{i|j}`. `umap_fit_tensor` initializes `Y [n 2]` deterministically
+(LCG uniform in `[-0.1, 0.1]`) and minimizes the fuzzy cross-entropy with the UMAP default low-dimensional
+curve (`min_dist=0.1, spread=1.0`): `q_ij = 1/(1 + a*d_ij^(2b))`, `a = 1.5769434603113077`,
+`b = 0.8950608781227859`, full-batch momentum gradient descent (momentum 0.9) with per-point gradient-norm
+clipping to 1.0.
+
+Public AXIOM API:
+- `umap_dist2(x) -> F64Tensor [n n]`
+- `umap_fuzzy_graph(x, n_neighbors) -> F64Tensor [n n]`
+- `umap_fit_tensor(x, n_neighbors, max_iters, learning_rate, seed)` and
+  `umap_fit(x_flat, n, d, n_neighbors, max_iters, learning_rate, seed)` return
+  `(Tuple (Vec F64) F64)` = (embedding flat `[n*2]`, final fuzzy cross-entropy)
+
+Traps on invalid ranks/shapes, `n < 2`, `n_neighbors` outside `[2, n-1]`, `max_iters < 1`,
+non-positive learning rate, and length mismatch.
+
+Build:
+```bash
+axc build bcl/src/Umap/Umap.axproj
+```
+Outputs `bcl/src/Umap/bin/Axiom.BCL.Umap.{ll,obj,lib,h}`.
+
+Demo/test projects: `demo/UmapAxiom/UmapDemo.axproj` (reads `demo/bezdekIris.csv` via DataFrame/CSV and
+exports fuzzy-graph/embedding APIs plus a synthetic selfcheck) and
+`demo/VbUmapDemo/VbUmapDemo.vbproj` (verifies graph symmetry/diagonal/weight bounds/total weight, embedding
+quality, determinism, and a second parameter set; `n_neighbors=15, max_iters=300, lr=0.1, seed=42`:
+graph total weight `922.0247902356496`, loss `854.8430232092066`, centroid accuracy `0.9666666666666667`,
+5-NN agreement `0.956`).
+
 ### `src/Cnn` — `Axiom.BCL.Cnn`
 AXIOM-only convolutional neural network built on `Axiom.BCL.Tensor`. Architecture is
 NHWC input `[batch, H, W, Cin]` -> valid 2D convolution `[K, K, Cin, Cout]` + bias -> ReLU ->
