@@ -1,0 +1,19 @@
+{
+  "$schema": "https://axiom-lang.local/schema/axproj-1.0.json",
+  "name": "Axiom.BCL.Gnn",
+  "version": "1.0.0",
+  "description": "AXIOM-only BCL graph neural network library built on Axiom.BCL.Tensor: symmetric normalized GCN layers, node-feature propagation, masked softmax cross-entropy and full-batch backpropagation training.",
+  "author": "AXIOM BCL",
+  "outputType": "staticLibrary",
+  "outputName": "Axiom.BCL.Gnn",
+  "outputDirectory": "bin",
+  "targetTriple": "x86_64-pc-windows-msvc",
+  "sources": { "include": [ "**/*.axm" ], "exclude": [ "bin/**", "obj/**" ] },
+  "exports": [
+    "gnn_model_init", "gnn_w1", "gnn_b1", "gnn_w2", "gnn_b2",
+    "gnn_normalize_adjacency", "gnn_forward_logits", "gnn_predict_proba",
+    "gnn_one_hot", "gnn_cross_entropy", "gnn_loss", "gnn_predict",
+    "gnn_accuracy", "gnn_train_step", "gnn_fit"
+  ],
+  "references": [ "../Tensor/Tensor.axproj" ]
+}

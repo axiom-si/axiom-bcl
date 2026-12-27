@@ -1,0 +1,19 @@
+{
+  "$schema": "https://axiom-lang.local/schema/axproj-1.0.json",
+  "name": "Axiom.BCL.Snn",
+  "version": "1.0.0",
+  "description": "AXIOM-only BCL spiking neural network library built on Axiom.BCL.Tensor: two-layer leaky integrate-and-fire network, temporal spike simulation, rate-coded softmax readout and surrogate-gradient BPTT training.",
+  "author": "AXIOM BCL",
+  "outputType": "staticLibrary",
+  "outputName": "Axiom.BCL.Snn",
+  "outputDirectory": "bin",
+  "targetTriple": "x86_64-pc-windows-msvc",
+  "sources": { "include": [ "**/*.axm" ], "exclude": [ "bin/**", "obj/**" ] },
+  "exports": [
+    "snn_model_init", "snn_w1", "snn_b1", "snn_w2", "snn_b2", "snn_beta", "snn_threshold",
+    "snn_output_spikes", "snn_output_rates", "snn_predict_proba",
+    "snn_one_hot", "snn_cross_entropy", "snn_loss", "snn_predict", "snn_accuracy",
+    "snn_train_step", "snn_fit"
+  ],
+  "references": [ "../Tensor/Tensor.axproj" ]
+}

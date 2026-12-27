@@ -1,0 +1,19 @@
+{
+  "$schema": "https://axiom-lang.local/schema/axproj-1.0.json",
+  "name": "Axiom.BCL.Cnn",
+  "version": "1.0.0",
+  "description": "AXIOM-only BCL convolutional neural network library built on Axiom.BCL.Tensor: NHWC conv2d+ReLU+2x2 max-pool+flatten+dense+softmax, full-batch backpropagation training, prediction and accuracy.",
+  "author": "AXIOM BCL",
+  "outputType": "staticLibrary",
+  "outputName": "Axiom.BCL.Cnn",
+  "outputDirectory": "bin",
+  "targetTriple": "x86_64-pc-windows-msvc",
+  "sources": { "include": [ "**/*.axm" ], "exclude": [ "bin/**", "obj/**" ] },
+  "exports": [
+    "cnn_model_init",
+    "cnn_conv_w", "cnn_conv_b", "cnn_dense_w", "cnn_dense_b",
+    "cnn_forward_logits", "cnn_predict_proba", "cnn_predict", "cnn_loss",
+    "cnn_one_hot", "cnn_cross_entropy", "cnn_accuracy", "cnn_train_step", "cnn_fit"
+  ],
+  "references": [ "../Tensor/Tensor.axproj" ]
+}

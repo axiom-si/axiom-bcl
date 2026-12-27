@@ -1,0 +1,257 @@
+; AXIOM BCL: two-layer leaky integrate-and-fire spiking neural network.
+;
+; Input: spike tensor X [batch, timesteps, in_dim] with values 0/1 (or
+; non-negative input currents). Hidden and output LIF layers use:
+;   U_t = beta * V_{t-1} + (S_prev_t * W + b)
+;   S_t = (U_t > threshold)
+;   V_t = U_t - threshold * S_t
+; Output readout uses mean firing rate over time and softmax.
+; Training uses a fast-sigmoid surrogate derivative and BPTT.
+
+(use coll [vec len push! range])
+(use math [sqrt abs])
+
+; ---------------------------------------------------------------------
+; PRNG, model representation and accessors
+; ---------------------------------------------------------------------
+
+(defn snn_rng_next (state Int) -> (Tuple Int Int)
+  (let ((ns (mod (+ (* state 1103515245) 12345) 2147483648)))
+    (tuple ns (div ns 65536))))
+
+(defn snn_model_init (in_dim Int) (hidden_dim Int) (out_dim Int) (beta F64) (threshold F64) (seed Int)
+  -> (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) F64 F64)
+  (when (or (<= in_dim 0) (<= hidden_dim 0) (<= out_dim 0))
+    (panic "snn_model_init: dimensions must be positive"))
+  (when (or (< beta 0.0) (>= beta 1.0))
+    (panic "snn_model_init: beta must be in [0, 1)"))
+  (when (<= threshold 0.0)
+    (panic "snn_model_init: threshold must be positive"))
+  (let ((lim1 (sqrt (/ 6.0 (toF64 (+ in_dim hidden_dim)))))
+        (lim2 (sqrt (/ 6.0 (toF64 (+ hidden_dim out_dim)))))
+        (w1f (Vec F64) (vec))
+        (w2f (Vec F64) (vec)))
+    (let ((s1 (loop ((i 0) (s (mod seed 2147483648)))
+                (if (= i (* in_dim hidden_dim)) s
+                    (let ((nxt (snn_rng_next s)))
+                      (let ((u (- (* (/ (toF64 (at nxt 1)) 32768.0) 2.0) 1.0)))
+                        (push! w1f (* lim1 u))
+                        (recur (+ i 1) (at nxt 0))))))))
+      (let ((s2 (loop ((i 0) (s s1))
+                  (if (= i (* hidden_dim out_dim)) s
+                      (let ((nxt (snn_rng_next s)))
+                        (let ((u (- (* (/ (toF64 (at nxt 1)) 32768.0) 2.0) 1.0)))
+                          (push! w2f (* lim2 u))
+                          (recur (+ i 1) (at nxt 0))))))))
+        (tuple (tensor_f64_new [in_dim hidden_dim] w1f)
+               (tensor_f64_zeros [hidden_dim])
+               (tensor_f64_new [hidden_dim out_dim] w2f)
+               (tensor_f64_zeros [out_dim])
+               beta threshold)))))
+
+(defn snn_w1 (m (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) F64 F64)) -> (Tuple (Vec Int) (Vec F64))
+  (at m 0))
+(defn snn_b1 (m (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) F64 F64)) -> (Tuple (Vec Int) (Vec F64))
+  (at m 1))
+(defn snn_w2 (m (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) F64 F64)) -> (Tuple (Vec Int) (Vec F64))
+  (at m 2))
+(defn snn_b2 (m (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) F64 F64)) -> (Tuple (Vec Int) (Vec F64))
+  (at m 3))
+(defn snn_beta (m (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) F64 F64)) -> F64
+  (at m 4))
+(defn snn_threshold (m (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) F64 F64)) -> F64
+  (at m 5))
+
+(defn snn_surrogate (u F64) -> F64
+  (let ((q (+ 1.0 (* 4.0 (abs u)))))
+    (/ 1.0 (* q q))))
+
+; ---------------------------------------------------------------------
+; Forward temporal simulation
+; ---------------------------------------------------------------------
+
+(defn snn_lif_forward (cur (Tuple (Vec Int) (Vec F64))) (n Int) (timesteps Int) (width Int) (beta F64) (theta F64)
+  -> (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)))
+  (let ((cf (at cur 1)) (us (Vec F64) (vec)) (ss (Vec F64) (vec)))
+    (for (nn (range 0 n))
+      (let ((vstate (Vec F64) (vec width 0.0)))
+        (for (t (range 0 timesteps))
+          (for (f (range 0 width))
+            (let ((idx (+ (* (+ (* nn timesteps) t) width) f))
+                  (u (+ (* beta (at vstate f)) (at cf idx))))
+              (let ((spk (if (> u theta) 1.0 0.0)))
+                (push! us u)
+                (push! ss spk)
+                (set! (at vstate f) (- u (* theta spk)))))))))
+    (tuple (tensor_f64_new [n timesteps width] us) (tensor_f64_new [n timesteps width] ss))))
+
+(defn snn_forward_cache (m (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) F64 F64))
+                         (x (Tuple (Vec Int) (Vec F64)))
+  -> (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)))
+  (let ((sx (tensor_f64_shape x)) (sw1 (tensor_f64_shape (snn_w1 m))) (sw2 (tensor_f64_shape (snn_w2 m))))
+    (when (not (= (len sx) 3))
+      (panic "snn_forward: input spikes must have rank 3 [batch, timesteps, in_dim]"))
+    (when (or (not (= (len sw1) 2)) (not (= (len sw2) 2)))
+      (panic "snn_forward: model weights must have rank 2"))
+    (let ((n (at sx 0)) (timesteps (at sx 1)) (in_dim (at sx 2)))
+      (when (or (<= n 0) (<= timesteps 0) (<= in_dim 0))
+        (panic "snn_forward: batch, timesteps and input dimension must be positive"))
+      (when (or (not (= in_dim (at sw1 0))) (not (= (at sw1 1) (at sw2 0))))
+        (panic "snn_forward: model dimensions do not match input"))
+      (let ((hidden (at sw1 1)) (out_dim (at sw2 1))
+            (beta (snn_beta m)) (theta (snn_threshold m)))
+        (let ((xflat (tensor_f64_reshape x [(* n timesteps) in_dim])))
+          (let ((cur1 (tensor_f64_add (tensor_f64_matmul xflat (snn_w1 m)) (snn_b1 m))))
+            (let ((lif1 (snn_lif_forward cur1 n timesteps hidden beta theta)))
+              (let ((u1t (at lif1 0)) (s1t (at lif1 1)))
+                (let ((s1flat (tensor_f64_reshape s1t [(* n timesteps) hidden])))
+                  (let ((cur2 (tensor_f64_add (tensor_f64_matmul s1flat (snn_w2 m)) (snn_b2 m))))
+                    (let ((lif2 (snn_lif_forward cur2 n timesteps out_dim beta theta)))
+                      (let ((u2t (at lif2 0)) (s2t (at lif2 1)))
+                        (let ((s2f (at s2t 1)) (rate (Vec F64) (vec)))
+                          (for (nn (range 0 n))
+                            (for (o (range 0 out_dim))
+                              (let ((sum (loop ((t 0) (acc 0.0))
+                                           (if (= t timesteps) acc
+                                               (recur (+ t 1)
+                                                      (+ acc (at s2f (+ (* (+ (* nn timesteps) t) out_dim) o))))))))
+                                (push! rate (/ sum (toF64 timesteps))))))
+                          (let ((rates (tensor_f64_new [n out_dim] rate)))
+                            (let ((probs (tensor_f64_softmax rates)))
+                              (tuple probs rates s1t s2t u1t u2t))))))))))))))))
+
+(defn snn_output_spikes (m (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) F64 F64))
+                          (x (Tuple (Vec Int) (Vec F64))) -> (Tuple (Vec Int) (Vec F64))
+  (at (snn_forward_cache m x) 3))
+
+(defn snn_output_rates (m (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) F64 F64))
+                         (x (Tuple (Vec Int) (Vec F64))) -> (Tuple (Vec Int) (Vec F64))
+  (at (snn_forward_cache m x) 1))
+
+(defn snn_predict_proba (m (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) F64 F64))
+                          (x (Tuple (Vec Int) (Vec F64))) -> (Tuple (Vec Int) (Vec F64))
+  (at (snn_forward_cache m x) 0))
+
+; ---------------------------------------------------------------------
+; Labels, loss, prediction
+; ---------------------------------------------------------------------
+
+(defn snn_one_hot (labels (Vec Int)) (classes Int) -> (Tuple (Vec Int) (Vec F64))
+  (when (< classes 1) (panic "snn_one_hot: classes must be positive"))
+  (let ((n (len labels)) (flat (Vec F64) (vec)))
+    (for (i (range 0 n))
+      (let ((lbl (at labels i)))
+        (when (or (< lbl 0) (>= lbl classes)) (panic "snn_one_hot: label out of range"))
+        (for (c (range 0 classes)) (push! flat (if (= c lbl) 1.0 0.0)))))
+    (tensor_f64_new [n classes] flat)))
+
+(defn snn_cross_entropy (probs (Tuple (Vec Int) (Vec F64))) (y (Tuple (Vec Int) (Vec F64))) -> F64
+  (let ((sp (tensor_f64_shape probs)) (sy (tensor_f64_shape y)))
+    (when (or (not (= (len sp) 2)) (not (= (len sy) 2))) (panic "snn_cross_entropy: rank must be 2"))
+    (when (or (not (= (at sp 0) (at sy 0))) (not (= (at sp 1) (at sy 1))))
+      (panic "snn_cross_entropy: shape mismatch"))
+    (let ((n (at sp 0)))
+      (when (< n 1) (panic "snn_cross_entropy: batch must be non-empty"))
+      (let ((eps (tensor_f64_full sp 1.0e-12)))
+        (let ((logp (tensor_f64_log (tensor_f64_maximum probs eps))))
+          (/ (- (tensor_f64_item (tensor_f64_reduce_sum (tensor_f64_mul y logp)))) (toF64 n)))))))
+
+(defn snn_loss (m (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) F64 F64))
+                (x (Tuple (Vec Int) (Vec F64))) (y (Tuple (Vec Int) (Vec F64))) -> F64
+  (snn_cross_entropy (snn_predict_proba m x) y))
+
+(defn snn_argmax_row (probs (Tuple (Vec Int) (Vec F64))) (row Int) (classes Int) -> Int
+  (loop ((j 1) (best_j 0) (best_v (tensor_f64_at probs [row 0])))
+    (if (= j classes) best_j
+        (let ((v (tensor_f64_at probs [row j])))
+          (if (> v best_v) (recur (+ j 1) j v) (recur (+ j 1) best_j best_v))))))
+
+(defn snn_predict (m (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) F64 F64))
+                   (x (Tuple (Vec Int) (Vec F64))) -> (Vec Int)
+  (let ((probs (snn_predict_proba m x)))
+    (let ((sp (tensor_f64_shape probs)))
+      (let ((n (at sp 0)) (classes (at sp 1)) (out (Vec Int) (vec)))
+        (for (i (range 0 n)) (push! out (snn_argmax_row probs i classes)))
+        out))))
+
+(defn snn_accuracy (m (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) F64 F64))
+                     (x (Tuple (Vec Int) (Vec F64))) (labels (Vec Int)) -> F64
+  (let ((pred (snn_predict m x)) (n (len labels)))
+    (when (or (= n 0) (not (= n (len pred)))) (panic "snn_accuracy: label length mismatch"))
+    (/ (toF64 (loop ((i 0) (c 0))
+                 (if (= i n) c (recur (+ i 1) (if (= (at pred i) (at labels i)) (+ c 1) c)))))
+       (toF64 n))))
+
+; ---------------------------------------------------------------------
+; Surrogate-gradient BPTT
+; ---------------------------------------------------------------------
+
+(defn snn_train_step (m (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) F64 F64))
+                       (x (Tuple (Vec Int) (Vec F64))) (y (Tuple (Vec Int) (Vec F64))) (lr F64)
+  -> (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) F64 F64)
+  (let ((sx (tensor_f64_shape x)) (sy (tensor_f64_shape y)))
+    (let ((cache (snn_forward_cache m x)))
+      (let ((probs (at cache 0)) (s1t (at cache 2)) (u1t (at cache 4)) (u2t (at cache 5)))
+        (let ((sp (tensor_f64_shape probs)))
+          (when (or (not (= (len sy) 2)) (not (= (at sy 0) (at sp 0))) (not (= (at sy 1) (at sp 1))))
+            (panic "snn_train_step: target shape must be [batch, classes]"))
+          (let ((n (at sx 0)) (timesteps (at sx 1)) (in_dim (at sx 2)) (out_dim (at sp 1)))
+            (let ((hidden (at (tensor_f64_shape s1t) 2)) (beta (snn_beta m)) (theta (snn_threshold m))
+                  (probsf (at probs 1)) (yf (at y 1)) (u1f (at u1t 1)) (u2f (at u2t 1))
+                  (s1f (at s1t 1)) (dI1 (Vec F64) (vec (* (* n timesteps) hidden) 0.0))
+                  (dI2 (Vec F64) (vec (* (* n timesteps) out_dim) 0.0)) (w2f (at (snn_w2 m) 1)))
+              (for (nn (range 0 n))
+                (let ((dv2 (Vec F64) (vec out_dim 0.0)))
+                  (loop ((t (- timesteps 1)))
+                    (if (< t 0)
+                        0
+                        (let ((base1 (* (+ (* nn timesteps) t) hidden))
+                              (base2 (* (+ (* nn timesteps) t) out_dim)))
+                          (for (o (range 0 out_dim))
+                            (let ((ds (/ (- (at probsf (+ (* nn out_dim) o)) (at yf (+ (* nn out_dim) o)))
+                                          (toF64 (* n timesteps))))
+                                  (u2v (at u2f (+ base2 o)))
+                                  (dv (at dv2 o)))
+                              (let ((du (+ dv (* (- ds (* theta dv)) (snn_surrogate (- u2v theta))))))
+                                (set! (at dI2 (+ base2 o)) du)
+                                (set! (at dv2 o) (* beta du)))))
+                          (for (h (range 0 hidden))
+                            (let ((sum (loop ((o 0) (acc 0.0))
+                                         (if (= o out_dim) acc
+                                             (recur (+ o 1) (+ acc (* (at dI2 (+ base2 o)) (at w2f (+ (* h out_dim) o)))))))))
+                              (set! (at dI1 (+ base1 h)) sum)))
+                          (recur (- t 1))))))
+                (let ((dv1 (Vec F64) (vec hidden 0.0)))
+                  (loop ((t (- timesteps 1)))
+                    (if (< t 0)
+                        0
+                        (let ((base1 (* (+ (* nn timesteps) t) hidden)))
+                          (for (h (range 0 hidden))
+                            (let ((ds (at dI1 (+ base1 h)))
+                                  (u1v (at u1f (+ base1 h)))
+                                  (dv (at dv1 h)))
+                              (let ((du (+ dv (* (- ds (* theta dv)) (snn_surrogate (- u1v theta))))))
+                                (set! (at dI1 (+ base1 h)) du)
+                                (set! (at dv1 h) (* beta du)))))
+                          (recur (- t 1)))))))
+              (let ((xflat (tensor_f64_reshape x [(* n timesteps) in_dim]))
+                    (s1flat (tensor_f64_new [(* n timesteps) hidden] s1f))
+                    (di1t (tensor_f64_new [(* n timesteps) hidden] dI1))
+                    (di2t (tensor_f64_new [(* n timesteps) out_dim] dI2)))
+                (let ((dw1 (tensor_f64_matmul (tensor_f64_transpose xflat) di1t))
+                      (db1 (tensor_f64_sum_axis di1t 0))
+                      (dw2 (tensor_f64_matmul (tensor_f64_transpose s1flat) di2t))
+                      (db2 (tensor_f64_sum_axis di2t 0)))
+                  (let ((lrt (tensor_f64_scalar lr)))
+                    (tuple (tensor_f64_sub (snn_w1 m) (tensor_f64_mul dw1 lrt))
+                           (tensor_f64_sub (snn_b1 m) (tensor_f64_mul db1 lrt))
+                           (tensor_f64_sub (snn_w2 m) (tensor_f64_mul dw2 lrt))
+                           (tensor_f64_sub (snn_b2 m) (tensor_f64_mul db2 lrt))
+                           beta theta)))))))))))
+
+(defn snn_fit (m (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) F64 F64))
+                (x (Tuple (Vec Int) (Vec F64))) (y (Tuple (Vec Int) (Vec F64))) (epochs Int) (lr F64)
+  -> (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) F64 F64)
+  (when (< epochs 0) (panic "snn_fit: epochs must be non-negative"))
+  (loop ((e 0) (cur m))
+    (if (= e epochs) cur (recur (+ e 1) (snn_train_step cur x y lr)))))

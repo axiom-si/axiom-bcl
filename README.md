@@ -265,6 +265,62 @@ returns metrics/confusion data) and `demo/VbMlpTensorDemo/VbMlpTensorDemo.vbproj
 selfcheck, loss decrease, accuracy, confusion matrix, probability normalization/argmax and determinism;
 4->16 tanh->3, 600 epochs, lr 0.5, seed 42 reaches ~98.3% train / ~96.7% test accuracy on the 120/30 split).
 
+### `src/Cnn` — `Axiom.BCL.Cnn`
+AXIOM-only convolutional neural network built on `Axiom.BCL.Tensor`. Architecture is
+NHWC input `[batch, H, W, Cin]` -> valid 2D convolution `[K, K, Cin, Cout]` + bias -> ReLU ->
+2x2 stride-2 max-pool -> flatten -> dense `[Hp*Wp*Cout, classes]` + bias -> softmax.
+`CnnModel = (Tuple F64Tensor F64Tensor F64Tensor F64Tensor)` stores
+`(conv_weight, conv_bias, dense_weight, dense_bias)`.
+
+Public AXIOM API: `cnn_model_init(in_h, in_w, in_channels, kernel_size, out_channels, classes, seed)`,
+accessors `cnn_conv_w`/`cnn_conv_b`/`cnn_dense_w`/`cnn_dense_b`, `cnn_forward_logits`,
+`cnn_predict_proba`, `cnn_predict`, `cnn_one_hot`, `cnn_cross_entropy`, `cnn_loss`,
+`cnn_accuracy`, `cnn_train_step`, `cnn_fit`. Full gradients flow through dense, ReLU, max-pool
+(using the forward argmax) and convolution layers; initialization uses deterministic Xavier
+uniform weights (LCG seeded by the caller).
+
+Build: `axc build bcl/src/Cnn/Cnn.axproj` -> `bcl/src/Cnn/bin/Axiom.BCL.Cnn.{ll,obj,lib}`.
+Dense matmuls, activations, reductions and softmax use Tensor operators and therefore the optional
+CUDA backend when selected; convolution, pooling and flatten layout are executed by AXIOM loops.
+Audit tests live in `test/Valid/NeuralNetsAudit`.
+
+### `src/Gnn` — `Axiom.BCL.Gnn`
+AXIOM-only graph convolutional network for node classification built on `Axiom.BCL.Tensor`.
+Two GCN layers compute `H = ReLU(A_norm * X * W1 + b1)` and
+`logits = A_norm * H * W2 + b2`, followed by softmax. `A_norm` is produced by
+`gnn_normalize_adjacency` as `D^-1/2 (A + I) D^-1/2`; `X` is `[nodes, features]`.
+`GnnModel = (Tuple F64Tensor F64Tensor F64Tensor F64Tensor)` stores `(W1, b1, W2, b2)`.
+
+Public API: `gnn_model_init(in_features, hidden, classes, seed)`, accessors `gnn_w1`/`w2`/`b1`/`b2`,
+`gnn_normalize_adjacency`, `gnn_forward_logits`, `gnn_predict_proba`, `gnn_predict`,
+`gnn_one_hot`, `gnn_cross_entropy`, `gnn_loss`, `gnn_accuracy`, `gnn_train_step`, `gnn_fit`.
+Loss and gradients use a non-negative node mask `(Vec F64)` (for semi-supervised training);
+prediction covers all nodes. Training is full-batch backpropagation through both GCN layers.
+
+Build: `axc build bcl/src/Gnn/Gnn.axproj` -> `bcl/src/Gnn/bin/Axiom.BCL.Gnn.{ll,obj,lib}`.
+Graph propagation/dense/softmax operations are Tensor operators and can use CUDA when selected.
+Audit tests live in `test/Valid/NeuralNetsAudit`.
+
+### `src/Snn` — `Axiom.BCL.Snn`
+AXIOM-only two-layer leaky integrate-and-fire (LIF) spiking neural network built on
+`Axiom.BCL.Tensor`. Input spikes have shape `[batch, timesteps, in_dim]`; each LIF layer evolves
+`U_t = beta * V_{t-1} + (S_prev_t * W + b)`, emits `S_t = (U_t > threshold)` and resets by
+subtraction `V_t = U_t - threshold * S_t`. Output reads mean firing rates over time followed by
+softmax; `snn_output_spikes` returns the output-layer spike tensor `[batch, timesteps, out_dim]`.
+`SnnModel = (Tuple F64Tensor F64Tensor F64Tensor F64Tensor F64 F64)` stores
+`(W1, b1, W2, b2, beta, threshold)`.
+
+Public API: `snn_model_init(in_dim, hidden, out_dim, beta, threshold, seed)`, accessors
+`snn_w1`/`w2`/`b1`/`b2`/`beta`/`threshold`, `snn_output_spikes`, `snn_output_rates`,
+`snn_predict_proba`, `snn_one_hot`, `snn_cross_entropy`, `snn_loss`, `snn_predict`, `snn_accuracy`,
+`snn_train_step`, `snn_fit`. Training uses a fast-sigmoid surrogate derivative and backpropagation
+through time across both LIF layers. `beta` must be in `[0,1)`, `threshold > 0`.
+
+Build: `axc build bcl/src/Snn/Snn.axproj` -> `bcl/src/Snn/bin/Axiom.BCL.Snn.{ll,obj,lib}`.
+Dense input projections, readout and gradient matmuls use Tensor operators (and CUDA when
+selected); temporal LIF simulation itself runs in AXIOM loops.
+Audit tests live in `test/Valid/NeuralNetsAudit`.
+
 ### `src/Json` — `Axiom.BCL.Json`
 RFC 8259 JSON parsing, serialization, DOM queries and document generation written in pure AXIOM.
 A parsed document is a flat node table `(Vec (Tuple Str Str Str Int))` of `(kind text key parent)`,
