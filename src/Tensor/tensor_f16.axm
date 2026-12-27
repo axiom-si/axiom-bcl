@@ -34,18 +34,19 @@
         (if (= i (- 0 e)) acc (recur (+ i 1) (* acc 0.5))))))
 
 (defn f16_decode (bits U16) -> F64
-  (let ((b (toInt bits))
-        (neg (>= (toInt bits) 32768)))
-    (let ((mag (if neg (- b 32768) b))
-          (value 0.0))
-      (let ((exp (div mag 1024))
-            (frac (- mag (* (div mag 1024) 1024))))
-        (let ((decoded
-               (cond
-                 ((= exp 31) (if (= frac 0) (/ 1.0 0.0) (/ 0.0 0.0)))
-                 ((= exp 0) (if (= frac 0) 0.0 (* (toF64 frac) (tensor_f16_pow2 -24))))
-                 (else (* (+ 1.0 (/ (toF64 frac) 1024.0)) (tensor_f16_pow2 (- exp 15)))))))
-          (if neg (- decoded) decoded))))))
+  (let ((raw (toInt bits)))
+    (let ((b (if (< raw 0) (+ raw 65536) raw)))
+      (let ((neg (>= b 32768))
+            (mag (if (>= b 32768) (- b 32768) b))
+            (value 0.0))
+        (let ((exp (div mag 1024))
+              (frac (- mag (* (div mag 1024) 1024))))
+          (let ((decoded
+                 (cond
+                   ((= exp 31) (if (= frac 0) (/ 1.0 0.0) (/ 0.0 0.0)))
+                   ((= exp 0) (if (= frac 0) 0.0 (* (toF64 frac) (tensor_f16_pow2 -24))))
+                   (else (* (+ 1.0 (/ (toF64 frac) 1024.0)) (tensor_f16_pow2 (- exp 15)))))))
+            (if neg (* -1.0 decoded) decoded)))))))
 
 (defn f16_encode (value F64) -> U16
   (if (not (= value value))
@@ -122,13 +123,17 @@
     (tuple [n n] out)))
 
 (defn tensor_f16_arange (start F64) (stop F64) (step F64) -> (Tuple (Vec Int) (Vec U16))
-  (when (= step 0.0)
-    (panic "tensor_f16_arange: step must be non-zero"))
-  (let ((out (Vec U16) (vec)))
-    (loop ((x start) (i 0))
-      (let ((keep (or (and (> step 0.0) (< x stop)) (and (< step 0.0) (> x stop)))))
+  ; Quantize bounds and advance in binary16 steps so progression matches FP16 precision.
+  (let ((s0 (f16_decode (f16_encode start)))
+        (s1 (f16_decode (f16_encode stop)))
+        (st (f16_decode (f16_encode step)))
+        (out (Vec U16) (vec)))
+    (when (= st 0.0)
+      (panic "tensor_f16_arange: step is zero in FP16"))
+    (loop ((x s0) (i 0))
+      (let ((keep (or (and (> st 0.0) (< x s1)) (and (< st 0.0) (> x s1)))))
         (if keep
-            (let ((nx (+ x step)))
+            (let ((nx (f16_decode (f16_encode (+ x st)))))
               (push! out (f16_encode x))
               (recur nx (+ i 1)))
             (tuple [i] out))))))
@@ -470,8 +475,8 @@
                                    acc
                                    (recur (+ k 1)
                                           (+ acc (toF32 (f16_decode (at da (+ (+ base ii) (* k inner)))))))))))
-                      (push! out (f16_encode (toF64 (if is_mean (/ s (toF32 ksize)) s))))))))
-                (tuple out_shape out)))))))))
+                      (push! out (f16_encode (toF64 (if is_mean (/ s (toF32 ksize)) s)))))))
+                (tuple out_shape out))))))))
 
 (defn tensor_f16_axis_extreme (a (Tuple (Vec Int) (Vec U16))) (axis Int) (is_max Bool) -> (Tuple (Vec Int) (Vec U16))
   (let ((sa (at a 0))
@@ -513,7 +518,7 @@
                                                   (if (> v acc) v acc)
                                                   (if (< v acc) v acc))))))))
                       (push! out (f16_encode (toF64 best))))))
-                (tuple out_shape out)))))))))
+                (tuple out_shape out))))))))
 
 (defn tensor_f16_softmax (a (Tuple (Vec Int) (Vec U16))) -> (Tuple (Vec Int) (Vec U16))
   (let ((sa (at a 0))
@@ -546,7 +551,7 @@
                     (for (k (range 0 last))
                       (let ((e (exp (- (toF32 (f16_decode (at da (+ base k)))) m))))
                         (push! out (f16_encode (toF64 (/ e s))))))))))
-            (tuple (tensor_shape_copy sa) out)))))))
+            (tuple (tensor_shape_copy sa) out))))))
 
 ; ---------------------------------------------------------------------
 ; Indexing, slicing, concatenation, comparisons
