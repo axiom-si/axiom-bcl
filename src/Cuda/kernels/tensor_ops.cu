@@ -236,7 +236,7 @@ __device__ __forceinline__ unsigned short ax_f2h(float f) {
     unsigned sign = (x >> 16) & 0x8000u;
     unsigned exp = (x >> 23) & 0xffu;
     unsigned frac = x & 0x7fffffu;
-    if (exp == 0xffu) return (unsigned short)(sign | (frac ? 0x7e00u : 0x7c00u));
+    if (exp == 0xffu) return (unsigned short)(frac ? 0x7e00u : (sign | 0x7c00u));
     int e = (int)exp - 127;
     if (e > 15) return (unsigned short)(sign | 0x7c00u);
     if (e >= -14) {
