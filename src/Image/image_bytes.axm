@@ -13,6 +13,10 @@
      (* 65536 (bytes_get_u8 b (+ off 2)))
      (* 16777216 (bytes_get_u8 b (+ off 3)))))
 
+(defn img_read_i32le (b (Vec Int)) (off Int) -> Int
+  (let ((u (img_read_u32le b off)))
+    (if (>= u 2147483648) (- u 4294967296) u)))
+
 (defn img_push_u16le! (buf (Vec Int)) (v Int) -> Unit
   (bytes_push_u8! buf (bit_and v 255))
   (bytes_push_u8! buf (bit_and (bit_shr v 8) 255)))
@@ -51,5 +55,5 @@
     (if (= i count)
         (+ (* s2 65536) s1)
         (let ((ns1 (mod (+ s1 (bytes_get_u8 zbuf (+ start i))) 65521))
-              (ns2 (mod (+ s2 s1) 65521)))
+              (ns2 (mod (+ s2 ns1) 65521)))
           (recur (+ i 1) ns1 ns2)))))

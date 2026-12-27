@@ -169,7 +169,7 @@
                 (else
                  (panic "zlib: invalid code length symbol"))))))
       (let ((lit_lens (slice lens 0 hlit))
-            (dist_lens (slice lens hlit hdist)))
+            (dist_lens (slice lens hlit (+ hlit hdist))))
         (tuple (img_huff_build lit_lens hlit)
                (img_huff_build dist_lens hdist))))))
 

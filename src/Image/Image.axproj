@@ -26,6 +26,8 @@
     "img_save_bmp",
     "img_load_png",
     "img_save_png",
+    "img_zlib_inflate",
+    "img_zlib_deflate_stored",
     "img_detect_format",
     "img_load",
     "img_save",
