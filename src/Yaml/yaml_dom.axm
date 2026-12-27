@@ -1,0 +1,95 @@
+; AXIOM BCL: Yaml - yaml_dom (split from yaml.axm)
+
+(use str [chars join split parse_int parse_f64 ord chr starts_with?])
+(use coll [len slice append push! keys map])
+
+; ---------------------------------------------------------------------
+; DOM queries
+; ---------------------------------------------------------------------
+(defn yaml_node_count (nodes (Vec (Tuple Str Str Str Int))) -> Int
+  (len nodes))
+
+(defn yaml_kind (nodes (Vec (Tuple Str Str Str Int))) (i Int) -> Str
+  (at (at nodes i) 0))
+
+(defn yaml_text (nodes (Vec (Tuple Str Str Str Int))) (i Int) -> Str
+  (at (at nodes i) 1))
+
+(defn yaml_key (nodes (Vec (Tuple Str Str Str Int))) (i Int) -> Str
+  (at (at nodes i) 2))
+
+(defn yaml_parent (nodes (Vec (Tuple Str Str Str Int))) (i Int) -> Int
+  (at (at nodes i) 3))
+
+(defn yaml_child_indices (nodes (Vec (Tuple Str Str Str Int))) (parent Int) -> (Vec Int)
+  (let ((out (Vec Int) (vec)))
+    (for (idx (range 1 (len nodes)))
+      (if (= (yaml_parent nodes idx) parent)
+          (push! out idx)
+          ()))
+    out))
+
+(defn yaml_child_count (nodes (Vec (Tuple Str Str Str Int))) (parent Int) -> Int
+  (len (yaml_child_indices nodes parent)))
+
+(defn yaml_child_at (nodes (Vec (Tuple Str Str Str Int))) (parent Int) (k Int) -> (Opt Int)
+  (let ((kids (yaml_child_indices nodes parent)))
+    (if (and (>= k 0) (< k (len kids)))
+        (Some (at kids k))
+        yaml_none_int)))
+
+(defn yaml_get (nodes (Vec (Tuple Str Str Str Int))) (parent Int) (key Str) -> (Opt Int)
+  (let ((kids (yaml_child_indices nodes parent)))
+    (loop ((k 0))
+      (if (= k (len kids))
+          yaml_none_int
+          (let ((c (at kids k)))
+            (if (= (yaml_key nodes c) key)
+                (Some c)
+                (recur (+ k 1))))))))
+
+(defn yaml_value_str (nodes (Vec (Tuple Str Str Str Int))) (i Int) -> (Opt Str)
+  (if (= (yaml_kind nodes i) "string")
+      (Some (yaml_text nodes i))
+      yaml_none_str))
+
+(defn yaml_value_int (nodes (Vec (Tuple Str Str Str Int))) (i Int) -> (Opt Int)
+  (if (= (yaml_kind nodes i) "number")
+      (parse_int (yaml_text nodes i))
+      yaml_none_int))
+
+(defn yaml_value_f64 (nodes (Vec (Tuple Str Str Str Int))) (i Int) -> (Opt F64)
+  (if (= (yaml_kind nodes i) "number")
+      (parse_f64 (yaml_text nodes i))
+      yaml_none_f64))
+
+(defn yaml_value_bool (nodes (Vec (Tuple Str Str Str Int))) (i Int) -> (Opt Bool)
+  (if (= (yaml_kind nodes i) "bool")
+      (Some (= (yaml_text nodes i) "true"))
+      yaml_none_bool))
+
+; ---------------------------------------------------------------------
+; Serialization and builders
+; ---------------------------------------------------------------------
+(defn yaml_has_colon_text (text Str) -> Bool
+  (match (find_str text ": ") ((Some _p) true) (None false)))
+
+(defn yaml_has_hash (text Str) -> Bool
+  (match (find_str text "#") ((Some _p) true) (None false)))
+
+(defn yaml_scalar_out (nodes (Vec (Tuple Str Str Str Int))) (i Int) -> Str
+  (let ((kind (yaml_kind nodes i))
+        (text (yaml_text nodes i)))
+    (if (= kind "null") "null"
+        (if (= kind "bool") text
+            (if (= kind "number") text
+                (if (or (= text "")
+                        (starts_with? text " ")
+                        (starts_with? text "#")
+                        (starts_with? text "-")
+                        (starts_with? text "[")
+                        (starts_with? text "{")
+                        (yaml_has_colon_text text)
+                        (yaml_has_hash text))
+                    (yaml_quote text)
+                    text))))))

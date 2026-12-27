@@ -1,0 +1,53 @@
+; AXIOM BCL: Linreg - linreg_simple (split from linreg.axm)
+
+(use coll [vec len push! slice range])
+(use math [sqrt abs])
+
+; ---------------------------------------------------------------------
+; Simple linear regression y = a + b*x
+; ---------------------------------------------------------------------
+(defn linreg_simple_predict (xs (Vec F64)) (a F64) (b F64) -> (Vec F64)
+  (let ((out (Vec F64) (vec (len xs) 0.0)))
+    (for (i (range 0 (len xs)))
+      (set! (at out i) (+ a (* b (at xs i)))))
+    out))
+
+(defn linreg_simple_fit (x (Vec F64)) (y (Vec F64)) -> (Tuple F64 F64 F64)
+  (let ((n (len x)))
+    (when (< n 2)
+      (panic "linreg_simple_fit: at least 2 points are required"))
+    (when (not (= n (len y)))
+      (panic (fmt "linreg_simple_fit: x length {} does not match y length {}" n (len y))))
+    (let ((xm (loop ((i 0) (acc 0.0))
+                (if (= i n) acc (recur (+ i 1) (+ acc (at x i)))))))
+      (let ((ym (loop ((i 0) (acc 0.0))
+                  (if (= i n) acc (recur (+ i 1) (+ acc (at y i)))))))
+        (let ((mx (/ xm (toF64 n)))
+              (my (/ ym (toF64 n))))
+          (let ((sxx (loop ((i 0) (acc 0.0))
+                       (if (= i n)
+                           acc
+                           (let ((d (- (at x i) mx)))
+                             (recur (+ i 1) (+ acc (* d d)))))))
+                (sxy (loop ((i 0) (acc 0.0))
+                       (if (= i n)
+                           acc
+                           (recur (+ i 1)
+                                  (+ acc (* (- (at x i) mx) (- (at y i) my))))))))
+            (when (<= sxx 1.0e-15)
+              (panic "linreg_simple_fit: x has zero variance"))
+            (let ((b (/ sxy sxx)))
+              (let ((a (- my (* b mx))))
+                (let ((fitted (linreg_simple_predict x a b)))
+                  (let ((st (linreg_fit_stats y fitted n)))
+                    (tuple a b (at st 0))))))))))))
+
+(defn linreg_simple_fit_tensor (x (Tuple (Vec Int) (Vec F64))) (y (Tuple (Vec Int) (Vec F64)))
+      -> (Tuple F64 F64 F64)
+  (let ((sx (tensor_f64_shape x))
+        (sy (tensor_f64_shape y)))
+    (when (not (= (len sx) 1))
+      (panic "linreg_simple_fit_tensor: x must have rank 1 [n]"))
+    (when (not (= (len sy) 1))
+      (panic "linreg_simple_fit_tensor: y must have rank 1 [n]"))
+    (linreg_simple_fit (tensor_f64_to_vec x) (tensor_f64_to_vec y))))

@@ -1,0 +1,34 @@
+; AXIOM BCL: Cuda - cuda_device (split from cuda.axm)
+; AXIOM BCL: optional CUDA compute infrastructure.
+;
+; CUDA libraries are loaded lazily by the runtime. Importing this module and
+; staying on the CPU backend never requires a GPU or an NVIDIA toolkit.
+
+; AXIOM BCL: optional CUDA compute infrastructure.
+;
+; CUDA libraries are loaded lazily by the runtime. Importing this module and
+; staying on the CPU backend never requires a GPU or an NVIDIA toolkit.
+(def cuda_module_handle (Ref Int) (ref 0))
+
+(defn cuda_status -> Str
+  (__cuda_probe))
+
+(defn cuda_available? -> Bool
+  (starts_with? (__cuda_probe) "ok:"))
+
+(defn cuda_last_error -> Str
+  (__cuda_error))
+
+(defn cuda_check (rc Int) -> Unit
+  (when (not (= rc 0))
+    (panic (fmt "cuda: {}" (__cuda_error)))))
+
+(defn cuda_module -> Int
+  (let ((m (at cuda_module_handle)))
+    (if (not (= m 0))
+        m
+        (let ((compiled (__cuda_compile "axiom_tensor_ops.cu" (resource_text "cuda/tensor_ops"))))
+          (when (= compiled 0)
+            (panic (fmt "cuda: {}" (__cuda_error))))
+          (set! (at cuda_module_handle) compiled)
+          compiled))))

@@ -1,0 +1,177 @@
+; AXIOM BCL: NetCdf - netcdf_format (split from netcdf_core.axm)
+; AXIOM BCL: NetCDF classic (CDF-1 / CDF-2) container core (AXIOM-only static library).
+;
+; NetCDF classic is a big-endian binary container:
+;   magic "CDF" + version(1|2)
+;   numrecs(u32)
+;   dim_list  = tag(10) count { name, len(u32) }
+;   gatt_list = tag(12) count { name, type, nelems, values(padded to 4) }
+;   var_list  = tag(11) count { name, dimids[], vatt_list, type, vsize, begin }
+; Names and attribute values are padded to 4-byte boundaries. A variable whose
+; first dimension is the unlimited dimension (length 0) is a record variable:
+; its `begin` points at record 0 and records are interleaved with a stride equal
+; to the sum of all record-variable vsize values.
+;
+; This file provides byte-level codecs, header parsing/building, dimension and
+; variable lookup and element access. DataFrame integration lives in
+; netcdf_df.axm.
+
+(use coll [len vec push! slice append range map])
+(use str [str fmt chars join])
+(use io [read_binary write_binary file_exists?])
+(use math [abs])
+
+; nc_type codes
+(def nc_type_byte Int 1)
+
+(def nc_type_char Int 2)
+
+(def nc_type_short Int 3)
+
+(def nc_type_int Int 4)
+
+(def nc_type_float Int 5)
+
+(def nc_type_double Int 6)
+
+; list tags
+(def nc_tag_dimension Int 10)
+
+(def nc_tag_variable Int 11)
+
+(def nc_tag_attribute Int 12)
+
+(defn nc_round4 (n Int) -> Int
+  (* 4 (div (+ n 3) 4)))
+
+(defn nc_pad4 (n Int) -> Int
+  (mod (- 4 (mod n 4)) 4))
+
+(defn nc_bytes_need (b (Vec Int)) (off Int) (count Int) -> Unit
+  (if (or (< off 0) (< count 0) (> (+ off count) (len b)))
+      (panic (fmt "netcdf: truncated or malformed file (need {} bytes at offset {})" count off))
+      ()))
+
+(defn nc_type_size (tp Int) -> Int
+  (cond
+    ((= tp nc_type_byte) 1)
+    ((= tp nc_type_char) 1)
+    ((= tp nc_type_short) 2)
+    ((= tp nc_type_int) 4)
+    ((= tp nc_type_float) 4)
+    ((= tp nc_type_double) 8)
+    (else (panic (fmt "netcdf: unsupported nc_type {}" tp)))))
+
+; ---------------------------------------------------------------------
+; Header parsing
+; ---------------------------------------------------------------------
+(defn nc_read_name (b (Vec Int)) (pos Int) -> (Tuple Str Int)
+  (nc_bytes_need b pos 4)
+  (let ((n (bytes_get_u32 b pos)))
+    (when (> (+ pos 4 n) (len b))
+      (panic "netcdf: truncated name in header"))
+    (let ((s (bytes_slice_str b (+ pos 4) n))
+          (pad (nc_pad4 n)))
+      (tuple s (+ pos 4 n pad)))))
+
+(defn nc_skip_attr (b (Vec Int)) (pos Int) -> Int
+  (let ((rn (nc_read_name b pos)))
+    (let ((p1 (at rn 1)))
+      (nc_bytes_need b p1 8)
+      (let ((tp (bytes_get_u32 b p1))
+            (nelems (bytes_get_u32 b (+ p1 4))))
+        (let ((nbytes (* nelems (nc_type_size tp))))
+          (+ p1 8 nbytes (nc_pad4 nbytes)))))))
+
+(defn nc_skip_attr_list (b (Vec Int)) (pos Int) -> Int
+  (nc_bytes_need b pos 8)
+  (let ((tag (bytes_get_u32 b pos))
+        (n (bytes_get_u32 b (+ pos 4))))
+    (if (= tag 0)
+        (+ pos 8)
+        (if (= tag nc_tag_attribute)
+            (loop ((k 0) (p (+ pos 8)))
+              (if (= k n)
+                  p
+                  (recur (+ k 1) (nc_skip_attr b p))))
+            (panic (fmt "netcdf: invalid attribute list tag {}" tag))))))
+
+(defn nc_read_dims (b (Vec Int)) (pos Int) -> (Tuple (Vec (Tuple Str Int)) Int)
+  (nc_bytes_need b pos 8)
+  (let ((tag (bytes_get_u32 b pos))
+        (n (bytes_get_u32 b (+ pos 4))))
+    (if (= tag 0)
+        (let ((empty (Vec (Tuple Str Int)) (vec)))
+          (tuple empty (+ pos 8)))
+        (if (= tag nc_tag_dimension)
+            (loop ((k 0) (p (+ pos 8)) (out (Vec (Tuple Str Int)) (vec)))
+              (if (= k n)
+                  (tuple out p)
+                  (let ((rn (nc_read_name b p)))
+                    (let ((nm (at rn 0))
+                          (p1 (at rn 1)))
+                      (nc_bytes_need b p1 4)
+                      (let ((dl (bytes_get_u32 b p1)))
+                        (push! out (tuple nm dl))
+                        (recur (+ k 1) (+ p1 4) out))))))
+            (panic (fmt "netcdf: invalid dimension list tag {}" tag))))))
+
+(defn nc_read_var_entry (b (Vec Int)) (p Int) (ver Int)
+      -> (Tuple (Tuple Str (Vec Int) Int Int Int) Int)
+  (let ((rn (nc_read_name b p)))
+    (let ((nm (at rn 0))
+          (p1 (at rn 1)))
+      (nc_bytes_need b p1 4)
+      (let ((nd (bytes_get_u32 b p1)))
+        (nc_bytes_need b (+ p1 4) (* nd 4))
+        (let ((dimids (Vec Int) (vec)))
+          (for (i (range 0 nd))
+            (push! dimids (bytes_get_u32 b (+ (+ p1 4) (* i 4)))))
+          (let ((p2 (nc_skip_attr_list b (+ (+ p1 4) (* nd 4)))))
+            (if (= ver 2)
+                (let ()
+                  (nc_bytes_need b p2 16)
+                  (let ((tp (bytes_get_u32 b p2))
+                        (vsize (bytes_get_u32 b (+ p2 4)))
+                        (begin (bytes_get_i64 b (+ p2 8))))
+                    (tuple (tuple nm dimids tp vsize begin) (+ p2 16))))
+                (let ()
+                  (nc_bytes_need b p2 12)
+                  (let ((tp (bytes_get_u32 b p2))
+                        (vsize (bytes_get_u32 b (+ p2 4)))
+                        (begin (bytes_get_u32 b (+ p2 8))))
+                    (tuple (tuple nm dimids tp vsize begin) (+ p2 12)))))))))))
+
+(defn nc_read_vars (b (Vec Int)) (pos Int) (ver Int) -> (Tuple (Vec (Tuple Str (Vec Int) Int Int Int)) Int)
+  (nc_bytes_need b pos 8)
+  (let ((tag (bytes_get_u32 b pos))
+        (n (bytes_get_u32 b (+ pos 4))))
+    (if (= tag 0)
+        (let ((empty (Vec (Tuple Str (Vec Int) Int Int Int)) (vec)))
+          (tuple empty (+ pos 8)))
+        (if (= tag nc_tag_variable)
+            (loop ((k 0) (p (+ pos 8)) (out (Vec (Tuple Str (Vec Int) Int Int Int)) (vec)))
+              (if (= k n)
+                  (tuple out p)
+                  (let ((re (nc_read_var_entry b p ver)))
+                    (push! out (at re 0))
+                    (recur (+ k 1) (at re 1) out))))
+            (panic (fmt "netcdf: invalid variable list tag {}" tag))))))
+
+; Header tuple: (version numrecs dims vars)
+;   dim  = (name length)                  length 0 means unlimited (record) dim
+;   var  = (name dimids type vsize begin)
+(defn nc_parse_header (b (Vec Int)) -> (Tuple Int Int (Vec (Tuple Str Int)) (Vec (Tuple Str (Vec Int) Int Int Int)))
+  (nc_bytes_need b 0 8)
+  (if (or (!= (bytes_get_u8 b 0) 67) (!= (bytes_get_u8 b 1) 68) (!= (bytes_get_u8 b 2) 70))
+      (panic "netcdf: not a NetCDF classic file (missing CDF magic)")
+      (let ((ver (bytes_get_u8 b 3)))
+        (if (and (!= ver 1) (!= ver 2))
+            (panic (fmt "netcdf: unsupported NetCDF format version {} (only classic CDF-1/CDF-2 are supported)" ver))
+            (let ((numrecs (bytes_get_u32 b 4)))
+              (let ((rd (nc_read_dims b 8)))
+                (let ((dims (at rd 0))
+                      (p1 (at rd 1)))
+                  (let ((p2 (nc_skip_attr_list b p1)))
+                    (let ((rv (nc_read_vars b p2 ver)))
+                      (tuple ver numrecs dims (at rv 0)))))))))))

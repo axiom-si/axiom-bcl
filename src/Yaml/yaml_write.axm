@@ -1,0 +1,80 @@
+; AXIOM BCL: Yaml - yaml_write (split from yaml.axm)
+
+(use str [chars join split parse_int parse_f64 ord chr starts_with?])
+(use coll [len slice append push! keys map])
+
+(defn yaml_write_node (nodes (Vec (Tuple Str Str Str Int))) (i Int) (indent Int) -> Str
+  (let ((kind (yaml_kind nodes i))
+        (pad (join "" (for_collect (_p (range 0 indent)) "  ")))
+        (kids (yaml_child_indices nodes i)))
+    (if (or (= kind "object") (or (= kind "array") (= kind "document")))
+        (join "\n"
+              (for_collect (c kids)
+                (if (or (= kind "object") (= kind "document"))
+                    (let ((key (yaml_key nodes c))
+                          (ck (yaml_kind nodes c)))
+                      (if (or (= ck "object") (= ck "array"))
+                          (append (append pad (append key ":"))
+                                  (append "\n" (yaml_write_node nodes c (+ indent 1))))
+                          (append pad (append key (append ": " (yaml_scalar_out nodes c))))))
+                    (let ((ck (yaml_kind nodes c)))
+                      (if (or (= ck "object") (= ck "array"))
+                          (append pad (append "-\n" (yaml_write_node nodes c (+ indent 2))))
+                          (append pad (append "- " (yaml_scalar_out nodes c))))))))
+        (append pad (yaml_scalar_out nodes i)))))
+
+(defn yaml_stringify (nodes (Vec (Tuple Str Str Str Int))) -> Str
+  (let ((kids (yaml_child_indices nodes 0)))
+    (if (and (= (len kids) 1)
+             (or (= (yaml_kind nodes (at kids 0)) "object")
+                 (= (yaml_kind nodes (at kids 0)) "array")))
+        (yaml_write_node nodes (at kids 0) 0)
+        (yaml_write_node nodes 0 0))))
+
+(defn yaml_pretty (nodes (Vec (Tuple Str Str Str Int))) -> Str
+  (yaml_stringify nodes))
+
+(defn yaml_string (value Str) -> Str
+  (yaml_quote value))
+
+(defn yaml_int (value Int) -> Str
+  (str value))
+
+(defn yaml_f64 (value F64) -> Str
+  (str value))
+
+(defn yaml_bool (value Bool) -> Str
+  (if value "true" "false"))
+
+(defn yaml_null -> Str
+  "null")
+
+(defn yaml_array (items (Vec Str)) -> Str
+  (join "\n" (for_collect (item items) (append "- " item))))
+
+(defn yaml_indent_block (text Str) -> Str
+  (join "\n" (for_collect (line (split text "\n")) (append "  " line))))
+
+(defn yaml_has_newline (text Str) -> Bool
+  (> (len (split text "\n")) 1))
+
+(defn yaml_object (keys (Vec Str)) (values (Vec Str)) -> Str
+  (if (= (len keys) (len values))
+      (let ((lines (Vec Str) (vec)))
+        (loop ((k 0))
+          (if (= k (len keys))
+              (join "\n" lines)
+              (let ((value (at values k)))
+                (if (yaml_has_newline value)
+                    (push! lines (append (yaml_quote (at keys k)) (append ":\n" (yaml_indent_block value))))
+                    (push! lines (append (yaml_quote (at keys k)) (append ": " value))))
+                (recur (+ k 1))))))
+      (panic "yaml_object: key/value length mismatch")))
+
+(defn yaml_object_from_pairs (pairs (Vec (Tuple Str Str))) -> Str
+  (let ((keys (Vec Str) (vec))
+        (values (Vec Str) (vec)))
+    (for (p pairs)
+      (push! keys (at p 0))
+      (push! values (at p 1)))
+    (yaml_object keys values)))

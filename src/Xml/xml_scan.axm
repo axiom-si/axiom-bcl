@@ -1,0 +1,118 @@
+; AXIOM BCL: Xml - xml_scan (split from xml.axm)
+; AXIOM BCL: XML parsing, DOM queries, serialization and generation (AXIOM-only static library).
+;
+; Public API (exported by Xml.axproj):
+;   xml_parse(text)                     -> (Vec (Tuple Str Str Str Str Int))  flat DOM node table
+;   xml_serialize(nodes)                -> Str                               compact serialization
+;   xml_pretty(nodes)                   -> Str                               indented serialization
+;   xml_escape(text)                    -> Str                               escape text content
+;   xml_escape_attr(text)               -> Str                               escape attribute value
+;   xml_element(name, attrs, body)      -> Str                               build an element string
+;   xml_document(body)                  -> Str                               build an XML declaration + body
+;   xml_node_count(nodes)               -> Int
+;   xml_kind(nodes, i)                  -> Str                               document/element/text/comment/cdata
+;   xml_name(nodes, i)                  -> Str                               tag name ("" otherwise)
+;   xml_text(nodes, i)                  -> Str                               text/comment/cdata content
+;   xml_attrs(nodes, i)                 -> Str                               encoded attribute string
+;   xml_parent(nodes, i)                -> Int
+;   xml_child_count(nodes, parent)      -> Int
+;   xml_child_at(nodes, parent, k)      -> (Opt Int)
+;   xml_attr(nodes, i, key)             -> (Opt Str)                         decoded attribute value
+;   xml_find(nodes, parent, tagName)    -> (Opt Int)                         first descendant element
+;   xml_inner_text(nodes, i)            -> Str                               concatenated descendant text
+;
+; Representation: each node is (kind name text attrs parent); root index 0 is a document node.
+; Attributes are stored as an encoded string of space-separated key="escaped-value" pairs.
+; Traps (panic): malformed tags, mismatched closing tags, unterminated comments/CDATA/quotes.
+
+(use str [chars join parse_int ord chr starts_with?])
+(use coll [len slice append push! keys map])
+
+(def xml_none_str (Opt Str) (let ((x (Opt Str) None)) x))
+
+(def xml_none_int (Opt Int) (let ((x (Opt Int) None)) x))
+
+; ---------------------------------------------------------------------
+; Character and string helpers
+; ---------------------------------------------------------------------
+(defn xml_chars_to_str (cs (Vec Char)) (start Int) (endIdx Int) -> Str
+  (loop ((k start) (out ""))
+    (if (= k endIdx)
+        out
+        (recur (+ k 1) (append out (str (at cs k)))))))
+
+(defn xml_is_ws (code Int) -> Bool
+  (or (= code 32) (or (= code 9) (or (= code 10) (= code 13)))))
+
+(defn xml_is_name_char (code Int) -> Bool
+  (and (> code 32) (not (or (= code 60) (or (= code 62) (or (= code 47) (or (= code 61) (= code 34))))))))
+
+(defn xml_skip_ws (cs (Vec Char)) (n Int) (i (Ref Int)) -> Unit
+  (loop ()
+    (if (and (< (at i) n) (xml_is_ws (ord (at cs (at i)))))
+        (let () (set! (at i) (+ (at i) 1)) (recur))
+        ())))
+
+(defn xml_read_name (cs (Vec Char)) (n Int) (i (Ref Int)) -> Str
+  (let ((start (at i)))
+    (loop ()
+      (if (and (< (at i) n) (xml_is_name_char (ord (at cs (at i)))))
+          (let () (set! (at i) (+ (at i) 1)) (recur))
+          (xml_chars_to_str cs start (at i))))))
+
+(defn xml_read_quoted (cs (Vec Char)) (n Int) (i (Ref Int)) (q Char) -> Str
+  (let ()
+    (set! (at i) (+ (at i) 1))
+    (let ((start (at i)))
+      (loop ()
+        (if (>= (at i) n)
+            (panic "xml: unterminated quoted attribute")
+            (if (= (at cs (at i)) q)
+                (let ((raw (xml_chars_to_str cs start (at i))))
+                  (set! (at i) (+ (at i) 1))
+                  raw)
+                (let () (set! (at i) (+ (at i) 1)) (recur))))))))
+
+(defn xml_matches (cs (Vec Char)) (n Int) (i (Ref Int)) (marker Str) -> Bool
+  (let ((mcs (chars marker))
+        (mlen (len mcs))
+        (ok (Ref Bool) (ref true)))
+    (loop ((k 0))
+      (if (= k mlen)
+          (at ok)
+          (if (and (< (+ (at i) k) n) (= (at cs (+ (at i) k)) (at mcs k)))
+              (recur (+ k 1))
+              (let () (set! (at ok) false) (at ok)))))))
+
+(defn xml_expect_literal (cs (Vec Char)) (n Int) (i (Ref Int)) (marker Str) -> Unit
+  (if (xml_matches cs n i marker)
+      (set! (at i) (+ (at i) (len marker)))
+      (panic (fmt "xml: expected '{}'" marker))))
+
+(defn xml_read_until (cs (Vec Char)) (n Int) (i (Ref Int)) (marker Str) -> Str
+  (let ((start (at i)))
+    (loop ()
+      (if (>= (at i) n)
+          (panic (fmt "xml: unterminated '{}' section" marker))
+          (if (xml_matches cs n i marker)
+              (let ((content (xml_chars_to_str cs start (at i))))
+                (set! (at i) (+ (at i) (len marker)))
+                content)
+              (let () (set! (at i) (+ (at i) 1)) (recur)))))))
+
+(defn xml_hex_value (code Int) -> Int
+  (if (and (>= code 48) (<= code 57)) (- code 48)
+      (if (and (>= code 65) (<= code 70)) (- code 55)
+          (if (and (>= code 97) (<= code 102)) (- code 87)
+              -1))))
+
+(defn xml_hex_str (text Str) -> Int
+  (let ((cs (chars text))
+        (n (len cs)))
+    (loop ((k 0) (acc 0))
+      (if (= k n)
+          acc
+          (let ((d (xml_hex_value (ord (at cs k)))))
+            (if (< d 0)
+                -1
+                (recur (+ k 1) (+ (* acc 16) d))))))))

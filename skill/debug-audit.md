@@ -10,9 +10,9 @@ description: >
 ---
 ```
 
-`Axiom.BCL.DebugAudit` (`bcl/src/DebugAudit/debug_audit.axm`) is the AXIOM counterpart of
+`Axiom.BCL.DebugAudit` (`bcl/src/DebugAudit/` (`audit_*.axm` topic files)) is the AXIOM counterpart of
 `Microsoft.VisualBasic.ApplicationServices.Debugging.DebugAudit` in scibASIC# / .NET.
-It is a pure-AXIOM static library that depends on `Axiom.BCL.Json` (`bcl/src/Json/json.axm`)
+It is a pure-AXIOM static library that depends on `Axiom.BCL.Json` (`bcl/src/Json/` (`json_*.axm` topic files))
 for JSON report generation.
 
 ## When to Activate
@@ -35,8 +35,8 @@ axc audit demo/SomeLib/SomeLib.axproj --report report.json --diags=json
    `Axiom.BCL.Html`, `Axiom.BCL.Yaml`) are included automatically and deduplicated.
 2. Synthesizes an AXIOM `main` that calls every `[@test]` function, plus `[@audit_setup]` /
    `[@audit_teardown]` hooks, skipping any function carrying `[@audit_skip]`.
-3. Compiles the user sources together with the referenced BCL sources, `bcl/src/Json/json.axm`,
-   `bcl/src/DebugAudit/debug_audit.axm` and the generated runner into one executable.
+3. Compiles the user sources together with the referenced BCL sources, `bcl/src/Json/` (`json_*.axm` topic files),
+   `bcl/src/DebugAudit/` (`audit_*.axm` topic files) and the generated runner into one executable.
 4. Runs it: prints `DebugAudit.Dump` to stdout and writes the JSON report if `--report` is given.
    Exit code is `0` when `failureCount = 0`, `1` otherwise.
 
@@ -136,8 +136,7 @@ back in AXIOM with `json_parse` / `json_get` or by any standard JSON tool.
   true)
 ```
 Run with `axc audit my_tests.axm --report report.json`. To compile a standalone executable
-manually with Debug semantics, pass `--define DEBUG` and compile `json.axm` +
-`debug_audit.axm` together with your source.
+manually with Debug semantics, pass `--define DEBUG` and compile the `bcl/src/Json/json_*.axm` + `bcl/src/DebugAudit/audit_*.axm` sources together with your source.
 
 ## Known Limitations
 - AXIOM has no exceptions, RAII/`IDisposable`, or threads: `require` uses `panic`,

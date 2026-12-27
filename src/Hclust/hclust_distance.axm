@@ -1,0 +1,122 @@
+; AXIOM BCL: Hclust - hclust_distance (split from hclust.axm)
+; AXIOM BCL: Agglomerative hierarchical clustering (dendrogram) built on Axiom.BCL.Tensor.
+;
+; Data representation:
+;   X          = F64Tensor (Tuple (Vec Int) (Vec F64)) with shape [n d]
+;   linkage    = flat (Vec F64) row-major [(n-1) x 4]; each merge row is
+;                (left_child_id, right_child_id, merge_distance, cluster_size)
+;                where leaves are node ids 0..n-1 and merge r creates node id n+r
+;                (0 <= r < n-1). Merge distances are non-decreasing for the
+;                supported linkage methods.
+;   labels     = (Vec Int) length n, cluster ids 0..k-1 assigned in order of first
+;                leaf appearance.
+;
+; Linkage methods (method Int):
+;   0 = single   : d(a u b, c) = min(d(a,c), d(b,c))
+;   1 = complete : d(a u b, c) = max(d(a,c), d(b,c))
+;   2 = average  : d(a u b, c) = (n_a*d(a,c) + n_b*d(b,c)) / (n_a+n_b)
+;   3 = ward     : squared-distance Lance-Williams update
+;                  ((n_a+n_c)*d2(a,c) + (n_b+n_c)*d2(b,c) - n_c*d2(a,b)) / (n_a+n_b+n_c)
+;                  with merge distance sqrt(d2); negative rounding clamped to 0.
+; Internally squared Euclidean distances come from the tensor broadcast matrix
+; hclust_dist2; the algorithm scans the closest active pair deterministically and
+; updates distances with the Lance-Williams formula.
+;
+; Traps (panic): invalid ranks/shapes, empty data, invalid method code, mismatched
+; flat array lengths, invalid linkage length, k outside [1, n].
+
+(use coll [vec len push! slice range])
+(use math [sqrt abs])
+
+; ---------------------------------------------------------------------
+; Tensor pairwise squared distances and deterministic closest-pair scan
+; ---------------------------------------------------------------------
+(defn hclust_dist2 (x (Tuple (Vec Int) (Vec F64))) -> (Tuple (Vec Int) (Vec F64))
+  (let ((sx (tensor_f64_shape x)))
+    (when (not (= (len sx) 2))
+      (panic "hclust_dist2: x must have rank 2 [n d]"))
+    (let ((n (at sx 0))
+          (d (at sx 1)))
+      (when (or (< n 1) (< d 1))
+        (panic "hclust_dist2: dimensions must be positive"))
+      (let ((a (tensor_f64_reshape x [n 1 d]))
+            (b (tensor_f64_reshape x [1 n d])))
+        (let ((diff (tensor_f64_sub a b)))
+          (tensor_f64_sum_axis (tensor_f64_square diff) 2))))))
+
+(defn hclust_check_method (method Int) -> Unit
+  (when (or (< method 0) (> method 3))
+    (panic "hclust: method must be 0=single, 1=complete, 2=average or 3=ward")))
+
+(defn hclust_find_closest (mat (Vec F64)) (active (Vec Int)) (m Int) -> (Tuple F64 Int Int)
+  (let ((len_a (len active)))
+    (loop ((i 0) (j 1) (best_d2 1.0e300) (best_a -1) (best_b -1))
+      (if (= i (- len_a 1))
+          (tuple best_d2 best_a best_b)
+          (if (>= j len_a)
+              (recur (+ i 1) (+ i 2) best_d2 best_a best_b)
+              (let ((a (at active i))
+                    (b (at active j)))
+                (let ((v (at mat (+ (* a m) b))))
+                  (if (< v best_d2)
+                      (recur i (+ j 1) v a b)
+                      (recur i (+ j 1) best_d2 best_a best_b)))))))))
+
+; ---------------------------------------------------------------------
+; Dendrogram cut helpers (union-find over merge rows)
+; ---------------------------------------------------------------------
+(defn hclust_make_parent (n Int) -> (Vec Int)
+  (let ((m (- (* 2 n) 1))
+        (parent (Vec Int) (vec)))
+    (for (i (range 0 m))
+      (push! parent i))
+    parent))
+
+(defn hclust_find (parent (Vec Int)) (x Int) -> Int
+  (loop ((cur x))
+    (let ((p (at parent cur)))
+      (if (= p cur)
+          cur
+          (recur p)))))
+
+(defn hclust_union_row (parent (Vec Int)) (n Int) (row_index Int) (linkage (Vec F64)) -> Unit
+  (let ((left (toInt (at linkage (+ (* row_index 4) 0))))
+        (right (toInt (at linkage (+ (* row_index 4) 1))))
+        (new_id (+ n row_index)))
+    (let ((rl (hclust_find parent left))
+          (rr (hclust_find parent right)))
+      (when (!= rl rr)
+        (set! (at parent rr) rl))
+      (set! (at parent new_id) rl))))
+
+(defn hclust_labels_from_parent (parent (Vec Int)) (n Int) -> (Vec Int)
+  (let ((m (- (* 2 n) 1))
+        (root_label (Vec Int) (vec m -1))
+        (labels (Vec Int) (vec))
+        (next_cell (Vec Int) (vec 1 0)))
+    (for (i (range 0 n))
+      (let ((root (hclust_find parent i)))
+        (when (= (at root_label root) -1)
+          (set! (at root_label root) (at next_cell 0))
+          (set! (at next_cell 0) (+ (at next_cell 0) 1)))
+        (push! labels (at root_label root))))
+    labels))
+
+; ---------------------------------------------------------------------
+; Agglomerative linkage construction
+; ---------------------------------------------------------------------
+(defn hclust_updated_dist (method Int) (d_a F64) (d_b F64) (d_ab F64)
+                           (sa Int) (sb Int) (sc Int) -> F64
+  (if (= method 0)
+      (if (< d_a d_b) d_a d_b)
+      (if (= method 1)
+          (if (> d_a d_b) d_a d_b)
+          (if (= method 2)
+              (/ (+ (* (toF64 sa) d_a) (* (toF64 sb) d_b))
+                 (toF64 (+ sa sb)))
+              (let ((num (- (+ (* (toF64 (+ sa sc)) (* d_a d_a))
+                               (* (toF64 (+ sb sc)) (* d_b d_b)))
+                            (* (toF64 sc) (* d_ab d_ab))))
+                    (den (toF64 (+ sa sb sc))))
+                (let ((val (/ num den)))
+                  (if (< val 0.0) 0.0 (sqrt val))))))))

@@ -1,0 +1,105 @@
+; AXIOM BCL: DebugAudit - audit_capture (split from debug_audit.axm)
+
+(use str [chars join parse_int parse_f64 ord chr])
+(use coll [len slice append push! keys values map])
+(use io [eprintln read_file write_file])
+
+; ---------------------------------------------------------------------
+; Variable snapshots
+; ---------------------------------------------------------------------
+(defn debug_audit_capture (value Str) ([@caller_arg "value"] name Str) ([@caller_file] sourceFile Str)
+                           ([@caller_line] line Int) ([@caller_member] member Str) -> Unit
+  (audit_capture_str name value))
+
+; Unconditional overload for script interpreters / host code (mirrors .NET Capture(name, val)).
+(defn debug_audit_capture_as (name Str) (value Str) -> Unit
+  (audit_capture_str name value))
+
+(defn debug_audit_snapshot (keys (Vec Str)) (values (Vec Str)) -> Unit
+  (if (= (len keys) (len values))
+      (let ((m (Map Str Str) {}))
+        (loop ((i 0))
+          (if (= i (len keys))
+              (let ()
+                (set! (at audit_captures) m)
+                (audit_add_record "Capture" "debug" ""
+                                  (fmt "captured {} variable(s)" (len keys))
+                                  "<unknown>" -1 "<unknown>" 0.0 true))
+              (let ()
+                (set! (at m (at keys i)) (at values i))
+                (recur (+ i 1))))))
+      (panic "audit_snapshot: keys/values length mismatch")))
+
+; ---------------------------------------------------------------------
+; Conditional checks and assertions
+; ---------------------------------------------------------------------
+
+[@conditional "DEBUG"]
+(defn debug_audit_check (flag Bool) ([@caller_arg "flag"] expr Str) ([@caller_file] sourceFile Str)
+                         ([@caller_line] line Int) ([@caller_member] member Str) -> Unit
+  (if (not flag)
+      (let ((_r (audit_report_failure expr "" sourceFile line member false)))
+        ())
+      ()))
+
+(defn debug_audit_check_always (flag Bool) (msg Str) ([@caller_arg "flag"] expr Str)
+                                ([@caller_file] sourceFile Str) ([@caller_line] line Int)
+                                ([@caller_member] member Str) -> Unit
+  (if (not flag)
+      (let ((_r (audit_report_failure expr msg sourceFile line member false)))
+        ())
+      ()))
+
+(defn debug_audit_test (flag Bool) ([@caller_arg "flag"] expr Str) ([@caller_file] sourceFile Str)
+                        ([@caller_line] line Int) ([@caller_member] member Str) -> Bool
+  (if flag
+      true
+      (audit_report_failure expr "" sourceFile line member false)))
+
+(defn debug_audit_require (flag Bool) ([@caller_arg "flag"] expr Str) ([@caller_file] sourceFile Str)
+                           ([@caller_line] line Int) ([@caller_member] member Str) -> Bool
+  (if flag
+      true
+      (audit_report_failure expr "" sourceFile line member true)))
+
+(defn debug_audit_are_equal (expected Str) (actual Str) ([@caller_arg "actual"] expr Str)
+                             ([@caller_file] sourceFile Str) ([@caller_line] line Int)
+                             ([@caller_member] member Str) -> Bool
+  (if (= expected actual)
+      true
+      (audit_report_failure expr (fmt "expected '{}' but actually is '{}'" expected actual) sourceFile line member false)))
+
+; ---------------------------------------------------------------------
+; Timing scopes and marks
+; ---------------------------------------------------------------------
+(defn debug_audit_watch_begin (name Str) ([@caller_file] sourceFile Str)
+                               ([@caller_line] line Int) ([@caller_member] member Str) -> Int
+  (let ((stack (at audit_watch_stack)))
+    (push! stack (tuple name (now_ms)))
+    (len stack)))
+
+(defn debug_audit_watch_end -> Unit
+  (let ((stack (at audit_watch_stack)))
+    (if (> (len stack) 0)
+        (let ((top (at stack (- (len stack) 1)))
+              (elapsed (- (now_ms) (at top 1)))
+              (scoped (at audit_scope_captures))
+              (dest (at audit_captures)))
+          (loop ((k 0))
+            (if (= k (len scoped))
+                ()
+                (let ((pair (at scoped k)))
+                  (set! (at dest (at pair 0)) (at pair 1))
+                  (recur (+ k 1)))))
+          (audit_add_record "Scope" "debug" ""
+                            (fmt "scope {} finished" (at top 0))
+                            "<unknown>" -1 "<unknown>" (toF64 elapsed) true)
+          (set! (at audit_scope_captures) (let ((empty (Vec (Tuple Str Str)) (vec))) empty))
+          (set! (at audit_watch_stack) (slice stack 0 (- (len stack) 1))))
+        ()))
+  )
+
+(defn debug_audit_mark (name Str) (value Str) ([@caller_file] sourceFile Str)
+                        ([@caller_line] line Int) ([@caller_member] member Str) -> Unit
+  (let ((message (if (= value "") name (fmt "{} = {}" name value))))
+    (audit_add_record "Mark" "inf" name message sourceFile line member 0.0 true)))

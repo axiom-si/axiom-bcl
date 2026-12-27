@@ -1,0 +1,215 @@
+; AXIOM BCL: Nlp - nlp_unicode (split from nlp.axm)
+
+(use io [read_file])
+(use str [chars append join])
+(use coll [vec len push! slice range])
+(use math [sqrt abs])
+
+; ---------------------------------------------------------------------
+; GPT-2 byte <-> unicode-character mapping and UTF-8 conversion
+; ---------------------------------------------------------------------
+(defn nlp_byte_visible? (b Int) -> Bool
+  (or (and (>= b 33) (<= b 126)) (and (>= b 161) (<= b 172)) (and (>= b 174) (<= b 255))))
+
+(defn nlp_byte_to_unicode_char (b Int) -> Char
+  (when (or (< b 0) (> b 255)) (panic "nlp_byte_to_unicode_char: byte out of range"))
+  (if (nlp_byte_visible? b)
+      (chr b)
+      (chr (+ 256 (loop ((x 0) (k 0))
+                    (if (= x b) k
+                        (recur (+ x 1) (if (nlp_byte_visible? x) k (+ k 1)))))))))
+
+(defn nlp_nonvisible_byte_at (k Int) -> Int
+  (loop ((x 0) (seen 0))
+    (if (> x 255) (panic "nlp_unicode_char_to_byte: invalid GPT-2 byte character")
+        (if (nlp_byte_visible? x)
+            (recur (+ x 1) seen)
+            (if (= seen k) x (recur (+ x 1) (+ seen 1)))))))
+
+(defn nlp_unicode_char_to_byte (c Char) -> Int
+  (let ((cp (ord c)))
+    (if (and (< cp 256) (nlp_byte_visible? cp))
+        cp
+        (if (>= cp 256)
+            (nlp_nonvisible_byte_at (- cp 256))
+            (panic "nlp_unicode_char_to_byte: character is not a GPT-2 byte token")))))
+
+(defn nlp_utf8_bytes (s Str) -> (Vec Int)
+  (let ((cs (chars s)) (out (Vec Int) (vec)))
+    (for (i (range 0 (len cs)))
+      (let ((cp (ord (at cs i))))
+        (cond
+          ((< cp 128) (push! out cp))
+          ((< cp 2048) (let () (push! out (+ 192 (div cp 64))) (push! out (+ 128 (mod cp 64)))))
+          ((< cp 65536) (let () (push! out (+ 224 (div cp 4096)))
+                              (push! out (+ 128 (mod (div cp 64) 64)))
+                              (push! out (+ 128 (mod cp 64)))))
+          (else (let () (push! out (+ 240 (div cp 262144)))
+                       (push! out (+ 128 (mod (div cp 4096) 64)))
+                       (push! out (+ 128 (mod (div cp 64) 64)))
+                       (push! out (+ 128 (mod cp 64))))))))
+    out))
+
+(defn nlp_utf8_decode (bytes (Vec Int)) -> Str
+  (let ((n (len bytes)))
+    (loop ((i 0) (out ""))
+      (if (>= i n) out
+          (let ((b (at bytes i)))
+            (cond
+              ((< b 128) (recur (+ i 1) (append out (str (chr b)))))
+              ((and (>= b 194) (< b 224))
+               (if (< (+ i 1) n)
+                   (let ((cp (+ (* (- b 192) 64) (- (at bytes (+ i 1)) 128))))
+                     (recur (+ i 2) (append out (str (chr cp)))))
+                   out))
+              ((and (>= b 224) (< b 240))
+               (if (< (+ i 2) n)
+                   (let ((cp (+ (* (- b 224) 4096) (* (- (at bytes (+ i 1)) 128) 64) (- (at bytes (+ i 2)) 128))))
+                     (recur (+ i 3) (append out (str (chr cp)))))
+                   out))
+              ((and (>= b 240) (< b 245))
+               (if (< (+ i 3) n)
+                   (let ((cp (+ (* (- b 240) 262144) (* (- (at bytes (+ i 1)) 128) 4096) (* (- (at bytes (+ i 2)) 128) 64) (- (at bytes (+ i 3)) 128))))
+                     (recur (+ i 4) (append out (str (chr cp)))))
+                   out))
+              (else (recur (+ i 1) out))))))))
+
+; ---------------------------------------------------------------------
+; Pre-tokenization (numbers, CJK, punctuation, contractions, whitespace)
+; ---------------------------------------------------------------------
+(defn nlp_is_newline (cp Int) -> Bool
+  (or (= cp 10) (= cp 13)))
+
+(defn nlp_is_space (cp Int) -> Bool
+  (or (= cp 32) (= cp 9) (= cp 10) (= cp 13) (= cp 0xA0) (= cp 0x2028) (= cp 0x2029) (= cp 0x3000)
+      (and (>= cp 0x2000) (<= cp 0x200A))))
+
+(defn nlp_is_ascii_letter (cp Int) -> Bool
+  (or (and (>= cp 65) (<= cp 90)) (and (>= cp 97) (<= cp 122))))
+
+(defn nlp_is_cjk (cp Int) -> Bool
+  (or (and (>= cp 0x3040) (<= cp 0x30FF)) (and (>= cp 0x3400) (<= cp 0x4DBF))
+      (and (>= cp 0x4E00) (<= cp 0x9FFF)) (and (>= cp 0xF900) (<= cp 0xFAFF))
+      (and (>= cp 0x20000) (<= cp 0x2FA1F))))
+
+(defn nlp_is_punct (cp Int) -> Bool
+  (not (or (nlp_is_space cp) (nlp_is_ascii_letter cp) (and (>= cp 48) (<= cp 57)) (nlp_is_cjk cp)
+           (and (>= cp 0xC0) (<= cp 0x2AF)) (and (>= cp 0x370) (<= cp 0x52F))
+           (and (>= cp 0x900) (<= cp 0x1FFF)) (and (>= cp 0x2C00) (<= cp 0x2FFF)))))
+
+(defn nlp_is_word_char (cp Int) -> Bool
+  (and (not (nlp_is_space cp)) (not (nlp_is_cjk cp)) (not (nlp_is_punct cp))
+       (not (and (>= cp 48) (<= cp 57)))))
+
+(defn nlp_chars_range_str (cs (Vec Char)) (start Int) (end Int) -> Str
+  (loop ((i start) (out ""))
+    (if (>= i end) out (recur (+ i 1) (append out (str (at cs i)))))))
+
+(defn nlp_push_chunk (out (Vec Str)) (cs (Vec Char)) (start Int) (end Int) -> Unit
+  (when (< start end) (push! out (nlp_chars_range_str cs start end))))
+
+(defn nlp_pretokenize (text Str) -> (Vec Str)
+  (let ((cs (chars text)) (n (len cs)) (out (Vec Str) (vec)) (i (Ref Int) (ref 0)))
+    (while (< (at i) n)
+      (let ((cp (ord (at cs (at i)))))
+        (cond
+          ((nlp_is_newline cp)
+           (let ((j (loop ((x (at i)))
+                       (if (and (< x n) (nlp_is_newline (ord (at cs x)))) (recur (+ x 1)) x))))
+             (nlp_push_chunk out cs (at i) j)
+             (set! (at i) j)))
+          ((nlp_is_space cp)
+           (let ((j (loop ((x (at i)))
+                       (if (and (< x n) (nlp_is_space (ord (at cs x))) (not (nlp_is_newline (ord (at cs x))))) (recur (+ x 1)) x))))
+             (if (< j n)
+                 (if (nlp_is_newline (ord (at cs j)))
+                     (let ((e (loop ((x j))
+                                 (if (and (< x n) (nlp_is_newline (ord (at cs x)))) (recur (+ x 1)) x))))
+                       (nlp_push_chunk out cs (at i) e)
+                       (set! (at i) e))
+                     (if (> (- j (at i)) 1)
+                         (let ()
+                           (nlp_push_chunk out cs (at i) (- j 1))
+                           (set! (at i) (- j 1)))
+                         (let ((nextcp (ord (at cs j))))
+                           (if (nlp_is_punct nextcp)
+                               (let ((e (loop ((x j))
+                                           (if (and (< x n) (nlp_is_punct (ord (at cs x)))) (recur (+ x 1)) x))))
+                                 (let ((e2 (loop ((x e))
+                                              (if (and (< x n) (nlp_is_newline (ord (at cs x)))) (recur (+ x 1)) x))))
+                                   (nlp_push_chunk out cs (at i) e2)
+                                   (set! (at i) e2)))
+                               (if (nlp_is_word_char nextcp)
+                                   (let ((e (loop ((x j))
+                                               (if (and (< x n) (nlp_is_word_char (ord (at cs x)))) (recur (+ x 1)) x))))
+                                     (nlp_push_chunk out cs (at i) e)
+                                     (set! (at i) e))
+                                   (let ()
+                                     (nlp_push_chunk out cs (at i) j)
+                                     (set! (at i) j)))))))
+                 (let ()
+                   (nlp_push_chunk out cs (at i) j)
+                   (set! (at i) j)))))
+          ((and (>= cp 48) (<= cp 57))
+           (let ((j (loop ((x (at i)) (k 0))
+                       (if (and (< x n) (< k 3) (let ((c (ord (at cs x)))) (and (>= c 48) (<= c 57))))
+                           (recur (+ x 1) (+ k 1)) x))))
+             (nlp_push_chunk out cs (at i) j)
+             (set! (at i) j)))
+          ((nlp_is_cjk cp)
+           (let ((j (loop ((x (at i)))
+                       (if (and (< x n) (nlp_is_cjk (ord (at cs x)))) (recur (+ x 1)) x))))
+             (nlp_push_chunk out cs (at i) j)
+             (set! (at i) j)))
+          ((nlp_is_punct cp)
+           (if (and (< (+ (at i) 1) n) (nlp_is_ascii_letter (ord (at cs (+ (at i) 1)))))
+               (let ((j (loop ((x (+ (at i) 1)))
+                           (if (and (< x n) (nlp_is_ascii_letter (ord (at cs x)))) (recur (+ x 1)) x))))
+                 (nlp_push_chunk out cs (at i) j)
+                 (set! (at i) j))
+               (let ((j (loop ((x (at i)))
+                           (if (and (< x n) (nlp_is_punct (ord (at cs x)))) (recur (+ x 1)) x))))
+                 (let ((j2 (loop ((x j))
+                              (if (and (< x n) (nlp_is_newline (ord (at cs x)))) (recur (+ x 1)) x))))
+                   (nlp_push_chunk out cs (at i) j2)
+                   (set! (at i) j2)))))
+          (else
+           (let ((j (loop ((x (at i)))
+                       (if (and (< x n) (nlp_is_word_char (ord (at cs x)))) (recur (+ x 1)) x))))
+             (nlp_push_chunk out cs (at i) j)
+             (set! (at i) j))))))
+    out))
+
+; ---------------------------------------------------------------------
+; Byte-level BPE
+; ---------------------------------------------------------------------
+(defn nlp_word_symbols (word Str) -> (Vec Str)
+  (let ((bytes (nlp_utf8_bytes word)) (out (Vec Str) (vec)))
+    (for (i (range 0 (len bytes)))
+      (push! out (str (nlp_byte_to_unicode_char (at bytes i)))))
+    out))
+
+(defn nlp_bpe_symbols (t (Tuple (Vec Str) (Tuple (Vec Int) (Vec Int) (Vec Str) (Vec Int)) (Tuple (Vec Int) (Vec Int) (Vec Str) (Vec Int)) (Tuple (Vec Int) (Vec Int) (Vec Str) (Vec Int)) Int Int Int Int Int)) (word Str) -> (Vec Str)
+  (let ((mmap (at t 2)) (initial (nlp_word_symbols word)))
+    (loop ((syms initial))
+      (let ((len (len syms)))
+        (if (<= len 1)
+            syms
+            (let ((best (loop ((i 0) (rank 2147483647) (ba "") (bb ""))
+                           (if (>= (+ i 1) len)
+                               (tuple rank ba bb)
+                               (let ((a (at syms i)) (b (at syms (+ i 1))))
+                                 (let ((r (nlp_map_get mmap (append (append a " ") b) 2147483647)))
+                                   (if (< r rank)
+                                       (recur (+ i 1) r a b)
+                                       (recur (+ i 1) rank ba bb))))))))
+              (if (= (at best 0) 2147483647)
+                  syms
+                  (let ((ba (at best 1)) (bb (at best 2)) (merged (Vec Str) (vec)))
+                    (loop ((i 0))
+                      (if (>= i len)
+                          0
+                          (if (and (< (+ i 1) len) (= (at syms i) ba) (= (at syms (+ i 1)) bb))
+                              (let () (push! merged (append ba bb)) (recur (+ i 2)))
+                              (let () (push! merged (at syms i)) (recur (+ i 1))))))
+                    (recur merged)))))))))

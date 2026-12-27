@@ -1,0 +1,72 @@
+; AXIOM BCL: CommandLine - cli_bind (split from command_line.axm)
+
+(use str [str chars join parse_int parse_f64 trim])
+(use coll [len get keys push! slice append])
+
+; ---------------------------------------------------------------------
+; v2 typed parameter binding (mirrors APIDelegate.Execute)
+; ---------------------------------------------------------------------
+(defn cli_p_parse_int (name Str) (raw Str) -> Int
+  (match (parse_int raw)
+    ((Some n) n)
+    (None (panic (fmt "invalid Int value for argument '{}': '{}'" name raw)))))
+
+(defn cli_p_parse_f64 (name Str) (raw Str) -> F64
+  (match (parse_f64 raw)
+    ((Some x) x)
+    (None (panic (fmt "invalid F64 value for argument '{}': '{}'" name raw)))))
+
+(defn cli_p_parse_bool (name Str) (raw Str) -> Bool
+  (let ((t (cli_ascii_lower (trim raw))))
+    (cond
+      ((or (= t "true") (= t "1") (= t "yes") (= t "y") (= t "on") (= t "t")) true)
+      ((or (= t "false") (= t "0") (= t "no") (= t "n") (= t "off") (= t "f") (= t "")) false)
+      (else (panic (fmt "invalid Boolean value for argument '{}': '{}'" name raw))))))
+
+(defn cli_parse_bool (text Str) -> Bool
+  (cli_p_parse_bool "value" text))
+
+(defn cli_bind_str (cli (Map Str Str)) (name Str) -> Str
+  (cli_require cli name))
+
+(defn cli_bind_int (cli (Map Str Str)) (name Str) -> Int
+  (cli_p_parse_int name (cli_require cli name)))
+
+(defn cli_bind_f64 (cli (Map Str Str)) (name Str) -> F64
+  (cli_p_parse_f64 name (cli_require cli name)))
+
+(defn cli_bind_bool (cli (Map Str Str)) (name Str) (default Bool) -> Bool
+  (if (cli_has_param cli name)
+      (cli_p_parse_bool name (cli_get cli name))
+      (if (cli_has_flag cli name)
+          true
+          default)))
+
+(defn cli_bind_str_or (cli (Map Str Str)) (name Str) (default Str) -> Str
+  (if (cli_has cli name) (cli_get cli name) default))
+
+(defn cli_bind_int_or (cli (Map Str Str)) (name Str) (default Int) -> Int
+  (if (cli_has cli name) (cli_p_parse_int name (cli_get cli name)) default))
+
+(defn cli_bind_f64_or (cli (Map Str Str)) (name Str) (default F64) -> F64
+  (if (cli_has cli name) (cli_p_parse_f64 name (cli_get cli name)) default))
+
+(defn cli_opt_str (cli (Map Str Str)) (name Str) -> (Opt Str)
+  (if (cli_has cli name) (Some (cli_get cli name)) cli_none_str))
+
+(defn cli_opt_int (cli (Map Str Str)) (name Str) -> (Opt Int)
+  (if (cli_has cli name)
+      (Some (cli_p_parse_int name (cli_get cli name)))
+      cli_none_int))
+
+(defn cli_opt_f64 (cli (Map Str Str)) (name Str) -> (Opt F64)
+  (if (cli_has cli name)
+      (Some (cli_p_parse_f64 name (cli_get cli name)))
+      cli_none_f64))
+
+(defn cli_opt_bool (cli (Map Str Str)) (name Str) -> (Opt Bool)
+  (if (cli_has_param cli name)
+      (Some (cli_p_parse_bool name (cli_get cli name)))
+      (if (cli_has_flag cli name)
+          (Some true)
+          cli_none_bool)))

@@ -1,0 +1,75 @@
+; AXIOM BCL: CommandLine - cli_constants (split from command_line.axm)
+; AXIOM BCL: command-line framework (scibasic CLI v2 architecture for AXIOM / C / C++).
+;
+; This library is the AXIOM counterpart of Microsoft.VisualBasic.CommandLine
+; (scibasic.net). AXIOM has no runtime reflection, so the v2 typed-parameter
+; architecture is driven at compile time by custom annotations (see the [@...]
+; table below) and `axc cli`: the compiler reads the annotations and synthesizes
+; a typed dispatcher that calls the functions in this library.
+;
+; AXIOM annotations used by the CLI v2 architecture:
+;   [@cli "ToolName" "Tool description"]           on a (module ...) container
+;   [@export_api "/greet"]                         on a command defn (returns Int or Unit)
+;   [@description "Print a greeting."]             command description / summary
+;   [@usage "/greet --name <value> [--loud]"]      usage text after the program name
+;   [@example "/greet --name Alice --loud"]        usage example (optional)
+;   [@note "author comments"]                      author comment printed in help (optional)
+;   [@argument "--name" "Who to greet" [default]]  on a v2 typed parameter:
+;         arg 0 = CLI token (--name, -n, /name, ...)
+;         arg 1 = description (optional)
+;         arg 2 = default literal (optional; makes the parameter optional)
+;   [@parameter "--alias"]                         alias-only annotation (like <Parameter>)
+;   [@execute_empty]    (defn ... -> Int)          hook when no arguments are given
+;   [@execute_file]     (defn ... (path Str) -> Int)
+;   [@execute_not_found](defn ... (cmd Str) -> Int)
+;   [@execute_query]    (defn ... (term Str) -> Int)
+; Parameter types: Str, Int, F64, Bool, (Opt Str), (Opt Int), (Opt F64), (Opt Bool).
+;   * required parameter: no default and not Opt/Bool
+;   * optional parameter: default literal supplied, Bool (default false), or Opt (default None)
+;   * Bool parameters use bare-switch semantics: --flag => true, --flag=false => false
+;   * "--aa-bb" binds to parameter aa_bb: prefixes are trimmed, '-' is matched as '_',
+;     and matching is case-insensitive.
+;
+; Run `axc cli <file.axm|file.axproj> [--out exe] [--emit-runner runner.axm]` to
+; compile an annotation-declared CLI program. Or use this library directly from
+; AXIOM / C / C++ programs (parsed CLI handles are opaque in C, `(Map Str Str)` in
+; AXIOM).
+;
+; Parsed CLI representation: a (Map Str Str) with reserved "__" metadata keys
+;   __name, __raw, __single, __ntokens/__token:i, __nparams/__pkey:i/__pval:i,
+;   __nflags/__flag:i, __env:<name>.
+; Parsing mirrors scibasic: whitespace tokenizer (double quotes preserve spaces),
+; --/-/ / prefix switches, key=value splitting, bare switches in BoolFlags,
+; duplicate keys trap, /@set key=value;key2=value2 environment variables with
+; $name interpolation in values.
+;
+; Public API mirror highlights (scibasic v2 + v1 bridge):
+;   cli_tokenize / cli_parse_string / cli_parse_argv / cli_parse_tokens / cli_parse_os_argv
+;   cli_name, cli_raw, cli_tokens, cli_params, cli_param_names, cli_bool_flags, cli_single_value
+;   cli_has_param, cli_has_flag, cli_has, cli_get, cli_get_or, cli_require
+;   cli_env, cli_env_has, cli_env_names
+;   cli_bind_str/int/f64/bool (+ _or defaults) and cli_opt_str/int/f64/bool (nullable v2)
+;   cli_set_current, cli_current, cli_current_get, cli_current_has_flag
+;   cli_command_is, cli_is_help_command, cli_first_param, cli_is_double_query_command,
+;   cli_double_query_term, cli_is_possible_file, cli_text_equals, cli_trim_prefix, cli_normalize
+;   cli_help_command, cli_help_arguments, cli_help_summary, cli_help_manual,
+;   cli_related_commands, cli_help_suggest
+;
+; Limitations relative to .NET scibasic: AXIOM has no exceptions (missing/invalid
+; required arguments panic with a diagnostic message), no threads, no reflection
+; and no interactive `/i` console, `/linux-bash`, `/cli.dev`, `??history` or `~`
+; hidden commands; only `?`, `??`, `--help`, `??term` and `man` are built in.
+
+(use str [str chars join parse_int parse_f64 trim])
+(use coll [len get keys push! slice append])
+
+; ---------------------------------------------------------------------
+; Typed None constants (AXIOM needs an expected (Opt T) for None)
+; ---------------------------------------------------------------------
+(def cli_none_str (Opt Str) (let ((x (Opt Str) None)) x))
+
+(def cli_none_int (Opt Int) (let ((x (Opt Int) None)) x))
+
+(def cli_none_f64 (Opt F64) (let ((x (Opt F64) None)) x))
+
+(def cli_none_bool (Opt Bool) (let ((x (Opt Bool) None)) x))

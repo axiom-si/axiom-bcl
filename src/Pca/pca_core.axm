@@ -1,0 +1,131 @@
+; AXIOM BCL: Pca - pca_core (split from pca.axm)
+; AXIOM BCL: Principal Component Analysis (PCA) library built on Axiom.BCL.Tensor.
+;
+; Data representation:
+;   X         = F64Tensor [n d] (row-major observations)
+;   scores    = F64Tensor [n k] projected coordinates (X - mean) * loadings^T
+;   loadings  = F64Tensor [k d] rows are orthonormal principal components, sorted
+;               by eigenvalue descending
+;   mean      = F64Tensor [d]   feature means
+;   explained = F64Tensor [k]   explained variance ratio eigenvalue_j / sum(all)
+;   eigenvalues = F64Tensor [k] sorted eigenvalues of the sample covariance matrix
+;
+; Method: column centering, sample covariance (divisor n-1 when n>1, else 1),
+; symmetric Jacobi eigendecomposition (40 sweeps max), descending eigenvalue sort,
+; projection onto the top-k eigenvectors.
+;
+; Flat API (`pca_fit`, `pca_transform`) works on row-major `(Vec F64)` buffers and
+; returns `(scores, loadings, mean, explained, eigenvalues)` as flat vectors.
+;
+; Traps (panic): invalid ranks/shapes, n < 1, d < 1, k outside [1, d], length
+; mismatches, non-square eigen input.
+
+(use coll [vec len push! slice range])
+(use math [sqrt abs])
+
+; ---------------------------------------------------------------------
+; Internal flat helpers
+; ---------------------------------------------------------------------
+(defn pca_mean_flat (x (Vec F64)) (n Int) (d Int) -> (Vec F64)
+  (let ((out (Vec F64) (vec d 0.0)))
+    (for (j (range 0 d))
+      (let ((s (loop ((i 0) (acc 0.0))
+                 (if (= i n)
+                     acc
+                     (recur (+ i 1) (+ acc (at x (+ (* i d) j))))))))
+        (set! (at out j) (/ s (toF64 n)))))
+    out))
+
+(defn pca_covariance_flat (x (Vec F64)) (n Int) (d Int) (meanv (Vec F64)) -> (Vec F64)
+  (let ((divisor (if (> n 1) (toF64 (- n 1)) 1.0))
+        (out (Vec F64) (vec (* d d) 0.0)))
+    (for (p (range 0 d))
+      (for (q (range 0 d))
+        (let ((s (loop ((i 0) (acc 0.0))
+                   (if (= i n)
+                       acc
+                       (recur (+ i 1)
+                              (+ acc (* (- (at x (+ (* i d) p)) (at meanv p))
+                                        (- (at x (+ (* i d) q)) (at meanv q)))))))))
+          (set! (at out (+ (* p d) q)) (/ s divisor)))))
+    out))
+
+; Symmetric Jacobi eigendecomposition. Returns (eigenvalues_desc, eigenvectors_rows)
+; where row j of eigenvectors_rows is the unit eigenvector for eigenvalue j.
+(defn pca_jacobi_flat (a (Vec F64)) (d Int) (max_sweeps Int) -> (Tuple (Vec F64) (Vec F64))
+  (let ((m (slice a 0 (len a)))
+        (v (Vec F64) (vec (* d d) 0.0)))
+    (for (i (range 0 d))
+      (set! (at v (+ (* i d) i)) 1.0))
+    (for (sweep (range 0 max_sweeps))
+      (for (p (range 0 (- d 1)))
+        (for (q (range (+ p 1) d))
+          (let ((apq (at m (+ (* p d) q))))
+            (when (> (abs apq) 1.0e-15)
+              (let ((app (at m (+ (* p d) p)))
+                    (aqq (at m (+ (* q d) q)))
+                    (tau (/ (- aqq app) (* 2.0 apq))))
+                (let ((t0 (/ 1.0 (+ (abs tau) (sqrt (+ 1.0 (* tau tau)))))))
+                  (let ((tt (if (< tau 0.0) (- 0.0 t0) t0)))
+                    (let ((c (/ 1.0 (sqrt (+ 1.0 (* tt tt)))))
+                          (s (* tt c))
+                          (cs (* 2.0 s c))
+                          (cc (* c c))
+                          (ss (* s s)))
+                      (for (r (range 0 d))
+                        (when (and (!= r p) (!= r q))
+                          (let ((arp (at m (+ (* r d) p)))
+                                (arq (at m (+ (* r d) q))))
+                            (let ((newrp (- (* c arp) (* s arq)))
+                                  (newrq (+ (* s arp) (* c arq))))
+                              (set! (at m (+ (* r d) p)) newrp)
+                              (set! (at m (+ (* p d) r)) newrp)
+                              (set! (at m (+ (* r d) q)) newrq)
+                              (set! (at m (+ (* q d) r)) newrq)))))
+                      (for (r (range 0 d))
+                        (let ((vrp (at v (+ (* r d) p)))
+                              (vrq (at v (+ (* r d) q))))
+                          (set! (at v (+ (* r d) p)) (- (* c vrp) (* s vrq)))
+                          (set! (at v (+ (* r d) q)) (+ (* s vrp) (* c vrq)))))
+                      (set! (at m (+ (* p d) p)) (+ (- (* cc app) (* cs apq)) (* ss aqq)))
+                      (set! (at m (+ (* q d) q)) (+ (+ (* ss app) (* cs apq)) (* cc aqq)))
+                      (set! (at m (+ (* p d) q)) 0.0)
+                      (set! (at m (+ (* q d) p)) 0.0))))))))))
+    (let ((ev (Vec F64) (vec d 0.0))
+          (order (Vec Int) (vec d 0)))
+      (for (i (range 0 d))
+        (set! (at ev i) (at m (+ (* i d) i)))
+        (set! (at order i) i))
+      (for (i (range 0 (- d 1)))
+        (let ((best (loop ((j (+ i 1)) (bi i))
+                      (if (= j d)
+                          bi
+                          (recur (+ j 1)
+                                 (if (> (at ev (at order j)) (at ev (at order bi)))
+                                     j
+                                     bi))))))
+          (let ((tmp (at order i)))
+            (set! (at order i) (at order best))
+            (set! (at order best) tmp))))
+      (let ((sorted_ev (Vec F64) (vec d 0.0))
+            (vecs (Vec F64) (vec (* d d) 0.0)))
+        (for (j (range 0 d))
+          (let ((p (at order j)))
+            (set! (at sorted_ev j) (at ev p))
+            (for (c (range 0 d))
+              (set! (at vecs (+ (* j d) c)) (at v (+ (* c d) p))))))
+        (tuple sorted_ev vecs)))))
+
+(defn pca_scores_flat (x (Vec F64)) (n Int) (d Int) (k Int)
+                       (meanv (Vec F64)) (loadings (Vec F64)) -> (Vec F64)
+  (let ((out (Vec F64) (vec (* n k) 0.0)))
+    (for (i (range 0 n))
+      (for (j (range 0 k))
+        (let ((s (loop ((c 0) (acc 0.0))
+                   (if (= c d)
+                       acc
+                       (recur (+ c 1)
+                              (+ acc (* (- (at x (+ (* i d) c)) (at meanv c))
+                                        (at loadings (+ (* j d) c)))))))))
+          (set! (at out (+ (* i k) j)) s))))
+    out))

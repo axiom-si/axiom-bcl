@@ -1,0 +1,83 @@
+; AXIOM BCL: Gnn - gnn_model (split from gnn.axm)
+; AXIOM BCL: graph convolutional network (GCN) for node classification.
+;
+; Two propagation layers:
+;   H = ReLU(A_norm * X * W1 + b1)
+;   logits = A_norm * H * W2 + b2
+;   P = softmax(logits)
+; where A_norm is the symmetric normalized adjacency with self loops and
+; X is [nodes, in_features]. Training uses masked softmax cross-entropy and
+; full-batch backpropagation (mask selects supervised nodes).
+;
+; GnnModel = (Tuple F64Tensor F64Tensor F64Tensor F64Tensor)
+;   (W1 [in_features, hidden], b1 [hidden], W2 [hidden, classes], b2 [classes])
+
+(use coll [vec len push! range])
+(use math [sqrt abs])
+
+; ---------------------------------------------------------------------
+; Deterministic PRNG and model construction
+; ---------------------------------------------------------------------
+(defn gnn_rng_next (state Int) -> (Tuple Int Int)
+  (let ((ns (mod (+ (* state 1103515245) 12345) 2147483648)))
+    (tuple ns (div ns 65536))))
+
+(defn gnn_model_init (in_features Int) (hidden Int) (classes Int) (seed Int)
+  -> (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)))
+  (when (or (<= in_features 0) (<= hidden 0) (<= classes 0))
+    (panic "gnn_model_init: dimensions must be positive"))
+  (let ((lim1 (sqrt (/ 6.0 (toF64 (+ in_features hidden)))))
+        (lim2 (sqrt (/ 6.0 (toF64 (+ hidden classes)))))
+        (w1f (Vec F64) (vec))
+        (w2f (Vec F64) (vec)))
+    (let ((s1 (loop ((i 0) (s (mod seed 2147483648)))
+                (if (= i (* in_features hidden))
+                    s
+                    (let ((nxt (gnn_rng_next s)))
+                      (let ((u (- (* (/ (toF64 (at nxt 1)) 32768.0) 2.0) 1.0)))
+                        (push! w1f (* lim1 u))
+                        (recur (+ i 1) (at nxt 0))))))))
+      (let ((s2 (loop ((i 0) (s s1))
+                  (if (= i (* hidden classes))
+                      s
+                      (let ((nxt (gnn_rng_next s)))
+                        (let ((u (- (* (/ (toF64 (at nxt 1)) 32768.0) 2.0) 1.0)))
+                          (push! w2f (* lim2 u))
+                          (recur (+ i 1) (at nxt 0))))))))
+        (tuple (tensor_f64_new [in_features hidden] w1f)
+               (tensor_f64_zeros [hidden])
+               (tensor_f64_new [hidden classes] w2f)
+               (tensor_f64_zeros [classes]))))))
+
+(defn gnn_w1 (m (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)))) -> (Tuple (Vec Int) (Vec F64))
+  (at m 0))
+
+(defn gnn_b1 (m (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)))) -> (Tuple (Vec Int) (Vec F64))
+  (at m 1))
+
+(defn gnn_w2 (m (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)))) -> (Tuple (Vec Int) (Vec F64))
+  (at m 2))
+
+(defn gnn_b2 (m (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)))) -> (Tuple (Vec Int) (Vec F64))
+  (at m 3))
+
+; ---------------------------------------------------------------------
+; Symmetric adjacency normalization: D^-1/2 (A + I) D^-1/2
+; ---------------------------------------------------------------------
+(defn gnn_normalize_adjacency (adj (Tuple (Vec Int) (Vec F64))) -> (Tuple (Vec Int) (Vec F64))
+  (let ((s (tensor_f64_shape adj)))
+    (when (or (not (= (len s) 2)) (not (= (at s 0) (at s 1))))
+      (panic "gnn_normalize_adjacency: adjacency must be square rank 2"))
+    (let ((n (at s 0)))
+      (when (<= n 0) (panic "gnn_normalize_adjacency: graph must have at least one node"))
+      (let ((ahat (tensor_f64_add adj (tensor_f64_eye n))))
+        (let ((deg (tensor_f64_sum_axis ahat 1)))
+          (let ((inv (Vec F64) (vec)))
+            (for (i (range 0 n))
+              (let ((d (at (at deg 1) i)))
+                (when (< d 0.0)
+                  (panic "gnn_normalize_adjacency: weighted degree must be non-negative"))
+                (push! inv (if (> d 0.0) (/ 1.0 (sqrt d)) 0.0))))
+            (let ((inv_col (tensor_f64_reshape (tensor_f64_new [n] inv) [n 1]))
+                  (inv_row (tensor_f64_reshape (tensor_f64_new [n] inv) [1 n])))
+              (tensor_f64_mul (tensor_f64_mul ahat inv_col) inv_row))))))))

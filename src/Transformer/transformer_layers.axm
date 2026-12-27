@@ -1,0 +1,28 @@
+; AXIOM BCL: Transformer - transformer_layers (split from transformer.axm)
+
+(use coll [vec len push! range])
+(use math [sqrt exp log sin cos abs])
+
+(defn transformer_feed_forward (x (Tuple (Vec Int) (Vec F64))) (w1 (Tuple (Vec Int) (Vec F64))) (b1 (Tuple (Vec Int) (Vec F64))) (w2 (Tuple (Vec Int) (Vec F64))) (b2 (Tuple (Vec Int) (Vec F64))) (activation Int)
+  -> (Tuple (Vec Int) (Vec F64))
+  (when (or (< activation 0) (> activation 2))
+    (panic "transformer_feed_forward: activation must be 0 (relu), 1 (gelu) or 2 (tanh)"))
+  (let ((z (tensor_f64_add (tensor_f64_matmul x w1) b1)))
+    (let ((h (if (= activation 0) (tensor_f64_relu z)
+                 (if (= activation 1) (transformer_gelu z) (tensor_f64_tanh z)))))
+      (tensor_f64_add (tensor_f64_matmul h w2) b2))))
+
+(defn transformer_encoder_layer (x (Tuple (Vec Int) (Vec F64))) (wq (Tuple (Vec Int) (Vec F64))) (wk (Tuple (Vec Int) (Vec F64))) (wv (Tuple (Vec Int) (Vec F64))) (wo (Tuple (Vec Int) (Vec F64)))
+                                     (ff1 (Tuple (Vec Int) (Vec F64))) (fb1 (Tuple (Vec Int) (Vec F64))) (ff2 (Tuple (Vec Int) (Vec F64))) (fb2 (Tuple (Vec Int) (Vec F64)))
+                                     (ln1g (Tuple (Vec Int) (Vec F64))) (ln1b (Tuple (Vec Int) (Vec F64))) (ln2g (Tuple (Vec Int) (Vec F64))) (ln2b (Tuple (Vec Int) (Vec F64))) (heads Int)
+  -> (Tuple (Vec Int) (Vec F64))
+  (let ((attn (transformer_multihead_attention x x x wq wk wv wo heads)))
+    (let ((x1 (transformer_layer_norm (tensor_f64_add x attn) ln1g ln1b 1.0e-12)))
+      (let ((ff (transformer_feed_forward x1 ff1 fb1 ff2 fb2 1)))
+        (transformer_layer_norm (tensor_f64_add x1 ff) ln2g ln2b 1.0e-12)))))
+
+(defn transformer_argmax_row (t (Tuple (Vec Int) (Vec F64))) (row Int) (cols Int) -> Int
+  (loop ((j 1) (best_j 0) (best_v (tensor_f64_at t [row 0])))
+    (if (= j cols) best_j
+        (let ((v (tensor_f64_at t [row j])))
+          (if (> v best_v) (recur (+ j 1) j v) (recur (+ j 1) best_j best_v))))))

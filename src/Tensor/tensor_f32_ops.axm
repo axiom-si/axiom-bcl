@@ -1,0 +1,76 @@
+; AXIOM BCL: Tensor - tensor_f32_ops (split from tensor.axm)
+
+(use coll [vec len push! slice range])
+(use math [sqrt exp log sin cos abs])
+
+; ---------------------------------------------------------------------
+; FP64 tensor: public operators
+; ---------------------------------------------------------------------
+(defn tensor_f32_add (a (Tuple (Vec Int) (Vec F32))) (b (Tuple (Vec Int) (Vec F32))) -> (Tuple (Vec Int) (Vec F32))
+  (tensor_f32_binary a b 0))
+
+(defn tensor_f32_sub (a (Tuple (Vec Int) (Vec F32))) (b (Tuple (Vec Int) (Vec F32))) -> (Tuple (Vec Int) (Vec F32))
+  (tensor_f32_binary a b 1))
+
+(defn tensor_f32_mul (a (Tuple (Vec Int) (Vec F32))) (b (Tuple (Vec Int) (Vec F32))) -> (Tuple (Vec Int) (Vec F32))
+  (tensor_f32_binary a b 2))
+
+(defn tensor_f32_div (a (Tuple (Vec Int) (Vec F32))) (b (Tuple (Vec Int) (Vec F32))) -> (Tuple (Vec Int) (Vec F32))
+  (tensor_f32_binary a b 3))
+
+(defn tensor_f32_maximum (a (Tuple (Vec Int) (Vec F32))) (b (Tuple (Vec Int) (Vec F32))) -> (Tuple (Vec Int) (Vec F32))
+  (tensor_f32_binary a b 4))
+
+(defn tensor_f32_minimum (a (Tuple (Vec Int) (Vec F32))) (b (Tuple (Vec Int) (Vec F32))) -> (Tuple (Vec Int) (Vec F32))
+  (tensor_f32_binary a b 5))
+
+(defn tensor_f32_pow (a (Tuple (Vec Int) (Vec F32))) (b (Tuple (Vec Int) (Vec F32))) -> (Tuple (Vec Int) (Vec F32))
+  (tensor_f32_binary a b 6))
+
+(defn tensor_f32_neg (a (Tuple (Vec Int) (Vec F32))) -> (Tuple (Vec Int) (Vec F32))
+  (tensor_f32_unary a 0))
+
+(defn tensor_f32_abs (a (Tuple (Vec Int) (Vec F32))) -> (Tuple (Vec Int) (Vec F32))
+  (tensor_f32_unary a 1))
+
+(defn tensor_f32_sqrt (a (Tuple (Vec Int) (Vec F32))) -> (Tuple (Vec Int) (Vec F32))
+  (tensor_f32_unary a 2))
+
+(defn tensor_f32_exp (a (Tuple (Vec Int) (Vec F32))) -> (Tuple (Vec Int) (Vec F32))
+  (tensor_f32_unary a 3))
+
+(defn tensor_f32_log (a (Tuple (Vec Int) (Vec F32))) -> (Tuple (Vec Int) (Vec F32))
+  (tensor_f32_unary a 4))
+
+(defn tensor_f32_sin (a (Tuple (Vec Int) (Vec F32))) -> (Tuple (Vec Int) (Vec F32))
+  (tensor_f32_unary a 5))
+
+(defn tensor_f32_cos (a (Tuple (Vec Int) (Vec F32))) -> (Tuple (Vec Int) (Vec F32))
+  (tensor_f32_unary a 6))
+
+(defn tensor_f32_square (a (Tuple (Vec Int) (Vec F32))) -> (Tuple (Vec Int) (Vec F32))
+  (tensor_f32_unary a 7))
+
+(defn tensor_f32_reciprocal (a (Tuple (Vec Int) (Vec F32))) -> (Tuple (Vec Int) (Vec F32))
+  (tensor_f32_unary a 8))
+
+(defn tensor_f32_relu (a (Tuple (Vec Int) (Vec F32))) -> (Tuple (Vec Int) (Vec F32))
+  (tensor_f32_unary a 9))
+
+(defn tensor_f32_sigmoid (a (Tuple (Vec Int) (Vec F32))) -> (Tuple (Vec Int) (Vec F32))
+  (tensor_f32_unary a 10))
+
+(defn tensor_f32_tanh (a (Tuple (Vec Int) (Vec F32))) -> (Tuple (Vec Int) (Vec F32))
+  (tensor_f32_unary a 11))
+
+(defn tensor_f32_sum_axis (a (Tuple (Vec Int) (Vec F32))) (axis Int) -> (Tuple (Vec Int) (Vec F32))
+  (tensor_f32_axis_sum a axis false))
+
+(defn tensor_f32_mean_axis (a (Tuple (Vec Int) (Vec F32))) (axis Int) -> (Tuple (Vec Int) (Vec F32))
+  (tensor_f32_axis_sum a axis true))
+
+(defn tensor_f32_max_axis (a (Tuple (Vec Int) (Vec F32))) (axis Int) -> (Tuple (Vec Int) (Vec F32))
+  (tensor_f32_axis_extreme a axis true))
+
+(defn tensor_f32_min_axis (a (Tuple (Vec Int) (Vec F32))) (axis Int) -> (Tuple (Vec Int) (Vec F32))
+  (tensor_f32_axis_extreme a axis false))

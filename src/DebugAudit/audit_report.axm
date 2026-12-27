@@ -1,0 +1,67 @@
+; AXIOM BCL: DebugAudit - audit_report (split from debug_audit.axm)
+
+(use str [chars join parse_int parse_f64 ord chr])
+(use coll [len slice append push! keys values map])
+(use io [eprintln read_file write_file])
+
+; ---------------------------------------------------------------------
+; Reports
+; ---------------------------------------------------------------------
+(defn audit_field (doc (Vec (Tuple Str Str Str Int))) (parent Int) (field Str) -> Str
+  (match (json_get doc parent field)
+    ((Some idx) (json_text doc idx))
+    (None "")))
+
+(defn audit_record_line (record Str) -> Str
+  (let ((doc (json_parse record))
+        (kind (audit_field doc 0 "kind"))
+        (level (audit_field doc 0 "level"))
+        (message (audit_field doc 0 "message"))
+        (sourceFile (audit_field doc 0 "sourceFile"))
+        (line (audit_field doc 0 "line"))
+        (member (audit_field doc 0 "member"))
+        (elapsed (audit_field doc 0 "elapsedMs"))
+        (succeeded (audit_field doc 0 "succeeded")))
+    (fmt "[{}] [{}] {} ({}) @ {}:{} {}ms status={}" kind level message member sourceFile line elapsed succeeded)))
+
+(defn debug_audit_dump (includeRecords Bool) -> Str
+  (let ((capMap (at audit_captures))
+        (capKeys (keys (at audit_captures)))
+        (lines (Vec Str) (vec)))
+    (push! lines (fmt "DebugAudit: {} capture(s), {} failure(s), {} record(s)"
+                      (len capKeys) (at audit_failure_count) (len (at audit_records))))
+    (push! lines "--- Captures (Name | Value) ---")
+    (for (k capKeys)
+      (push! lines (fmt "  {} | {}" k (at capMap k))))
+    (if (= (len capKeys) 0)
+        (push! lines "  <no captures>")
+        ())
+    (if includeRecords
+        (let ()
+          (push! lines "--- Records (Time | Kind | Level | Message | Location | Elapsed(ms) | Status) ---")
+          (for (rec (at audit_records))
+            (push! lines (fmt "  {}" (audit_record_line rec))))
+          (if (= (len (at audit_records)) 0)
+              (push! lines "  <no records>")
+              ()))
+        ())
+    (join "\n" lines)))
+
+(defn audit_captures_json -> Str
+  (let ((capMap (at audit_captures))
+        (pairs (Vec (Tuple Str Str)) (vec)))
+    (for (k (keys capMap))
+      (push! pairs (tuple k (at capMap k))))
+    (json_object_from_pairs pairs)))
+
+(defn debug_audit_to_json -> Str
+  (let ((pairs (Vec (Tuple Str Str)) (vec)))
+    (push! pairs (tuple "captures" (audit_captures_json)))
+    (push! pairs (tuple "failureCount" (json_int (at audit_failure_count))))
+    (push! pairs (tuple "records" (json_array (at audit_records))))
+    (json_object_from_pairs pairs)))
+
+(defn debug_audit_save_report (path Str) -> Unit
+  (if (= path "")
+      ()
+      (write_file path (debug_audit_to_json))))

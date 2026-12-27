@@ -1,0 +1,203 @@
+; AXIOM BCL: Yaml - yaml_scan (split from yaml.axm)
+; AXIOM BCL: YAML parsing, DOM queries, serialization and generation (AXIOM-only static library).
+;
+; Public API (exported by Yaml.axproj):
+;   yaml_parse(text)                    -> (Vec (Tuple Str Str Str Int))  flat DOM node table
+;   yaml_stringify(nodes)               -> Str                           block-style serialization
+;   yaml_pretty(nodes)                  -> Str                           alias of yaml_stringify
+;   yaml_node_count(nodes)              -> Int
+;   yaml_kind(nodes, i)                 -> Str                           null/bool/number/string/array/object
+;   yaml_text(nodes, i)                 -> Str                           scalar literal text
+;   yaml_key(nodes, i)                  -> Str                           object key ("" otherwise)
+;   yaml_parent(nodes, i)               -> Int
+;   yaml_child_count(nodes, parent)     -> Int
+;   yaml_child_at(nodes, parent, k)     -> (Opt Int)
+;   yaml_get(nodes, parent, key)        -> (Opt Int)
+;   yaml_value_str/int/f64/bool(nodes,i)-> (Opt ...)
+;   yaml_quote(text)                    -> Str                           double-quoted YAML string
+;   yaml_string/int/f64/bool/null       -> Str                           scalar builders
+;   yaml_array(items)                   -> Str                           block sequence builder
+;   yaml_object(keys, values)           -> Str                           block mapping builder
+;   yaml_object_from_pairs(pairs)       -> Str                           block mapping builder
+;
+; Representation: each node is (kind text key parent), root is index 0 (same as Axiom.BCL.Json).
+; Supported YAML: block mappings, block sequences, compact "- key: value" items, quoted/plain
+; scalars, comments, and JSON-subset flow collections ([a, b] / {k: v}) via Axiom.BCL.Json.
+
+(use str [chars join split parse_int parse_f64 ord chr starts_with?])
+(use coll [len slice append push! keys map])
+
+(def yaml_none_str (Opt Str) (let ((x (Opt Str) None)) x))
+
+(def yaml_none_int (Opt Int) (let ((x (Opt Int) None)) x))
+
+(def yaml_none_f64 (Opt F64) (let ((x (Opt F64) None)) x))
+
+(def yaml_none_bool (Opt Bool) (let ((x (Opt Bool) None)) x))
+
+; ---------------------------------------------------------------------
+; String and line helpers
+; ---------------------------------------------------------------------
+(defn yaml_chars_to_str (cs (Vec Char)) (start Int) (endIdx Int) -> Str
+  (loop ((k start) (out ""))
+    (if (= k endIdx)
+        out
+        (recur (+ k 1) (append out (str (at cs k)))))))
+
+(defn yaml_is_ws (code Int) -> Bool
+  (or (= code 32) (or (= code 9) (or (= code 10) (= code 13)))))
+
+(defn yaml_trim (text Str) -> Str
+  (let ((cs (chars text))
+        (n (len cs)))
+    (loop ((start 0) (endIdx n))
+      (if (and (< start endIdx) (yaml_is_ws (ord (at cs start))))
+          (recur (+ start 1) endIdx)
+          (if (and (> endIdx start) (yaml_is_ws (ord (at cs (- endIdx 1)))))
+              (recur start (- endIdx 1))
+              (yaml_chars_to_str cs start endIdx))))))
+
+(defn yaml_line_indent (line Str) -> Int
+  (let ((cs (chars line))
+        (n (len cs)))
+    (loop ((k 0))
+      (if (and (< k n) (= (at cs k) (chr 32)))
+          (recur (+ k 1))
+          k))))
+
+(defn yaml_split_lines (text Str) -> (Vec Str)
+  (let ((cs (chars text))
+        (n (len cs))
+        (lines (Vec Str) (vec)))
+    (loop ((start 0) (k 0))
+      (if (= k n)
+          (let ()
+            (if (> k start)
+                (push! lines (yaml_trim_end (yaml_chars_to_str cs start k)))
+                ())
+            lines)
+          (if (= (at cs k) (chr 10))
+              (let ()
+                (push! lines (yaml_trim_end (yaml_chars_to_str cs start k)))
+                (recur (+ k 1) (+ k 1)))
+              (recur start (+ k 1)))))))
+
+(defn yaml_trim_end (text Str) -> Str
+  (let ((cs (chars text))
+        (n (len cs)))
+    (loop ((endIdx n))
+      (if (and (> endIdx 0) (or (= (at cs (- endIdx 1)) (chr 13)) (yaml_is_ws (ord (at cs (- endIdx 1))))))
+          (recur (- endIdx 1))
+          (yaml_chars_to_str cs 0 endIdx)))))
+
+(defn yaml_first_content (lines (Vec Str)) (from Int) -> Int
+  (loop ((k from))
+    (if (>= k (len lines))
+        k
+        (let ((trimmed (yaml_trim (at lines k))))
+          (if (or (= trimmed "") (starts_with? trimmed "#"))
+              (recur (+ k 1))
+              k)))))
+
+(defn yaml_find_colon (text Str) -> Int
+  (let ((cs (chars text))
+        (n (len cs)))
+    (loop ((k 0) (inDouble false) (inSingle false) (esc false))
+      (if (>= k n)
+          -1
+          (let ((ch (at cs k)))
+            (if inDouble
+                (if esc
+                    (recur (+ k 1) inDouble inSingle false)
+                    (if (= ch (chr 92))
+                        (recur (+ k 1) inDouble inSingle true)
+                        (if (= ch (chr 34))
+                            (recur (+ k 1) false inSingle false)
+                            (recur (+ k 1) inDouble inSingle false))))
+                (if inSingle
+                    (if (= ch (chr 39))
+                        (recur (+ k 1) inDouble false false)
+                        (recur (+ k 1) inDouble inSingle false))
+                    (if (= ch (chr 34))
+                        (recur (+ k 1) true inSingle false)
+                        (if (= ch (chr 39))
+                            (recur (+ k 1) inDouble true false)
+                            (if (= ch (chr 58))
+                                (if (or (= (+ k 1) n) (= (at cs (+ k 1)) (chr 32)) (= (at cs (+ k 1)) (chr 9)))
+                                    k
+                                    (recur (+ k 1) inDouble inSingle false))
+                                (recur (+ k 1) inDouble inSingle false)))))))))))
+
+(defn yaml_hex_value (code Int) -> Int
+  (if (and (>= code 48) (<= code 57)) (- code 48)
+      (if (and (>= code 65) (<= code 70)) (- code 55)
+          (if (and (>= code 97) (<= code 102)) (- code 87)
+              -1))))
+
+(defn yaml_hex4 (text Str) -> Int
+  (let ((cs (chars text))
+        (n (len cs)))
+    (loop ((k 0) (acc 0))
+      (if (= k n)
+          acc
+          (let ((d (yaml_hex_value (ord (at cs k)))))
+            (if (< d 0) -1 (recur (+ k 1) (+ (* acc 16) d))))))))
+
+(defn yaml_unescape_double (text Str) -> Str
+  (let ((cs (chars text))
+        (n (len cs)))
+    (loop ((k 0) (out ""))
+      (if (= k n)
+          out
+          (if (= (at cs k) (chr 92))
+              (if (>= (+ k 1) n)
+                  (panic "yaml: unterminated escape")
+                  (let ((c (at cs (+ k 1))))
+                    (if (= c (chr 110)) (recur (+ k 2) (append out (str (chr 10))))
+                        (if (= c (chr 114)) (recur (+ k 2) (append out (str (chr 13))))
+                            (if (= c (chr 116)) (recur (+ k 2) (append out (str (chr 9))))
+                                (if (= c (chr 34)) (recur (+ k 2) (append out "\""))
+                                    (if (= c (chr 92)) (recur (+ k 2) (append out "\\"))
+                                        (if (= c (chr 117))
+                                            (let ((code (yaml_hex4 (yaml_chars_to_str cs (+ k 2) (if (>= (+ k 6) n) n (+ k 6))))))
+                                              (recur (+ k 6) (append out (str (chr code)))))
+                                            (recur (+ k 2) (append out (str c)))))))))))
+              (recur (+ k 1) (append out (str (at cs k)))))))))
+
+(defn yaml_quote (text Str) -> Str
+  (json_quote text))
+
+(defn yaml_parse_scalar (text Str) -> (Tuple Str Str)
+  (let ((raw (yaml_trim text))
+        (n (len raw)))
+    (if (= n 0)
+        (tuple "null" "")
+        (if (= (at (chars raw) 0) (chr 34))
+            (if (and (> n 1) (= (at (chars raw) (- n 1)) (chr 34)))
+                (tuple "string" (yaml_unescape_double (slice raw 1 (- n 1))))
+                (panic "yaml: unterminated double-quoted string"))
+            (if (= (at (chars raw) 0) (chr 39))
+                (if (and (> n 1) (= (at (chars raw) (- n 1)) (chr 39)))
+                    (tuple "string" (yaml_unescape_single (slice raw 1 (- n 1))))
+                    (panic "yaml: unterminated single-quoted string"))
+                (if (or (= raw "null") (= raw "~") (= raw "Null") (= raw "NULL"))
+                    (tuple "null" "")
+                    (if (or (= raw "true") (= raw "True") (= raw "TRUE"))
+                        (tuple "bool" "true")
+                        (if (or (= raw "false") (= raw "False") (= raw "FALSE"))
+                            (tuple "bool" "false")
+                            (match (parse_int raw)
+                                ((Some _i) (tuple "number" raw))
+                                (None (match (parse_f64 raw)
+                                  ((Some _f) (tuple "number" raw))
+                                  (None (tuple "string" raw)))))))))))))
+
+(defn yaml_unescape_single (text Str) -> Str
+  (let ((cs (chars text))
+        (n (len cs)))
+    (loop ((k 0) (out ""))
+      (if (= k n)
+          out
+          (if (and (= (at cs k) (chr 39)) (< (+ k 1) n) (= (at cs (+ k 1)) (chr 39)))
+              (recur (+ k 2) (append out "'"))
+              (recur (+ k 1) (append out (str (at cs k)))))))))

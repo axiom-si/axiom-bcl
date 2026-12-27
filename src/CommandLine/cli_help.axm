@@ -1,0 +1,226 @@
+; AXIOM BCL: CommandLine - cli_help (split from command_line.axm)
+
+(use str [str chars join parse_int parse_f64 trim])
+(use coll [len get keys push! slice append])
+
+; ---------------------------------------------------------------------
+; Help rendering (scibasic-style text + markdown manual)
+; ---------------------------------------------------------------------
+(defn cli_p_type_placeholder (kind Str) -> Str
+  (cond
+    ((= kind "Str") "value")
+    ((= kind "Int") "int")
+    ((= kind "F64") "double")
+    ((= kind "Bool") "")
+    (else "value")))
+
+(defn cli_p_max_str_len (items (Vec Str)) -> Int
+  (loop ((i 0) (m 0))
+    (if (>= i (len items))
+        m
+        (let ((s (at items i)))
+          (recur (+ i 1) (if (> (len s) m) (len s) m))))))
+
+(defn cli_p_arg_display (token Str) (kind Str) -> Str
+  (let ((ph (cli_p_type_placeholder kind)))
+    (if (= ph "")
+        token
+        (append token (append " " (append "<" (append ph ">")))))))
+
+(defn cli_p_arg_line (disp Str) (width Int) (opt Bool) (dflt Str) (summary Str) -> Str
+  (let ((parts (Vec Str) (vec)))
+    (push! parts "  ")
+    (push! parts disp)
+    (push! parts (cli_p_spaces (+ 2 (- width (len disp)))))
+    (push! parts summary)
+    (if opt
+        (if (= dflt "")
+            (push! parts " (optional)")
+            (push! parts (append " (optional, default: " (append dflt ")"))))
+        ())
+    (cli_p_concat parts)))
+
+(defn cli_help_arguments (tokens (Vec Str)) (kinds (Vec Str)) (optional (Vec Bool))
+                          (defaults (Vec Str)) (descriptions (Vec Str)) -> Str
+  (let ((n (len tokens))
+        (displays (Vec Str) (vec)))
+    (loop ((i 0))
+      (if (>= i n)
+          ()
+          (let ()
+            (push! displays
+                   (cli_p_arg_display (at tokens i)
+                                      (if (< i (len kinds)) (at kinds i) "Str")))
+            (recur (+ i 1)))))
+    (let ((width (cli_p_max_str_len displays))
+          (lines (Vec Str) (vec)))
+      (loop ((i 0))
+        (if (>= i n)
+            (join "\n" lines)
+            (let ()
+              (push! lines
+                     (cli_p_arg_line (at displays i) width
+                                     (if (< i (len optional)) (at optional i) false)
+                                     (if (< i (len defaults)) (at defaults i) "")
+                                     (if (< i (len descriptions)) (at descriptions i) "")))
+              (recur (+ i 1))))))))
+
+(defn cli_help_command (program Str) (name Str) (description Str) (usage Str)
+                        (example Str) (note Str) (arguments_note Str) -> Str
+  (let ((lines (Vec Str) (vec))
+        (desc (if (= description "") "Description not available..." description))
+        (use_text (if (= usage "") name usage)))
+    (push! lines (append "Help for command \"" (append name "\":")))
+    (push! lines "")
+    (push! lines (append "  Information:  " desc))
+    (push! lines (append "  Usage:        " (append program (append " " use_text))))
+    (if (= example "")
+        ()
+        (push! lines (append "  Example:      " (append program (append " " example)))))
+    (if (= arguments_note "")
+        ()
+        (let ()
+          (push! lines "")
+          (push! lines "  #### Arguments")
+          (push! lines "  ---------------------------------------")
+          (push! lines "")
+          (push! lines arguments_note)))
+    (if (= note "")
+        ()
+        (let ()
+          (push! lines "")
+          (push! lines "Author Comment About This Command:")
+          (push! lines note)))
+    (join "\n" lines)))
+
+(defn cli_help_summary (program Str) (description Str)
+                        (names (Vec Str)) (summaries (Vec Str)) -> Str
+  (let ((n (len names))
+        (lines (Vec Str) (vec)))
+    (let ((maxw (loop ((i 0) (m 0))
+                   (if (>= i n)
+                       m
+                       (recur (+ i 1) (if (> (len (at names i)) m) (len (at names i)) m))))))
+      (push! lines (append program " command [/argument argument-value...] [/@set environment-variable=value...]"))
+      (push! lines "")
+      (if (= description "")
+          ()
+          (let ()
+            (push! lines description)
+            (push! lines "")))
+      (push! lines "Commands:")
+      (loop ((i 0))
+        (if (>= i n)
+            ()
+            (let ((name (at names i))
+                  (summary (if (< i (len summaries)) (at summaries i) "")))
+              (push! lines (append "  " (append name (append ":" (append (cli_p_spaces (+ 2 (- maxw (len name)))) summary)))))
+              (recur (+ i 1)))))
+      (if (= n 0) (push! lines "  (no commands)") ())
+      (join "\n" lines))))
+
+(defn cli_help_manual (program Str) (description Str) (names (Vec Str))
+                      (summaries (Vec Str)) (helps (Vec Str)) -> Str
+  (let ((lines (Vec Str) (vec)))
+    (push! lines (append "# " program))
+    (push! lines "")
+    (if (= description "")
+        ()
+        (let ()
+          (push! lines description)
+          (push! lines "")))
+    (push! lines (cli_help_summary program description names summaries))
+    (loop ((i 0))
+      (if (>= i (len helps))
+          ()
+          (let ()
+            (push! lines "")
+            (push! lines "---")
+            (push! lines "")
+            (push! lines (at helps i))
+            (recur (+ i 1)))))
+    (join "\n" lines)))
+
+; ---------------------------------------------------------------------
+; Fuzzy similar-command suggestions (Levenshtein + substring, like scibasic)
+; ---------------------------------------------------------------------
+(defn cli_p_contains (hay Str) (needle Str) -> Bool
+  (match (find_str hay needle)
+    ((Some p) true)
+    (None false)))
+
+(defn cli_p_levenshtein (a Str) (b Str) -> Int
+  (let ((ca (chars a))
+        (cb (chars b))
+        (n (len ca))
+        (m (len cb)))
+    (if (= n 0)
+        m
+        (if (= m 0)
+            n
+            (let ((row0 (Vec Int) (vec)))
+              (for (j0 (range 0 (+ m 1))) (push! row0 j0))
+              (loop ((i 1) (prev row0))
+                (if (> i n)
+                    (at prev m)
+                    (let ((cur (Vec Int) (vec)))
+                      (push! cur i)
+                      (for (j1 (range 1 (+ m 1)))
+                        (let ((cost (if (= (at ca (- i 1)) (at cb (- j1 1))) 0 1))
+                              (del (+ (at prev j1) 1))
+                              (ins (+ (at cur (- j1 1)) 1))
+                              (sub (+ (at prev (- j1 1)) cost)))
+                          (push! cur (min del (min ins sub)))))
+                      (recur (+ i 1) cur)))))))))
+
+(defn cli_related_commands (query Str) (candidates (Vec Str)) -> (Vec Str)
+  (let ((q (cli_ascii_lower (cli_p_trim_spaces query)))
+        (qlen (len q))
+        (out (Vec Str) (vec)))
+    (loop ((i 0))
+      (if (>= i (len candidates))
+          out
+          (let ((cand (at candidates i)))
+            (let ((low (cli_ascii_lower cand))
+                  (clen (len cand)))
+              (let ((maxlen (if (> qlen clen) qlen clen))
+                    (sub (or (and (> qlen 0) (cli_p_contains low q))
+                             (and (> clen 0) (cli_p_contains q low))))
+                    (score (if (> maxlen 0)
+                               (- 1.0 (/ (toF64 (cli_p_levenshtein q low)) (toF64 maxlen)))
+                               0.0)))
+                (if (or sub (> score 0.3))
+                    (let ()
+                      (push! out cand)
+                      (recur (+ i 1)))
+                    (recur (+ i 1))))))))))
+
+(defn cli_p_find_summary (name Str) (names (Vec Str)) (summaries (Vec Str)) -> Str
+  (loop ((i 0) (found ""))
+    (if (or (not (= found "")) (>= i (len names)))
+        found
+        (if (cli_text_equals (at names i) name)
+            (recur (+ i 1) (if (< i (len summaries)) (at summaries i) ""))
+            (recur (+ i 1) found)))))
+
+(defn cli_help_suggest (query Str) (names (Vec Str)) (summaries (Vec Str)) -> Str
+  (let ((related (cli_related_commands query names))
+        (nrel (len related)))
+    (if (= nrel 0)
+        (append "Bad command, no such a command named \""
+                (append query "\", ? for command list or \"man\" for all of the commandline detail informations."))
+        (let ((maxw (loop ((i 0) (m 0))
+                       (if (>= i nrel)
+                           m
+                           (recur (+ i 1) (if (> (len (at related i)) m) (len (at related i)) m))))))
+          (let ((lines (Vec Str) (vec)))
+            (push! lines (append "Bad command, no such a command named \""
+                                 (append query "\", but you probably want to using one of these commands:")))
+            (push! lines "")
+            (loop ((i 0))
+              (if (>= i nrel)
+                  (join "\n" lines)
+                  (let ((rname (at related i))
+                        (summary (cli_p_find_summary rname names summaries)))
+                    (push! lines (append "   " (append rname (append (cli_p_spaces (+ 3 (- maxw (len rname)))) summary))))
+                    (recur (+ i 1))))))))))

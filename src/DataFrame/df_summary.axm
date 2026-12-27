@@ -1,0 +1,26 @@
+; AXIOM BCL: DataFrame - df_summary (split from dataframe.axm)
+
+(use coll [vec len push! slice append])
+(use str [str fmt])
+
+; ---------------------------------------------------------------------
+; Numeric summary helpers
+; ---------------------------------------------------------------------
+(defn df_col_sum_f64 (df (Tuple (Vec Str) (Vec (Vec Str)))) (col Int) -> F64
+  (sum (df_col_f64 df col)))
+
+(defn df_col_mean_f64 (df (Tuple (Vec Str) (Vec (Vec Str)))) (col Int) -> F64
+  (let ((xs (df_col_f64 df col)))
+    (when (= (len xs) 0)
+      (panic "df_col_mean_f64: column is empty"))
+    (/ (sum xs) (toF64 (len xs)))))
+
+(defn df_col_min_f64 (df (Tuple (Vec Str) (Vec (Vec Str)))) (col Int) -> F64
+  (match (min_of (df_col_f64 df col))
+    ((Some x) x)
+    (None (panic "df_col_min_f64: column is empty"))))
+
+(defn df_col_max_f64 (df (Tuple (Vec Str) (Vec (Vec Str)))) (col Int) -> F64
+  (match (max_of (df_col_f64 df col))
+    ((Some x) x)
+    (None (panic "df_col_max_f64: column is empty"))))

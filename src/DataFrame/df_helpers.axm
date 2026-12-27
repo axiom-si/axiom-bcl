@@ -1,0 +1,57 @@
+; AXIOM BCL: DataFrame - df_helpers (split from dataframe.axm)
+; AXIOM BCL: R-like DataFrame data structure (AXIOM-only static library).
+;
+; Representation (opaque to callers):
+;   DataFrame = (Tuple (Vec Str) (Vec (Vec Str)))
+;     field 0 : column names (header row, ordered)
+;     field 1 : data rows (row-major), every row has exactly (len field 0) cells
+;
+; Rows are stored as text cells (the same representation produced by the CSV BCL),
+; and typed column accessors (`df_col_f64`, `df_col_int`) parse/validate cell values
+; deterministically (trapping on malformed values). Column-major style operations
+; (`df_select`, `df_filter`, `df_arrange_*`, `df_mutate_*`, `df_group_*`) return new
+; independent DataFrames (value semantics; the input frame is not mutated).
+;
+; Public API (exported by DataFrame.axproj):
+;   Constructors / IO : df_new df_from_table df_from_csv df_from_csv_delim
+;                       df_from_csv_text df_from_csv_text_delim df_to_table
+;                       df_to_csv df_to_csv_delim df_to_csv_text df_to_csv_text_delim
+;   Shape / metadata  : df_nrow df_ncol df_colnames df_rows df_col_index df_has_col
+;   Access            : df_col df_col_by_name df_row df_cell df_cell_by_name
+;   Typed columns     : df_col_f64 df_col_f64_by_name df_col_int df_col_int_by_name
+;   Numeric summary   : df_col_sum_f64 df_col_mean_f64 df_col_min_f64 df_col_max_f64
+;   Manipulation      : df_select df_drop_col df_rename_col df_mutate_col df_mutate_f64
+;                       df_filter df_arrange_f64 df_arrange_str df_head df_slice_rows
+;   Grouping          : df_group_count df_group_mean_f64
+
+(use coll [vec len push! slice append])
+(use str [str fmt])
+
+; ---------------------------------------------------------------------
+; Internal helpers (not exported)
+; ---------------------------------------------------------------------
+(defn df_parse_f64_or_panic (s Str) -> F64
+  (match (parse_f64 s)
+    ((Some x) x)
+    (None (panic (fmt "df: cell '{}' is not a valid F64 value" s)))))
+
+(defn df_parse_int_or_panic (s Str) -> Int
+  (match (parse_int s)
+    ((Some x) x)
+    (None (panic (fmt "df: cell '{}' is not a valid Int value" s)))))
+
+(defn df_flip_ordering (o Ordering) -> Ordering
+  (if (= o Lt) Gt (if (= o Gt) Lt Eq)))
+
+(defn df_require_col (df (Tuple (Vec Str) (Vec (Vec Str)))) (column_name Str) -> Int
+  (let ((idx (df_col_index df column_name)))
+    (if (< idx 0)
+        (panic (fmt "df: column '{}' does not exist" column_name))
+        idx)))
+
+(defn df_remove_at_str (xs (Vec Str)) (idx Int) -> (Vec Str)
+  (let ((res (Vec Str) (vec)))
+    (for (i (range 0 (len xs)))
+      (when (!= i idx)
+        (push! res (at xs i))))
+    res))

@@ -1,0 +1,48 @@
+; AXIOM BCL: CommandLine - cli_context (split from command_line.axm)
+
+(use str [str chars join parse_int parse_f64 trim])
+(use coll [len get keys push! slice append])
+
+; ---------------------------------------------------------------------
+; Current parsed CLI (used by execute_* hooks like scibasic App.CommandLine)
+; ---------------------------------------------------------------------
+(def cli_p_current (Ref (Map Str Str)) (let ((empty (Map Str Str) {})) (ref empty)))
+
+(defn cli_set_current (cli (Map Str Str)) -> Unit
+  (set! (at cli_p_current) cli))
+
+(defn cli_current -> (Map Str Str)
+  (at cli_p_current))
+
+(defn cli_current_get (name Str) -> Str
+  (cli_get (cli_current) name))
+
+(defn cli_current_has_flag (name Str) -> Bool
+  (cli_has_flag (cli_current) name))
+
+; ---------------------------------------------------------------------
+; Command / special command helpers
+; ---------------------------------------------------------------------
+(defn cli_command_is (cli (Map Str Str)) (command Str) -> Bool
+  (cli_text_equals (cli_name cli) command))
+
+(defn cli_is_help_command (cli (Map Str Str)) -> Bool
+  (let ((name (cli_ascii_lower (cli_name cli))))
+    (or (= name "?") (= name "??") (= name "--help"))))
+
+(defn cli_first_param (cli (Map Str Str)) -> Str
+  (let ((tokens (cli_tokens cli)))
+    (if (> (len tokens) 1) (at tokens 1) "")))
+
+(defn cli_is_double_query_command (cli (Map Str Str)) -> Bool
+  (let ((name (cli_name cli)))
+    (and (starts_with? name "??") (> (len name) 2))))
+
+(defn cli_double_query_term (cli (Map Str Str)) -> Str
+  (let ((name (cli_name cli)))
+    (if (and (starts_with? name "??") (> (len name) 2))
+        (slice name 2 (len name))
+        "")))
+
+(defn cli_is_possible_file (target Str) -> Bool
+  (or (file_exists? target) (cli_p_is_url target)))

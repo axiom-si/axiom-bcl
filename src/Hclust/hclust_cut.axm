@@ -1,0 +1,31 @@
+; AXIOM BCL: Hclust - hclust_cut (split from hclust.axm)
+
+(use coll [vec len push! slice range])
+(use math [sqrt abs])
+
+; ---------------------------------------------------------------------
+; Cut dendrogram by cluster count or distance height
+; ---------------------------------------------------------------------
+(defn hclust_cut_k (linkage (Vec F64)) (n Int) (k Int) -> (Vec Int)
+  (when (< n 1)
+    (panic "hclust_cut_k: n must be positive"))
+  (when (not (= (len linkage) (* (- n 1) 4)))
+    (panic "hclust_cut_k: linkage length must be (n-1)*4"))
+  (when (or (< k 1) (> k n))
+    (panic "hclust_cut_k: k must be in [1, n]"))
+  (let ((parent (hclust_make_parent n))
+        (merge_count (- n k)))
+    (for (r (range 0 merge_count))
+      (hclust_union_row parent n r linkage))
+    (hclust_labels_from_parent parent n)))
+
+(defn hclust_cut_height (linkage (Vec F64)) (n Int) (height F64) -> (Vec Int)
+  (when (< n 1)
+    (panic "hclust_cut_height: n must be positive"))
+  (when (not (= (len linkage) (* (- n 1) 4)))
+    (panic "hclust_cut_height: linkage length must be (n-1)*4"))
+  (let ((parent (hclust_make_parent n)))
+    (for (r (range 0 (- n 1)))
+      (when (<= (at linkage (+ (* r 4) 2)) height)
+        (hclust_union_row parent n r linkage)))
+    (hclust_labels_from_parent parent n)))

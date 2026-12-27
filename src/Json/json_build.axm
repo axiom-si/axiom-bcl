@@ -1,0 +1,39 @@
+; AXIOM BCL: Json - json_build (split from json.axm)
+
+(use str [chars join parse_int parse_f64 ord chr])
+(use coll [len slice append push! range])
+
+(defn json_string (value Str) -> Str
+  (json_quote value))
+
+(defn json_int (value Int) -> Str
+  (str value))
+
+(defn json_f64 (value F64) -> Str
+  (str value))
+
+(defn json_bool (value Bool) -> Str
+  (if value "true" "false"))
+
+(defn json_null -> Str
+  "null")
+
+(defn json_array (items (Vec Str)) -> Str
+  (append (append "[" (join "," items)) "]"))
+
+(defn json_object (keys (Vec Str)) (values (Vec Str)) -> Str
+  (if (= (len keys) (len values))
+      (let ((parts (Vec Str) (vec)))
+        (loop ((k 0))
+          (if (= k (len keys))
+              (append (append "{" (join "," parts)) "}")
+              (let () (push! parts (append (json_quote (at keys k)) (append ":" (at values k)))) (recur (+ k 1))))))
+      (panic "json_object: key/value length mismatch")))
+
+(defn json_object_from_pairs (pairs (Vec (Tuple Str Str))) -> Str
+  (let ((keys (Vec Str) (vec))
+        (values (Vec Str) (vec)))
+    (for (p pairs)
+      (push! keys (at p 0))
+      (push! values (at p 1)))
+    (json_object keys values)))

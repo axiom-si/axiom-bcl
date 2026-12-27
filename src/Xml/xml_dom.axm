@@ -1,0 +1,61 @@
+; AXIOM BCL: Xml - xml_dom (split from xml.axm)
+
+(use str [chars join parse_int ord chr starts_with?])
+(use coll [len slice append push! keys map])
+
+; ---------------------------------------------------------------------
+; DOM queries
+; ---------------------------------------------------------------------
+(defn xml_node_count (nodes (Vec (Tuple Str Str Str Str Int))) -> Int
+  (len nodes))
+
+(defn xml_kind (nodes (Vec (Tuple Str Str Str Str Int))) (i Int) -> Str
+  (at (at nodes i) 0))
+
+(defn xml_name (nodes (Vec (Tuple Str Str Str Str Int))) (i Int) -> Str
+  (at (at nodes i) 1))
+
+(defn xml_text (nodes (Vec (Tuple Str Str Str Str Int))) (i Int) -> Str
+  (at (at nodes i) 2))
+
+(defn xml_attrs (nodes (Vec (Tuple Str Str Str Str Int))) (i Int) -> Str
+  (at (at nodes i) 3))
+
+(defn xml_parent (nodes (Vec (Tuple Str Str Str Str Int))) (i Int) -> Int
+  (at (at nodes i) 4))
+
+(defn xml_child_indices (nodes (Vec (Tuple Str Str Str Str Int))) (parent Int) -> (Vec Int)
+  (let ((out (Vec Int) (vec)))
+    (for (idx (range 1 (len nodes)))
+      (if (= (xml_parent nodes idx) parent)
+          (push! out idx)
+          ()))
+    out))
+
+(defn xml_child_count (nodes (Vec (Tuple Str Str Str Str Int))) (parent Int) -> Int
+  (len (xml_child_indices nodes parent)))
+
+(defn xml_child_at (nodes (Vec (Tuple Str Str Str Str Int))) (parent Int) (k Int) -> (Opt Int)
+  (let ((kids (xml_child_indices nodes parent)))
+    (if (and (>= k 0) (< k (len kids)))
+        (Some (at kids k))
+        xml_none_int)))
+
+(defn xml_attr (nodes (Vec (Tuple Str Str Str Str Int))) (i Int) (key Str) -> (Opt Str)
+  (let ((attrs (xml_attrs nodes i))
+        (cs (chars attrs))
+        (n (len cs))
+        (needle (append " " (append key "=\"")))
+        (nlen (len needle)))
+    (loop ((k 0))
+      (if (> (+ k nlen) n)
+          xml_none_str
+          (if (xml_matches_at cs n k needle)
+              (let ((start (+ k nlen)))
+                (loop ((j start))
+                  (if (>= j n)
+                      (Some (xml_chars_to_str cs start j))
+                      (if (= (at cs j) (chr 34))
+                          (Some (xml_chars_to_str cs start j))
+                          (recur (+ j 1))))))
+              (recur (+ k 1)))))))

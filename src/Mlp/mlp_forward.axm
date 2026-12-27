@@ -1,0 +1,44 @@
+; AXIOM BCL: Mlp - mlp_forward (split from mlp.axm)
+
+(use coll [vec len push! range])
+(use math [sqrt exp log abs])
+
+(defn mlp_forward_cache (model (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) Int)) (x (Tuple (Vec Int) (Vec F64)))
+  -> (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)))
+  (let ((sx (tensor_f64_shape x)))
+    (when (not (= (len sx) 2))
+      (panic "mlp_forward: x must have rank 2 [batch, in_dim]"))
+    (when (= (at sx 0) 0)
+      (panic "mlp_forward: batch must be non-empty"))
+    (let ((w1 (mlp_w1 model))
+          (b1 (mlp_b1 model))
+          (w2 (mlp_w2 model))
+          (b2 (mlp_b2 model))
+          (act (mlp_hidden_act model)))
+      (let ((z1 (tensor_f64_add (tensor_f64_matmul x w1) b1)))
+        (let ((a1 (mlp_apply_hidden z1 act)))
+          (let ((logits (tensor_f64_add (tensor_f64_matmul a1 w2) b2)))
+            (let ((probs (tensor_f64_softmax logits)))
+              (tuple a1 logits probs))))))))
+
+(defn mlp_predict_proba (model (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) Int)) (x (Tuple (Vec Int) (Vec F64))) -> (Tuple (Vec Int) (Vec F64))
+  (at (mlp_forward_cache model x) 2))
+
+(defn mlp_forward_logits (model (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) Int)) (x (Tuple (Vec Int) (Vec F64))) -> (Tuple (Vec Int) (Vec F64))
+  (at (mlp_forward_cache model x) 1))
+
+; ---------------------------------------------------------------------
+; Labels, loss
+; ---------------------------------------------------------------------
+(defn mlp_one_hot (labels (Vec Int)) (classes Int) -> (Tuple (Vec Int) (Vec F64))
+  (when (< classes 1)
+    (panic "mlp_one_hot: classes must be positive"))
+  (let ((n (len labels))
+        (flat (Vec F64) (vec)))
+    (for (i (range 0 n))
+      (let ((lbl (at labels i)))
+        (when (or (< lbl 0) (>= lbl classes))
+          (panic "mlp_one_hot: label out of range"))
+        (for (c (range 0 classes))
+          (push! flat (if (= c lbl) 1.0 0.0)))))
+    (tensor_f64_new [n classes] flat)))

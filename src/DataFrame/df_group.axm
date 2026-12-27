@@ -1,0 +1,31 @@
+; AXIOM BCL: DataFrame - df_group (split from dataframe.axm)
+
+(use coll [vec len push! slice append])
+(use str [str fmt])
+
+; ---------------------------------------------------------------------
+; Grouping / summarization
+; ---------------------------------------------------------------------
+(defn df_group_count (df (Tuple (Vec Str) (Vec (Vec Str)))) (col Int) -> (Tuple (Vec Str) (Vec (Vec Str)))
+  (when (or (< col 0) (>= col (df_ncol df)))
+    (panic (fmt "df_group_count: column index {} out of range" col)))
+  (let ((headers (at df 0))
+        (group_rows (group_by (fn (row) (at row col)) (at df 1))))
+    (let ((new_headers [ (at headers col) "count" ])
+          (new_rows (for_collect (k (keys group_rows))
+                      [ k (str (len (at group_rows k))) ])))
+      (df_new new_headers new_rows))))
+
+(defn df_group_mean_f64 (df (Tuple (Vec Str) (Vec (Vec Str)))) (group_col Int) (value_col Int) -> (Tuple (Vec Str) (Vec (Vec Str)))
+  (when (or (< group_col 0) (>= group_col (df_ncol df)))
+    (panic (fmt "df_group_mean_f64: group column index {} out of range" group_col)))
+  (when (or (< value_col 0) (>= value_col (df_ncol df)))
+    (panic (fmt "df_group_mean_f64: value column index {} out of range" value_col)))
+  (let ((headers (at df 0))
+        (group_rows (group_by (fn (row) (at row group_col)) (at df 1))))
+    (let ((new_headers [ (at headers group_col) "mean" ])
+          (new_rows (for_collect (k (keys group_rows))
+                      (let ((vals (map (fn (row) (df_parse_f64_or_panic (at row value_col)))
+                                       (at group_rows k))))
+                        [ k (str (/ (sum vals) (toF64 (len vals)))) ]))))
+      (df_new new_headers new_rows))))

@@ -1,0 +1,67 @@
+; AXIOM BCL: DebugAudit - audit_record (split from debug_audit.axm)
+
+(use str [chars join parse_int parse_f64 ord chr])
+(use coll [len slice append push! keys values map])
+(use io [eprintln read_file write_file])
+
+; ---------------------------------------------------------------------
+; Internal helpers
+; ---------------------------------------------------------------------
+(defn audit_truncate (text Str) -> Str
+  (if (> (len text) audit_max_value_len)
+      (append (slice text 0 audit_max_value_len) "...")
+      text))
+
+(defn audit_add_record (kind Str) (level Str) (expression Str) (message Str)
+                        (sourceFile Str) (line Int) (member Str) (elapsedMs F64) (succeeded Bool) -> Unit
+  (let ((pairs (Vec (Tuple Str Str)) (vec))
+        (ex (if (= expression "") "<unknown>" expression))
+        (file (if (= sourceFile "") "<unknown>" sourceFile))
+        (mb (if (= member "") "<unknown>" member))
+        (ln (if (< line 0) -1 line)))
+    (push! pairs (tuple "time" (json_string (str (now_ms)))))
+    (push! pairs (tuple "kind" (json_string kind)))
+    (push! pairs (tuple "level" (json_string level)))
+    (push! pairs (tuple "expression" (json_string ex)))
+    (push! pairs (tuple "message" (json_string message)))
+    (push! pairs (tuple "sourceFile" (json_string file)))
+    (push! pairs (tuple "line" (json_int ln)))
+    (push! pairs (tuple "member" (json_string mb)))
+    (push! pairs (tuple "threadId" (json_int 0)))
+    (push! pairs (tuple "elapsedMs" (json_f64 elapsedMs)))
+    (push! pairs (tuple "succeeded" (json_bool succeeded)))
+    (let ((rec (json_object_from_pairs pairs)))
+      (push! (at audit_records) rec)
+      (if (> (len (at audit_records)) (at audit_max_events))
+          (set! (at audit_records)
+                (slice (at audit_records)
+                       (- (len (at audit_records)) (at audit_max_events))
+                       (len (at audit_records))))
+          ())
+      (if (= kind "Assertion")
+          (let ()
+            (set! (at audit_failure_count) (+ (at audit_failure_count) 1))
+            (set! (at audit_last_failure) rec)
+            (eprintln (fmt "[audit] {}" message))
+            ())
+          ()))))
+
+(defn audit_failure_of (expr Str) (msg Str) -> Str
+  (let ((ex (if (= expr "") "<unknown>" expr)))
+    (if (= msg "")
+        (fmt "Assertion failed: {}" ex)
+        (fmt "{} ({})" msg ex))))
+
+(defn audit_report_failure (expr Str) (msg Str) (sourceFile Str) (line Int) (member Str) (throwNow Bool) -> Bool
+  (let ((message (audit_failure_of expr msg)))
+    (audit_add_record "Assertion" "wrn" expr message sourceFile line member 0.0 false)
+    (if (or throwNow (at audit_throw_on_failure))
+        (panic message)
+        false)))
+
+(defn audit_capture_str (name Str) (value Str) -> Unit
+  (if (= name "")
+      ()
+      (let ((m (at audit_captures)))
+        (set! (at m name) (json_quote (audit_truncate value)))
+        ())))

@@ -1,0 +1,33 @@
+; AXIOM BCL: Csv - csv_constants (split from csv.axm)
+; AXIOM BCL: CSV table reading and writing (AXIOM-only static library).
+;
+; Public API (exported by Csv.axproj):
+;   csv_parse(text)                 -> (Vec (Vec Str))       RFC 4180 style parser (comma, quotes, CRLF/LF)
+;   csv_parse_delim(text, delim)    -> (Vec (Vec Str))       parser with a custom delimiter Char
+;   csv_encode(rows)                -> Str                   serialize table (LF line endings, trailing LF)
+;   csv_encode_delim(rows, delim)   -> Str                   serialize with a custom delimiter Char
+;   csv_read_file(path)             -> (Vec (Vec Str))       read + parse a CSV file
+;   csv_read_file_delim(path, delim)-> (Vec (Vec Str))
+;   csv_write_file(path, rows)      -> Unit                  encode + write a CSV file
+;   csv_write_file_delim(path, rows, delim) -> Unit
+;   csv_escape_field(field, delim)  -> Str                   quote one field when needed
+;   csv_row_count(rows)             -> Int
+;   csv_col_count(rows)             -> Int
+;   csv_is_rectangular(rows)        -> Bool
+;   csv_header(rows)                -> (Vec Str)             first row (or empty Vec)
+;   csv_data_rows(rows)             -> (Vec (Vec Str))       rows without the header row
+;   csv_row(rows, index)            -> (Vec Str)             row by 0-based index
+;   csv_cell(rows, row, col)        -> Str
+;   csv_column(rows, col)           -> (Vec Str)
+;   csv_column_index(rows, name)    -> Int                   header column index or -1
+
+(use io [read_file write_file])
+(use str [str chars join])
+
+(def csv_quote_char Char (chr 34))
+
+(def csv_comma_char Char (chr 44))
+
+(def csv_cr_char Char (chr 13))
+
+(def csv_lf_char Char (chr 10))

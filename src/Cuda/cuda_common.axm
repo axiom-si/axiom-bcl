@@ -1,0 +1,65 @@
+; AXIOM BCL: Cuda - cuda_common (split from cuda.axm)
+
+(defn cuda_shape_size (shape (Vec Int)) -> Int
+  (loop ((d 0) (acc 1))
+    (if (= d (len shape))
+        acc
+        (recur (+ d 1) (* acc (at shape d))))))
+
+(defn cuda_grid (work Int) -> Int
+  (div (+ work 255) 256))
+
+(defn cuda_flat_f64_2 (a (Vec F64)) (b (Vec F64)) -> (Vec F64)
+  (let ((out (Vec F64) (vec)))
+    (for (x a) (push! out x))
+    (for (x b) (push! out x))
+    out))
+
+(defn cuda_flat_f32_2 (a (Vec F32)) (b (Vec F32)) -> (Vec F32)
+  (let ((out (Vec F32) (vec)))
+    (for (x a) (push! out x))
+    (for (x b) (push! out x))
+    out))
+
+(defn cuda_validate_binary (shape (Vec Int)) (a_strides (Vec Int)) (b_strides (Vec Int))
+                              (a_len Int) (b_len Int) -> Unit
+  (let ((rank (len shape)))
+    (loop ((d 0) (max_a 0) (max_b 0))
+      (if (< d rank)
+          (let ((dim (at shape d))
+                (sa (at a_strides d))
+                (sb (at b_strides d)))
+            (when (or (<= dim 0) (< sa 0) (< sb 0))
+              (panic "cuda: invalid shape or negative broadcast stride"))
+            (recur (+ d 1)
+                   (+ max_a (* (- dim 1) sa))
+                   (+ max_b (* (- dim 1) sb))))
+          (when (or (>= max_a a_len) (>= max_b b_len))
+            (panic "cuda: broadcast strides address outside an input vector"))))))
+
+(defn cuda_f64_launch (kernel Str) (work Int) (inputs (Vec F64)) (in_lens (Vec Int))
+                         (output (Vec F64)) (out_lens (Vec Int))
+                         (ints (Vec Int)) (floats (Vec F64)) -> Unit
+  (when (> work 0)
+    (cuda_check (__cuda_launch (cuda_module) kernel (cuda_grid work) 1 1 256 1 1 0 0
+                               inputs in_lens output out_lens ints floats))))
+
+(defn cuda_f32_launch (kernel Str) (work Int) (inputs (Vec F32)) (in_lens (Vec Int))
+                         (output (Vec F32)) (out_lens (Vec Int))
+                         (ints (Vec Int)) (floats (Vec F64)) -> Unit
+  (when (> work 0)
+    (cuda_check (__cuda_launch (cuda_module) kernel (cuda_grid work) 1 1 256 1 1 0 0
+                               inputs in_lens output out_lens ints floats))))
+
+; Launch wrappers with an explicit grid size (full reductions use one thread).
+(defn cuda_f64_launch1 (kernel Str) (inputs (Vec F64)) (in_lens (Vec Int))
+                          (output (Vec F64)) (out_lens (Vec Int))
+                          (ints (Vec Int)) (floats (Vec F64)) -> Unit
+  (cuda_check (__cuda_launch (cuda_module) kernel 1 1 1 1 1 1 0 0
+                             inputs in_lens output out_lens ints floats)))
+
+(defn cuda_f32_launch1 (kernel Str) (inputs (Vec F32)) (in_lens (Vec Int))
+                          (output (Vec F32)) (out_lens (Vec Int))
+                          (ints (Vec Int)) (floats (Vec F64)) -> Unit
+  (cuda_check (__cuda_launch (cuda_module) kernel 1 1 1 1 1 1 0 0
+                             inputs in_lens output out_lens ints floats)))

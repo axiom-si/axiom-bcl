@@ -1,0 +1,84 @@
+; AXIOM BCL: T5 - t5_model (split from t5.axm)
+; AXIOM BCL: T5 encoder-decoder model (one encoder + one decoder block).
+;
+; T5Model = (Tuple params vocab_size d_model heads d_ff max_len num_buckets max_distance)
+; params layout (Vec F64Tensor):
+;   0 shared_embedding [vocab, d_model]
+;   encoder: 1 Wq, 2 Wk, 3 Wv, 4 Wo, 5 rel_bias[heads,buckets],
+;            6 norm1_g, 7 wi0, 8 wi1, 9 wo, 10 norm2_g
+;   decoder: 11 self-Wq, 12 self-Wk, 13 self-Wv, 14 self-Wo, 15 self-rel_bias,
+;            16 norm1_g, 17 cross-Wq, 18 cross-Wk, 19 cross-Wv, 20 cross-Wo,
+;            21 cross-rel_bias, 22 norm2_g, 23 wi0, 24 wi1, 25 wo, 26 norm3_g
+;   27 final_norm_g
+; No biases; relative position bias is bucketed and shared per head.
+
+(use coll [vec len push! range])
+(use math [sqrt abs log exp tanh])
+
+(defn t5_rng_next (state Int) -> (Tuple Int Int)
+  (let ((ns (mod (+ (* state 1103515245) 12345) 2147483648)))
+    (tuple ns (div ns 65536))))
+
+(defn t5_rand_matrix (rows Int) (cols Int) (limit F64) (state Int)
+  -> (Tuple (Tuple (Vec Int) (Vec F64)) Int)
+  (let ((flat (Vec F64) (vec)))
+    (let ((s (loop ((i 0) (st (mod state 2147483648)))
+               (if (= i (* rows cols)) st
+                   (let ((nxt (t5_rng_next st)))
+                     (let ((u (- (* (/ (toF64 (at nxt 1)) 32768.0) 2.0) 1.0)))
+                       (push! flat (* limit u))
+                       (recur (+ i 1) (at nxt 0))))))))
+      (tuple (tensor_f64_new [rows cols] flat) s))))
+
+(defn t5_add_rand (ps (Vec (Tuple (Vec Int) (Vec F64)))) (rows Int) (cols Int) (limit F64) (state (Ref Int)) -> Unit
+  (let ((r (t5_rand_matrix rows cols limit (at state))))
+    (push! ps (at r 0))
+    (set! (at state) (at r 1))))
+
+(defn t5_model_init (vocab_size Int) (d_model Int) (d_ff Int) (heads Int) (max_len Int) (num_buckets Int) (max_distance Int) (seed Int)
+  -> (Tuple (Vec (Tuple (Vec Int) (Vec F64))) Int Int Int Int Int Int Int)
+  (when (or (<= vocab_size 0) (<= d_model 0) (<= d_ff 0) (<= heads 0) (<= max_len 0) (<= num_buckets 1) (<= max_distance 1))
+    (panic "t5_model_init: dimensions must be positive (num_buckets/max_distance > 1)"))
+  (when (not (= (mod d_model heads) 0))
+    (panic "t5_model_init: d_model must be divisible by heads"))
+  (let ((le (sqrt (/ 6.0 (toF64 (+ vocab_size d_model)))))
+        (la (sqrt (/ 6.0 (toF64 (+ d_model d_model)))))
+        (lf (sqrt (/ 6.0 (toF64 (+ d_model d_ff)))))
+        (lb (sqrt (/ 6.0 (toF64 (+ heads num_buckets)))))
+        (ps (Vec (Tuple (Vec Int) (Vec F64))) (vec))
+        (state (Ref Int) (ref seed)))
+    (t5_add_rand ps vocab_size d_model le state)
+    (for (k (range 0 4)) (t5_add_rand ps d_model d_model la state))
+    (t5_add_rand ps heads num_buckets lb state)
+    (push! ps (tensor_f64_ones [d_model]))
+    (t5_add_rand ps d_model d_ff lf state)
+    (t5_add_rand ps d_model d_ff lf state)
+    (t5_add_rand ps d_ff d_model lf state)
+    (push! ps (tensor_f64_ones [d_model]))
+    (for (k (range 0 4)) (t5_add_rand ps d_model d_model la state))
+    (t5_add_rand ps heads num_buckets lb state)
+    (push! ps (tensor_f64_ones [d_model]))
+    (for (k (range 0 4)) (t5_add_rand ps d_model d_model la state))
+    (t5_add_rand ps heads num_buckets lb state)
+    (push! ps (tensor_f64_ones [d_model]))
+    (t5_add_rand ps d_model d_ff lf state)
+    (t5_add_rand ps d_model d_ff lf state)
+    (t5_add_rand ps d_ff d_model lf state)
+    (push! ps (tensor_f64_ones [d_model]))
+    (push! ps (tensor_f64_ones [d_model]))
+    (tuple ps vocab_size d_model heads d_ff max_len num_buckets max_distance)))
+
+(defn t5_vocab_size (m (Tuple (Vec (Tuple (Vec Int) (Vec F64))) Int Int Int Int Int Int Int)) -> Int
+  (at m 1))
+
+(defn t5_d_model (m (Tuple (Vec (Tuple (Vec Int) (Vec F64))) Int Int Int Int Int Int Int)) -> Int
+  (at m 2))
+
+(defn t5_heads (m (Tuple (Vec (Tuple (Vec Int) (Vec F64))) Int Int Int Int Int Int Int)) -> Int
+  (at m 3))
+
+(defn t5_d_ff (m (Tuple (Vec (Tuple (Vec Int) (Vec F64))) Int Int Int Int Int Int Int)) -> Int
+  (at m 4))
+
+(defn t5_max_len (m (Tuple (Vec (Tuple (Vec Int) (Vec F64))) Int Int Int Int Int Int Int)) -> Int
+  (at m 5))

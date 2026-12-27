@@ -1,0 +1,116 @@
+; AXIOM BCL: Tsne - tsne_affinity (split from tsne.axm)
+; AXIOM BCL: t-SNE dimensionality reduction built on Axiom.BCL.Tensor.
+;
+; Pipeline:
+;   1. tsne_pairwise_d2(x): tensor-broadcast pairwise squared Euclidean distances [n n].
+;   2. tsne_affinities(d2, perplexity): for each point i, find Gaussian precision beta_i
+;      via binary search so the conditional distribution p_{j|i} ~ exp(-beta_i d2_ij)
+;      has entropy log(perplexity); symmetrize P_ij = (p_{j|i} + p_{i|j}) / (2n).
+;   3. tsne_fit_tensor(x, perplexity, max_iters, learning_rate, seed):
+;      initialize Y [n 2] deterministically (LCG uniform in [-1e-4, 1e-4]),
+;      minimize KL(P || Q) where Q_ij ~ (1 + ||y_i-y_j||^2)^(-1),
+;      with early exaggeration 12 (first third of iterations, momentum 0.5),
+;      then exaggeration 1 and momentum 0.8; gradient:
+;        dC/dy_i = 4 * sum_j (p_ij*exag - q_ij) * w_ij * (y_i - y_j),
+;        w_ij = (1 + d2_ij)^(-1), q_ij = w_ij / Z, Z = sum_{a<b} w_ab.
+;   Result = (Tuple (Vec F64) F64) = (embedding flat [n*2], final KL divergence).
+;
+; Traps (panic): invalid ranks/shapes, n < 2, invalid perplexity (must satisfy
+; 0 < perplexity < n-1), max_iters < 1, learning_rate <= 0, length mismatch.
+
+(use coll [vec len push! range])
+(use math [sqrt exp log abs])
+
+; ---------------------------------------------------------------------
+; Tensor pairwise distances and perplexity-calibrated affinities
+; ---------------------------------------------------------------------
+(defn tsne_pairwise_d2 (x (Tuple (Vec Int) (Vec F64))) -> (Tuple (Vec Int) (Vec F64))
+  (let ((sx (tensor_f64_shape x)))
+    (when (not (= (len sx) 2))
+      (panic "tsne_pairwise_d2: x must have rank 2 [n d]"))
+    (let ((n (at sx 0))
+          (d (at sx 1)))
+      (when (or (< n 1) (< d 1))
+        (panic "tsne_pairwise_d2: dimensions must be positive"))
+      (let ((a (tensor_f64_reshape x [n 1 d]))
+            (b (tensor_f64_reshape x [1 n d])))
+        (let ((diff (tensor_f64_sub a b)))
+          (tensor_f64_sum_axis (tensor_f64_square diff) 2))))))
+
+(defn tsne_row_entropy (d2flat (Vec F64)) (n Int) (row Int) (beta F64) (min_d F64) -> F64
+  (let ((acc (loop ((j 0) (sw 0.0) (sd 0.0))
+               (if (= j n)
+                   (tuple sw sd)
+                   (if (= j row)
+                       (recur (+ j 1) sw sd)
+                       (let ((v (- (at d2flat (+ (* row n) j)) min_d)))
+                         (let ((w (exp (- (* beta v)))))
+                           (recur (+ j 1) (+ sw w) (+ sd (* w v))))))))))
+    (let ((sw (at acc 0))
+          (sd (at acc 1)))
+      (+ (log sw) (* beta (/ sd sw))))))
+
+(defn tsne_affinities (d2 (Tuple (Vec Int) (Vec F64))) (perplexity F64) -> (Tuple (Vec Int) (Vec F64))
+  (let ((sd (tensor_f64_shape d2)))
+    (when (not (= (len sd) 2))
+      (panic "tsne_affinities: d2 must have rank 2 [n n]"))
+    (let ((n (at sd 0))
+          (m (at sd 1)))
+      (when (not (= n m))
+        (panic "tsne_affinities: d2 must be square"))
+      (when (< n 2)
+        (panic "tsne_affinities: n must be at least 2"))
+      (when (or (<= perplexity 0.0) (>= perplexity (toF64 (- n 1))))
+        (panic "tsne_affinities: perplexity must satisfy 0 < perplexity < n-1"))
+      (let ((target (log perplexity))
+            (d2flat (tensor_f64_to_vec d2))
+            (pcond (Vec F64) (vec (* n n) 0.0)))
+        (for (i (range 0 n))
+          (let ((min_d (loop ((j 0) (md 1.0e300))
+                         (if (= j n)
+                             md
+                             (if (= j i)
+                                 (recur (+ j 1) md)
+                                 (let ((v (at d2flat (+ (* i n) j))))
+                                   (recur (+ j 1) (if (< v md) v md))))))))
+            (let ((beta_final (loop ((it 0) (low 0.0) (high -1.0) (beta 1.0))
+                                (if (>= it 100)
+                                    beta
+                                    (let ((h (tsne_row_entropy d2flat n i beta min_d)))
+                                      (let ((diff (- h target)))
+                                        (if (< (abs diff) 1.0e-5)
+                                            beta
+                                            (if (> diff 0.0)
+                                                (let ((new_low beta))
+                                                  (if (< high 0.0)
+                                                      (recur (+ it 1) new_low high (* beta 2.0))
+                                                      (recur (+ it 1) new_low high (/ (+ new_low high) 2.0))))
+                                                (let ((new_high beta))
+                                                  (recur (+ it 1) low new_high (/ (+ low new_high) 2.0)))))))))))
+              (let ((sw (loop ((j 0) (acc 0.0))
+                           (if (= j n)
+                               acc
+                               (if (= j i)
+                                   (recur (+ j 1) acc)
+                                   (let ((v (- (at d2flat (+ (* i n) j)) min_d)))
+                                     (recur (+ j 1) (+ acc (exp (- (* beta_final v)))))))))))
+                (for (j (range 0 n))
+                  (when (!= j i)
+                    (let ((v (- (at d2flat (+ (* i n) j)) min_d)))
+                      (set! (at pcond (+ (* i n) j)) (/ (exp (- (* beta_final v))) sw)))))))))
+        (let ((sym (Vec F64) (vec (* n n) 0.0))
+              (scale (/ 1.0 (* 2.0 (toF64 n)))))
+          (for (i (range 0 n))
+            (for (j (range 0 n))
+              (when (< i j)
+                (let ((p (* scale (+ (at pcond (+ (* i n) j)) (at pcond (+ (* j n) i))))))
+                  (set! (at sym (+ (* i n) j)) p)
+                  (set! (at sym (+ (* j n) i)) p)))))
+          (tensor_f64_new [n n] sym))))))
+
+; ---------------------------------------------------------------------
+; KL divergence and t-SNE optimization
+; ---------------------------------------------------------------------
+(defn tsne_rng_next (state Int) -> (Tuple Int Int)
+  (let ((ns (mod (+ (* state 1103515245) 12345) 2147483648)))
+    (tuple ns (div ns 65536))))

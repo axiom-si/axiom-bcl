@@ -1,0 +1,78 @@
+; AXIOM BCL: CommandLine - cli_query (split from command_line.axm)
+
+(use str [str chars join parse_int parse_f64 trim])
+(use coll [len get keys push! slice append])
+
+(defn cli_name (cli (Map Str Str)) -> Str
+  (cli_p_get_str cli "__name"))
+
+(defn cli_raw (cli (Map Str Str)) -> Str
+  (cli_p_get_str cli "__raw"))
+
+(defn cli_tokens (cli (Map Str Str)) -> (Vec Str)
+  (let ((n (cli_p_count cli "__ntokens"))
+        (out (Vec Str) (vec)))
+    (loop ((i 0))
+      (if (>= i n)
+          out
+          (let ()
+            (push! out (cli_p_get_str cli (append "__token:" (str i))))
+            (recur (+ i 1)))))))
+
+(defn cli_params (cli (Map Str Str)) -> (Vec Str)
+  (let ((tokens (cli_tokens cli)))
+    (if (<= (len tokens) 1)
+        (let ((empty (Vec Str) (vec))) empty)
+        (slice tokens 1 (len tokens)))))
+
+(defn cli_param_names (cli (Map Str Str)) -> (Vec Str)
+  (let ((n (cli_p_count cli "__nparams"))
+        (out (Vec Str) (vec)))
+    (loop ((i 0))
+      (if (>= i n)
+          out
+          (let ()
+            (push! out (cli_p_get_str cli (append "__pkey:" (str i))))
+            (recur (+ i 1)))))))
+
+(defn cli_bool_flags (cli (Map Str Str)) -> (Vec Str)
+  (let ((n (cli_p_count cli "__nflags"))
+        (out (Vec Str) (vec)))
+    (loop ((i 0))
+      (if (>= i n)
+          out
+          (let ()
+            (push! out (cli_p_get_str cli (append "__flag:" (str i))))
+            (recur (+ i 1)))))))
+
+(defn cli_single_value (cli (Map Str Str)) -> Str
+  (cli_p_get_str cli "__single"))
+
+(defn cli_has_param (cli (Map Str Str)) (name Str) -> Bool
+  (>= (cli_p_kv_index cli "__pkey:" "__nparams" name) 0))
+
+(defn cli_has_flag (cli (Map Str Str)) (name Str) -> Bool
+  (>= (cli_p_kv_index cli "__flag:" "__nflags" name) 0))
+
+(defn cli_has (cli (Map Str Str)) (name Str) -> Bool
+  (or (cli_has_param cli name) (cli_has_flag cli name)))
+
+(defn cli_p_value_only (cli (Map Str Str)) (name Str) -> Str
+  (let ((idx (cli_p_kv_index cli "__pkey:" "__nparams" name)))
+    (if (>= idx 0)
+        (cli_p_interpolate cli (cli_p_get_str cli (append "__pval:" (str idx))))
+        "")))
+
+(defn cli_get (cli (Map Str Str)) (name Str) -> Str
+  (let ((idx (cli_p_kv_index cli "__pkey:" "__nparams" name)))
+    (if (>= idx 0)
+        (cli_p_interpolate cli (cli_p_get_str cli (append "__pval:" (str idx))))
+        (if (cli_has_flag cli name) "TRUE" ""))))
+
+(defn cli_get_or (cli (Map Str Str)) (name Str) (default Str) -> Str
+  (if (cli_has cli name) (cli_get cli name) default))
+
+(defn cli_require (cli (Map Str Str)) (name Str) -> Str
+  (if (not (cli_has cli name))
+      (panic (fmt "missing the required argument({}) inside your commandline input!" name))
+      (cli_get cli name)))

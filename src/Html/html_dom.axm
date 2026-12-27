@@ -1,0 +1,61 @@
+; AXIOM BCL: Html - html_dom (split from html.axm)
+
+(use str [chars join parse_int ord chr starts_with?])
+(use coll [len slice append push! keys map])
+
+; ---------------------------------------------------------------------
+; DOM queries
+; ---------------------------------------------------------------------
+(defn html_node_count (nodes (Vec (Tuple Str Str Str Str Int))) -> Int
+  (len nodes))
+
+(defn html_kind (nodes (Vec (Tuple Str Str Str Str Int))) (i Int) -> Str
+  (at (at nodes i) 0))
+
+(defn html_tag (nodes (Vec (Tuple Str Str Str Str Int))) (i Int) -> Str
+  (at (at nodes i) 1))
+
+(defn html_text (nodes (Vec (Tuple Str Str Str Str Int))) (i Int) -> Str
+  (at (at nodes i) 2))
+
+(defn html_attrs (nodes (Vec (Tuple Str Str Str Str Int))) (i Int) -> Str
+  (at (at nodes i) 3))
+
+(defn html_parent (nodes (Vec (Tuple Str Str Str Str Int))) (i Int) -> Int
+  (at (at nodes i) 4))
+
+(defn html_child_indices (nodes (Vec (Tuple Str Str Str Str Int))) (parent Int) -> (Vec Int)
+  (let ((out (Vec Int) (vec)))
+    (for (idx (range 1 (len nodes)))
+      (if (= (html_parent nodes idx) parent)
+          (push! out idx)
+          ()))
+    out))
+
+(defn html_child_count (nodes (Vec (Tuple Str Str Str Str Int))) (parent Int) -> Int
+  (len (html_child_indices nodes parent)))
+
+(defn html_child_at (nodes (Vec (Tuple Str Str Str Str Int))) (parent Int) (k Int) -> (Opt Int)
+  (let ((kids (html_child_indices nodes parent)))
+    (if (and (>= k 0) (< k (len kids)))
+        (Some (at kids k))
+        html_none_int)))
+
+(defn html_attr (nodes (Vec (Tuple Str Str Str Str Int))) (i Int) (key Str) -> (Opt Str)
+  (let ((attrs (html_attrs nodes i))
+        (cs (chars attrs))
+        (n (len cs))
+        (needle (append " " (append key "=\"")))
+        (nlen (len needle)))
+    (loop ((k 0))
+      (if (> (+ k nlen) n)
+          html_none_str
+          (if (html_matches_at cs n k needle)
+              (let ((start (+ k nlen)))
+                (loop ((j start))
+                  (if (>= j n)
+                      (Some (html_chars_to_str cs start j))
+                      (if (= (at cs j) (chr 34))
+                          (Some (html_chars_to_str cs start j))
+                          (recur (+ j 1))))))
+              (recur (+ k 1)))))))

@@ -1,0 +1,98 @@
+; AXIOM BCL: Nmf - nmf_core (split from nmf.axm)
+; AXIOM BCL: Non-negative Matrix Factorization (NMF) library built on Axiom.BCL.Tensor.
+;
+; Minimizes the Frobenius objective
+;   L(W, H) = 0.5 * || V - W H ||_F^2,   V [m n] >= 0, W [m k] >= 0, H [k n] >= 0
+; with Lee-Seung multiplicative update rules:
+;   H <- H * (W^T V) / (W^T W H + eps)
+;   W <- W * (V H^T) / (W H H^T + eps)
+; Initialization is deterministic (LCG seeded by the caller, scaled by
+; sqrt(mean(V) / k)), so identical inputs/parameters/seed yield identical factors.
+;
+; Result tuple of fit: (W_flat [m*k], H_flat [k*n], final_loss F64, iterations Int).
+; Tensor wrappers return (W_tensor [m k], H_tensor [k n], final_loss, iterations).
+;
+; Traps (panic): invalid ranks/shapes, non-positive dimensions, max_iters < 1,
+; negative input entries, length mismatches.
+
+(use coll [vec len push! slice range])
+(use math [sqrt abs])
+
+; ---------------------------------------------------------------------
+; Deterministic PRNG (LCG modulo 2^31)
+; ---------------------------------------------------------------------
+(defn nmf_rng_next (state Int) -> (Tuple Int Int)
+  (let ((ns (mod (+ (* state 1103515245) 12345) 2147483648)))
+    (tuple ns (div ns 65536))))
+
+; ---------------------------------------------------------------------
+; Validation / initialization
+; ---------------------------------------------------------------------
+(defn nmf_require_nonneg (v (Vec F64)) (m Int) (n Int) -> Unit
+  (for (i (range 0 (len v)))
+    (when (< (at v i) 0.0)
+      (panic "nmf: input matrix must be non-negative")))
+  (when (not (= (len v) (* m n)))
+    (panic (fmt "nmf: input length {} does not match m*n {}" (len v) (* m n)))))
+
+(defn nmf_init_flat (v (Vec F64)) (m Int) (n Int) (k Int) (seed Int)
+      -> (Tuple (Vec F64) (Vec F64))
+  (let ((sumv (loop ((i 0) (acc 0.0))
+                 (if (= i (len v))
+                     acc
+                     (recur (+ i 1) (+ acc (at v i)))))))
+    (let ((meanv (/ sumv (toF64 (* m n)))))
+      (let ((raw_scale (sqrt (/ (if (> meanv 1.0e-12) meanv 1.0) (toF64 k)))))
+        (let ((scale (if (> raw_scale 1.0e-6) raw_scale 1.0)))
+          (let ((w (Vec F64) (vec (* m k) 0.0))
+                (h (Vec F64) (vec (* k n) 0.0)))
+            (let ((st (loop ((i 0) (s (mod (+ seed 1) 2147483648)))
+                        (if (= i (* m k))
+                            s
+                            (let ((r (nmf_rng_next s)))
+                              (set! (at w i) (* scale (+ 0.5 (* 0.5 (/ (toF64 (at r 1)) 32768.0)))))
+                              (recur (+ i 1) (at r 0)))))))
+              (loop ((i 0) (s st))
+                (if (= i (* k n))
+                    (tuple w h)
+                    (let ((r (nmf_rng_next s)))
+                      (set! (at h i) (* scale (+ 0.5 (* 0.5 (/ (toF64 (at r 1)) 32768.0)))))
+                      (recur (+ i 1) (at r 0))))))))))))
+
+; ---------------------------------------------------------------------
+; Objective / reconstruction
+; ---------------------------------------------------------------------
+(defn nmf_loss_flat (v (Vec F64)) (w (Vec F64)) (h (Vec F64)) (m Int) (n Int) (k Int) -> F64
+  (let ((acc (loop ((i 0) (a 0.0))
+               (if (= i m)
+                   a
+                   (recur (+ i 1)
+                          (loop ((j 0) (b a))
+                            (if (= j n)
+                                b
+                                (let ((s (loop ((p 0) (sp 0.0))
+                                           (if (= p k)
+                                               sp
+                                               (recur (+ p 1)
+                                                      (+ sp (* (at w (+ (* i k) p))
+                                                               (at h (+ (* p n) j)))))))))
+                                  (let ((d (- (at v (+ (* i n) j)) s)))
+                                    (recur (+ j 1) (+ b (* d d))))))))))))
+    (* 0.5 acc)))
+
+(defn nmf_reconstruct_flat (w (Vec F64)) (h (Vec F64)) (m Int) (n Int) (k Int) -> (Vec F64)
+  (when (not (= (len w) (* m k)))
+    (panic (fmt "nmf_reconstruct: W length {} does not match m*k {}" (len w) (* m k))))
+  (when (not (= (len h) (* k n)))
+    (panic (fmt "nmf_reconstruct: H length {} does not match k*n {}" (len h) (* k n))))
+  (let ((out (Vec F64) (vec (* m n) 0.0)))
+    (for (i (range 0 m))
+      (for (j (range 0 n))
+        (let ((s (loop ((p 0) (sp 0.0))
+                   (if (= p k)
+                       sp
+                       (recur (+ p 1)
+                              (+ sp (* (at w (+ (* i k) p))
+                                       (at h (+ (* p n) j)))))))))
+          (set! (at out (+ (* i n) j)) s))))
+    out))

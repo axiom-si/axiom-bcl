@@ -1,0 +1,25 @@
+; AXIOM BCL: DataFrame - df_io (split from dataframe.axm)
+
+(use coll [vec len push! slice append])
+(use str [str fmt])
+
+(defn df_to_table (df (Tuple (Vec Str) (Vec (Vec Str)))) -> (Vec (Vec Str))
+  (let ((table (Vec (Vec Str)) (vec))
+        (headers (at df 0))
+        (rows (at df 1)))
+    (push! table (slice headers 0 (len headers)))
+    (for (row rows)
+      (push! table (slice row 0 (len row))))
+    table))
+
+(defn df_to_csv (path Str) (df (Tuple (Vec Str) (Vec (Vec Str)))) -> Unit
+  (csv_write_file path (df_to_table df)))
+
+(defn df_to_csv_delim (path Str) (df (Tuple (Vec Str) (Vec (Vec Str)))) (delim Char) -> Unit
+  (csv_write_file_delim path (df_to_table df) delim))
+
+(defn df_to_csv_text (df (Tuple (Vec Str) (Vec (Vec Str)))) -> Str
+  (csv_encode (df_to_table df)))
+
+(defn df_to_csv_text_delim (df (Tuple (Vec Str) (Vec (Vec Str)))) (delim Char) -> Str
+  (csv_encode_delim (df_to_table df) delim))

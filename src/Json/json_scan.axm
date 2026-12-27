@@ -1,0 +1,167 @@
+; AXIOM BCL: Json - json_scan (split from json.axm)
+; AXIOM BCL: JSON parsing, serialization, DOM access and document generation (AXIOM-only static library).
+;
+; Public API (exported by Json.axproj):
+;   json_parse(text)                    -> (Vec (Tuple Str Str Str Int))  RFC 8259 parser -> flat node table
+;   json_stringify(nodes)               -> Str                            compact canonical serialization
+;   json_pretty(nodes)                  -> Str                            2-space indented serialization
+;   json_node_count(nodes)              -> Int                            number of nodes
+;   json_kind(nodes, i)                 -> Str                            null/bool/number/string/array/object
+;   json_text(nodes, i)                 -> Str                            scalar literal text (decoded for string)
+;   json_key(nodes, i)                  -> Str                            object member key ("" otherwise)
+;   json_parent(nodes, i)               -> Int                            parent node index (-1 for root)
+;   json_child_count(nodes, parent)     -> Int                            number of direct children
+;   json_child_at(nodes, parent, k)     -> (Opt Int)                      k-th direct child node index
+;   json_get(nodes, parent, key)        -> (Opt Int)                      object member node index
+;   json_value_str(nodes, i)            -> (Opt Str)
+;   json_value_int(nodes, i)            -> (Opt Int)
+;   json_value_f64(nodes, i)            -> (Opt F64)
+;   json_value_bool(nodes, i)           -> (Opt Bool)
+;   json_quote(text)                    -> Str                            escape a JSON string literal (with quotes)
+;   json_string(value)                  -> Str                            serialized JSON string
+;   json_int(value)                     -> Str                            serialized JSON integer
+;   json_f64(value)                     -> Str                            serialized JSON decimal
+;   json_bool(value)                    -> Str                            "true" or "false"
+;   json_null                           -> Str                            "null"
+;   json_array(items)                   -> Str                            build array from pre-serialized (Vec Str)
+;   json_object(keys, values)           -> Str                            build object from (Vec Str) keys and (Vec Str) values
+;   json_object_from_pairs(pairs)       -> Str                            build object from (Vec (Tuple Str Str)) pairs
+;
+; Representation: each node is (kind text key parent); root is always index 0.
+; Children of a node appear in source order with parent = node index.
+; Traps (panic): malformed JSON input, invalid escape/unicode sequence, mismatched builder lengths.
+
+(use str [chars join parse_int parse_f64 ord chr])
+(use coll [len slice append push! range])
+
+(def json_hex_digits Str "0123456789abcdef")
+
+; ---------------------------------------------------------------------
+; Low-level scanning helpers
+; ---------------------------------------------------------------------
+(defn json_is_ws (code Int) -> Bool
+  (or (= code 32) (= code 9) (= code 10) (= code 13)))
+
+(defn json_is_digit (code Int) -> Bool
+  (and (>= code 48) (<= code 57)))
+
+(defn json_skip_ws (cs (Vec Char)) (n Int) (i (Ref Int)) -> Unit
+  (loop ()
+    (if (>= (at i) n)
+        ()
+        (if (json_is_ws (ord (at cs (at i))))
+            (let () (set! (at i) (+ (at i) 1)) (recur))
+            ()))))
+
+(defn json_expect (cs (Vec Char)) (n Int) (i (Ref Int)) (expected Char) -> Unit
+  (json_skip_ws cs n i)
+  (if (>= (at i) n)
+      (panic "json: unexpected end of input")
+      (if (= (at cs (at i)) expected)
+          (set! (at i) (+ (at i) 1))
+          (panic (fmt "json: expected '{}'" (str expected))))))
+
+(defn json_hex_digit (code Int) -> Int
+  (if (and (>= code 48) (<= code 57)) (- code 48)
+      (if (and (>= code 65) (<= code 70)) (- code 55)
+          (if (and (>= code 97) (<= code 102)) (- code 87)
+              (panic "json: invalid hex digit in \\u escape")))))
+
+(defn json_hex4 (cs (Vec Char)) (n Int) (i (Ref Int)) -> Int
+  (loop ((acc 0) (k 0))
+    (if (= k 4)
+        acc
+        (if (>= (at i) n)
+            (panic "json: truncated \\u escape")
+            (let ((code (ord (at cs (at i)))))
+              (set! (at i) (+ (at i) 1))
+              (recur (+ (* acc 16) (json_hex_digit code)) (+ k 1)))))))
+
+(defn json_append (nodes (Vec (Tuple Str Str Str Int))) (kind Str) (text Str) (key Str) (parent Int) -> Int
+  (push! nodes (tuple kind text key parent))
+  (- (len nodes) 1))
+
+; ---------------------------------------------------------------------
+; String scanning and escaping
+; ---------------------------------------------------------------------
+(defn json_escape_decoded (code Int) -> Str
+  (if (= code 34) "\""
+      (if (= code 92) "\\"
+          (if (= code 47) "/"
+              (if (= code 98) (str (chr 8))
+                  (if (= code 102) (str (chr 12))
+                      (if (= code 110) (str (chr 10))
+                          (if (= code 114) (str (chr 13))
+                              (if (= code 116) (str (chr 9))
+                                  "")))))))))
+
+(defn json_parse_escape (cs (Vec Char)) (n Int) (i (Ref Int)) -> Str
+  (if (>= (at i) n)
+      (panic "json: unterminated escape")
+      (let ((escCode (ord (at cs (at i)))))
+        (set! (at i) (+ (at i) 1))
+        (if (= escCode 117)
+            (let ((hi (json_hex4 cs n i)))
+              (if (and (>= hi 55296) (<= hi 56319))
+                  (let ()
+                    (json_expect cs n i (chr 92))
+                    (json_expect cs n i (chr 117))
+                    (let ((lo (json_hex4 cs n i)))
+                      (if (and (>= lo 56320) (<= lo 57343))
+                          (str (chr (+ 65536 (* (- hi 55296) 1024) (- lo 56320))))
+                          (panic "json: invalid low surrogate"))))
+                  (if (and (>= hi 56320) (<= hi 57343))
+                      (panic "json: unexpected low surrogate")
+                      (str (chr hi)))))
+            (let ((decoded (json_escape_decoded escCode)))
+              (if (= decoded "")
+                  (panic "json: invalid escape character")
+                  decoded))))))
+
+(defn json_parse_string (cs (Vec Char)) (n Int) (i (Ref Int)) -> Str
+  (json_expect cs n i (chr 34))
+  (loop ((out ""))
+    (if (>= (at i) n)
+        (panic "json: unterminated string")
+        (let ((ch (at cs (at i)))
+              (code (ord ch)))
+          (set! (at i) (+ (at i) 1))
+          (if (= code 34)
+              out
+              (if (< code 32)
+                  (panic "json: unescaped control character in string")
+                  (if (= code 92)
+                      (recur (append out (json_parse_escape cs n i)))
+                      (recur (append out (str ch))))))))))
+
+(defn json_hex_byte (value Int) -> Str
+  (append (str (at json_hex_digits (div value 16)))
+          (str (at json_hex_digits (mod value 16)))))
+
+(defn json_quote (text Str) -> Str
+  (let ((cs (chars text))
+        (n (len cs)))
+    (loop ((i 0) (out "\""))
+      (if (= i n)
+          (append out "\"")
+          (let ((ch (at cs i))
+                (code (ord ch)))
+            (if (= code 34) (recur (+ i 1) (append out "\\\""))
+                (if (= code 92) (recur (+ i 1) (append out "\\\\"))
+                    (if (= code 8) (recur (+ i 1) (append out "\\b"))
+                        (if (= code 12) (recur (+ i 1) (append out "\\f"))
+                            (if (= code 10) (recur (+ i 1) (append out "\\n"))
+                                (if (= code 13) (recur (+ i 1) (append out "\\r"))
+                                    (if (= code 9) (recur (+ i 1) (append out "\\t"))
+                                        (if (< code 32)
+                                            (recur (+ i 1) (append out (append "\\u" (json_hex_byte code))))
+                                            (recur (+ i 1) (append out (str ch))))))))))))))))
+
+; ---------------------------------------------------------------------
+; Number scanning
+; ---------------------------------------------------------------------
+(defn json_chars_to_str (cs (Vec Char)) -> Str
+  (loop ((k 0) (out ""))
+    (if (= k (len cs))
+        out
+        (recur (+ k 1) (append out (str (at cs k)))))))

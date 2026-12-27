@@ -1,0 +1,78 @@
+; AXIOM BCL: Tensor - tensor_f16_codec (split from tensor_f16.axm)
+; AXIOM BCL: FP16 tensor layer.
+;
+; F16Tensor = (Tuple (Vec Int) (Vec U16)) stores IEEE 754 binary16 bit
+; patterns. CPU arithmetic uses F32 intermediates and rounds each externally
+; visible result to binary16 (nearest-even); CUDA kernels follow the same rule.
+
+; ---------------------------------------------------------------------
+; IEEE binary16 encode / decode
+; ---------------------------------------------------------------------
+
+; AXIOM BCL: FP16 tensor layer.
+;
+; F16Tensor = (Tuple (Vec Int) (Vec U16)) stores IEEE 754 binary16 bit
+; patterns. CPU arithmetic uses F32 intermediates and rounds each externally
+; visible result to binary16 (nearest-even); CUDA kernels follow the same rule.
+
+; ---------------------------------------------------------------------
+; IEEE binary16 encode / decode
+; ---------------------------------------------------------------------
+(defn tensor_f16_round_even (x F64) -> Int
+  (let ((base (floor x))
+        (i (toInt base))
+        (frac (- x base)))
+    (if (> frac 0.5)
+        (+ i 1)
+        (if (< frac 0.5)
+            i
+            (if (= (mod i 2) 0) i (+ i 1))))))
+
+(defn tensor_f16_normalize (x F64) -> (Tuple F64 Int)
+  (loop ((m x) (e 0))
+    (if (>= m 2.0)
+        (recur (/ m 2.0) (+ e 1))
+        (if (< m 1.0)
+            (recur (* m 2.0) (- e 1))
+            (tuple m e)))))
+
+(defn tensor_f16_pow2 (e Int) -> F64
+  (if (>= e 0)
+      (loop ((i 0) (acc 1.0))
+        (if (= i e) acc (recur (+ i 1) (* acc 2.0))))
+      (loop ((i 0) (acc 1.0))
+        (if (= i (- 0 e)) acc (recur (+ i 1) (* acc 0.5))))))
+
+(defn f16_decode (bits U16) -> F64
+  (let ((raw (toInt bits)))
+    (let ((b (if (< raw 0) (+ raw 65536) raw)))
+      (let ((neg (>= b 32768))
+            (mag (if (>= b 32768) (- b 32768) b))
+            (value 0.0))
+        (let ((exp (div mag 1024))
+              (frac (- mag (* (div mag 1024) 1024))))
+          (let ((decoded
+                 (cond
+                   ((= exp 31) (if (= frac 0) (/ 1.0 0.0) (/ 0.0 0.0)))
+                   ((= exp 0) (if (= frac 0) 0.0 (* (toF64 frac) (tensor_f16_pow2 -24))))
+                   (else (* (+ 1.0 (/ (toF64 frac) 1024.0)) (tensor_f16_pow2 (- exp 15)))))))
+            (if neg (* -1.0 decoded) decoded)))))))
+
+(defn f16_encode (value F64) -> U16
+  (if (not (= value value))
+      32256u16
+      (let ((neg (or (< value 0.0) (and (= value 0.0) (< (/ 1.0 value) 0.0))))
+            (ax (abs value)))
+        (let ((sign (if neg 32768 0)))
+          (cond
+            ((>= ax 65520.0) (toU16 (+ sign 31744)))
+            ((< ax 0.00006103515625)
+             (if (= ax 0.0)
+                 (toU16 sign)
+                 (toU16 (+ sign (tensor_f16_round_even (* ax 16777216.0))))))
+            (else
+             (let ((norm (tensor_f16_normalize ax)))
+               (let ((m (at norm 0))
+                     (e (at norm 1)))
+                 (let ((q (tensor_f16_round_even (* (- m 1.0) 1024.0))))
+                   (toU16 (+ sign (* (+ e 15) 1024) q)))))))))))

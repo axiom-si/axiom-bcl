@@ -1,0 +1,41 @@
+; AXIOM BCL: Snn - snn_loss (split from snn.axm)
+
+(use coll [vec len push! range])
+(use math [sqrt abs])
+
+(defn snn_cross_entropy (probs (Tuple (Vec Int) (Vec F64))) (y (Tuple (Vec Int) (Vec F64))) -> F64
+  (let ((sp (tensor_f64_shape probs)) (sy (tensor_f64_shape y)))
+    (when (or (not (= (len sp) 2)) (not (= (len sy) 2))) (panic "snn_cross_entropy: rank must be 2"))
+    (when (or (not (= (at sp 0) (at sy 0))) (not (= (at sp 1) (at sy 1))))
+      (panic "snn_cross_entropy: shape mismatch"))
+    (let ((n (at sp 0)))
+      (when (< n 1) (panic "snn_cross_entropy: batch must be non-empty"))
+      (let ((eps (tensor_f64_full sp 1.0e-12)))
+        (let ((logp (tensor_f64_log (tensor_f64_maximum probs eps))))
+          (/ (- (tensor_f64_item (tensor_f64_reduce_sum (tensor_f64_mul y logp)))) (toF64 n)))))))
+
+(defn snn_loss (m (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) F64 F64))
+                (x (Tuple (Vec Int) (Vec F64))) (y (Tuple (Vec Int) (Vec F64))) -> F64
+  (snn_cross_entropy (snn_predict_proba m x) y))
+
+(defn snn_argmax_row (probs (Tuple (Vec Int) (Vec F64))) (row Int) (classes Int) -> Int
+  (loop ((j 1) (best_j 0) (best_v (tensor_f64_at probs [row 0])))
+    (if (= j classes) best_j
+        (let ((v (tensor_f64_at probs [row j])))
+          (if (> v best_v) (recur (+ j 1) j v) (recur (+ j 1) best_j best_v))))))
+
+(defn snn_predict (m (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) F64 F64))
+                   (x (Tuple (Vec Int) (Vec F64))) -> (Vec Int)
+  (let ((probs (snn_predict_proba m x)))
+    (let ((sp (tensor_f64_shape probs)))
+      (let ((n (at sp 0)) (classes (at sp 1)) (out (Vec Int) (vec)))
+        (for (i (range 0 n)) (push! out (snn_argmax_row probs i classes)))
+        out))))
+
+(defn snn_accuracy (m (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) F64 F64))
+                     (x (Tuple (Vec Int) (Vec F64))) (labels (Vec Int)) -> F64
+  (let ((pred (snn_predict m x)) (n (len labels)))
+    (when (or (= n 0) (not (= n (len pred)))) (panic "snn_accuracy: label length mismatch"))
+    (/ (toF64 (loop ((i 0) (c 0))
+                 (if (= i n) c (recur (+ i 1) (if (= (at pred i) (at labels i)) (+ c 1) c)))))
+       (toF64 n))))

@@ -1,0 +1,113 @@
+; AXIOM BCL: Stats - stats_ttest (split from stats.axm)
+
+(use coll [len vec map filter slice range])
+(use math [sqrt exp log abs])
+
+; ---------------------------------------------------------------------
+; Student's t distribution p-values
+; ---------------------------------------------------------------------
+(defn stats_t_pvalue_two_sided (t_stat F64) (df F64) -> F64
+  (when (<= df 0.0)
+    (panic "stats_t_pvalue_two_sided: degrees of freedom must be positive"))
+  (let ((x (/ df (+ df (* t_stat t_stat)))))
+    (stats_betai (* 0.5 df) 0.5 x)))
+
+(defn stats_t_pvalue_one_sided (t_stat F64) (df F64) -> F64
+  (let ((half (* 0.5 (stats_t_pvalue_two_sided t_stat df))))
+    (if (>= t_stat 0.0)
+        half
+        (- 1.0 half))))
+
+; ---------------------------------------------------------------------
+; t-tests (return (Tuple t_statistic p_value_two_sided df))
+; ---------------------------------------------------------------------
+(defn stats_t_test_one_sample (xs (Vec F64)) (mu0 F64) -> (Tuple F64 F64 F64)
+  (let ((n (len xs)))
+    (when (< n 2)
+      (panic "stats_t_test_one_sample: at least 2 values are required"))
+    (let ((m (stats_mean xs))
+          (v (stats_variance xs))
+          (df (toF64 (- n 1)))
+          (se (sqrt (/ v (toF64 n)))))
+      (let ((t_val (/ (- m mu0) se)))
+        (tuple t_val (stats_t_pvalue_two_sided t_val df) df)))))
+
+(defn stats_t_test_student (a (Vec F64)) (b (Vec F64)) -> (Tuple F64 F64 F64)
+  (let ((n1 (len a))
+        (n2 (len b)))
+    (when (or (< n1 2) (< n2 2))
+      (panic "stats_t_test_student: each sample needs at least 2 values"))
+    (let ((m1 (stats_mean a))
+          (m2 (stats_mean b))
+          (v1 (stats_variance a))
+          (v2 (stats_variance b)))
+      (let ((df_int (- (+ n1 n2) 2)))
+        (let ((sp2 (/ (+ (* (toF64 (- n1 1)) v1)
+                         (* (toF64 (- n2 1)) v2))
+                      (toF64 df_int))))
+          (let ((se (sqrt (* sp2 (+ (/ 1.0 (toF64 n1)) (/ 1.0 (toF64 n2)))))))
+            (let ((t_val (/ (- m1 m2) se))
+                  (df (toF64 df_int)))
+              (tuple t_val (stats_t_pvalue_two_sided t_val df) df))))))))
+
+(defn stats_t_test_welch (a (Vec F64)) (b (Vec F64)) -> (Tuple F64 F64 F64)
+  (let ((n1 (len a))
+        (n2 (len b)))
+    (when (or (< n1 2) (< n2 2))
+      (panic "stats_t_test_welch: each sample needs at least 2 values"))
+    (let ((m1 (stats_mean a))
+          (m2 (stats_mean b))
+          (v1 (stats_variance a))
+          (v2 (stats_variance b)))
+      (let ((s1 (/ v1 (toF64 n1)))
+            (s2 (/ v2 (toF64 n2))))
+        (let ((se2 (+ s1 s2)))
+          (let ((t_val (/ (- m1 m2) (sqrt se2)))
+                (df (/ (* se2 se2)
+                       (+ (/ (* s1 s1) (toF64 (- n1 1)))
+                          (/ (* s2 s2) (toF64 (- n2 1)))))))
+            (tuple t_val (stats_t_pvalue_two_sided t_val df) df)))))))
+
+(defn stats_t_test_ind (a (Vec F64)) (b (Vec F64)) (equal_var Bool) -> (Tuple F64 F64 F64)
+  (if equal_var
+      (stats_t_test_student a b)
+      (stats_t_test_welch a b)))
+
+(defn stats_t_test_paired (a (Vec F64)) (b (Vec F64)) -> (Tuple F64 F64 F64)
+  (let ((n (len a)))
+    (when (< n 2)
+      (panic "stats_t_test_paired: at least 2 paired observations are required"))
+    (when (!= n (len b))
+      (panic "stats_t_test_paired: paired samples must have equal length"))
+    (let ((diffs (for_collect (i (range 0 n))
+                   (- (at a i) (at b i)))))
+      (stats_t_test_one_sample diffs 0.0))))
+
+; ---------------------------------------------------------------------
+; Benjamini-Hochberg FDR adjustment (returns adjusted p-values in input order)
+; ---------------------------------------------------------------------
+(defn stats_fdr_bh (pvalues (Vec F64)) -> (Vec F64)
+  (let ((m (len pvalues))
+        (adj (vec m 0.0)))
+    (if (= m 0)
+        adj
+        (let ((order (for_collect (i (range 0 m)) i)))
+          (let ((cmpf (fn ((i Int) (j Int))
+                        (let ((c (cmp (at pvalues i) (at pvalues j))))
+                          (if (= c Eq) (cmp i j) c)))))
+            (let ((sorted (sort_by cmpf order)))
+              (for (r (range 0 m))
+                (let ((p (at pvalues (at sorted r)))
+                      (rank (toF64 (+ r 1)))
+                      (q (* p (/ (toF64 m) rank))))
+                  (set! (at adj r) (if (> q 1.0) 1.0 q))))
+              (when (> m 1)
+                (for (k (range (- m 1) 0 -1))
+                  (let ((qk (at adj k))
+                        (qprev (at adj (- k 1))))
+                    (when (> qprev qk)
+                      (set! (at adj (- k 1)) qk)))))
+              (let ((result (vec m 0.0)))
+                (for (r (range 0 m))
+                  (set! (at result (at sorted r)) (at adj r)))
+                result)))))))

@@ -1,0 +1,73 @@
+; AXIOM BCL: Html - html_render (split from html.axm)
+
+(use str [chars join parse_int ord chr starts_with?])
+(use coll [len slice append push! keys map])
+
+; ---------------------------------------------------------------------
+; Serialization and builders
+; ---------------------------------------------------------------------
+(defn html_write_node (nodes (Vec (Tuple Str Str Str Str Int))) (i Int) -> Str
+  (let ((kind (html_kind nodes i)))
+    (if (= kind "element")
+        (let ((tag (html_tag nodes i))
+              (attrs (html_attrs nodes i)))
+          (if (html_is_void tag)
+              (append "<" (append tag (append attrs ">")))
+              (let ((kids (html_child_indices nodes i))
+                    (body (loop ((k 0) (out ""))
+                            (if (= k (len kids))
+                                out
+                                (recur (+ k 1) (append out (html_write_node nodes (at kids k))))))))
+                (append (append "<" (append tag attrs))
+                        (append ">" (append body (append "</" (append tag ">"))))))))
+        (if (= kind "text") (html_escape (html_text nodes i))
+            (if (= kind "comment") (append "<!--" (append (html_text nodes i) "-->"))
+                (if (= kind "doctype") (append "<!DOCTYPE " (append (html_text nodes i) ">"))
+                    (if (= kind "cdata") (append "<![CDATA[" (append (html_text nodes i) "]]>"))
+                        "")))))))
+
+(defn html_serialize (nodes (Vec (Tuple Str Str Str Str Int))) -> Str
+  (let ((kids (html_child_indices nodes 0)))
+    (loop ((k 0) (out ""))
+      (if (= k (len kids))
+          out
+          (recur (+ k 1) (append out (html_write_node nodes (at kids k))))))))
+
+(defn html_pretty_node (nodes (Vec (Tuple Str Str Str Str Int))) (i Int) (indent Int) -> Str
+  (let ((kind (html_kind nodes i))
+        (pad (join "" (for_collect (_p (range 0 indent)) "  "))))
+    (if (= kind "element")
+        (let ((tag (html_tag nodes i))
+              (attrs (html_attrs nodes i))
+              (kids (html_child_indices nodes i)))
+          (if (html_is_void tag)
+              (append pad (append "<" (append tag (append attrs ">"))))
+              (if (= (len kids) 0)
+                  (append pad (append "<" (append tag (append attrs ">"))))
+                  (append pad
+                          (append (append "<" (append tag (append attrs ">")))
+                                  (append "
+"
+                                          (append (join "
+"
+                                                        (for_collect (c kids)
+                                                          (html_pretty_node nodes c (+ indent 1))))
+                                                  (append "
+"
+                                                          (append pad (append "</" (append tag ">")))))))))))
+        (append pad (html_write_node nodes i)))))
+
+(defn html_pretty (nodes (Vec (Tuple Str Str Str Str Int))) -> Str
+  (let ((kids (html_child_indices nodes 0)))
+    (join "
+" (for_collect (c kids) (html_pretty_node nodes c 0)))))
+
+(defn html_element (tag Str) (attrs Str) (body Str) -> Str
+  (let ((attrPart (if (= attrs "") "" (append " " attrs)))
+        (lowerTag (html_lower tag)))
+    (if (html_is_void lowerTag)
+        (append "<" (append lowerTag (append attrPart ">")))
+        (append "<" (append lowerTag (append attrPart (append ">" (append body (append "</" (append lowerTag ">"))))))))))
+
+(defn html_document (body Str) -> Str
+  (append "<!DOCTYPE html>\n" body))

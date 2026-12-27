@@ -1,0 +1,84 @@
+; AXIOM BCL: Nlp - nlp_maps (split from nlp.axm)
+; AXIOM BCL: NLP tokenizer and text-processing algorithms.
+;
+; Loads Hugging Face tokenizer.json plus tokenizer_config.json, builds compact
+; open-addressing hash maps for vocabulary, BPE merges and added/special
+; tokens, then implements GPT-2 byte-level BPE encoding/decoding and practical
+; pre-tokenization (numbers, CJK, punctuation, contractions, whitespace).
+;
+; NlpTokenizer = (Tuple id_to_token VocabMap MergeMap AddedMap vocab_size bos eos pad unk)
+; NlpMap = (Tuple buckets next keys values) with integer chains.
+
+(use io [read_file])
+(use str [chars append join])
+(use coll [vec len push! slice range])
+(use math [sqrt abs])
+
+; ---------------------------------------------------------------------
+; Integer hash map (separate chaining over Vec arrays)
+; ---------------------------------------------------------------------
+(defn nlp_empty_int_vec -> (Vec Int)
+  (vec 0 0))
+
+(defn nlp_hash_str (s Str) -> Int
+  (let ((cs (chars s)))
+    (loop ((i 0) (h 5381))
+      (if (= i (len cs)) h
+          (recur (+ i 1) (mod (+ (* h 257) (ord (at cs i))) 2147483647))))))
+
+(defn nlp_map_new (capacity Int) -> (Tuple (Vec Int) (Vec Int) (Vec Str) (Vec Int))
+  (when (< capacity 2) (panic "nlp: map capacity must be at least 2"))
+  (let ((buckets (Vec Int) (vec capacity -1))
+        (nexts (Vec Int) (vec))
+        (keys (Vec Str) (vec))
+        (vals (Vec Int) (vec)))
+    (tuple buckets nexts keys vals)))
+
+(defn nlp_map_put (m (Tuple (Vec Int) (Vec Int) (Vec Str) (Vec Int))) (key Str) (value Int) -> Unit
+  (let ((buckets (at m 0)) (nexts (at m 1)) (keys (at m 2)) (vals (at m 3)))
+    (let ((b (mod (nlp_hash_str key) (len buckets))))
+      (loop ((cur (at buckets b)))
+        (cond
+          ((< cur 0)
+           (let ((idx (len keys)))
+             (push! keys key)
+             (push! vals value)
+             (push! nexts (at buckets b))
+             (set! (at buckets b) idx)))
+          ((= (at keys cur) key)
+           (set! (at vals cur) value))
+          (else (recur (at nexts cur))))))))
+
+(defn nlp_map_get (m (Tuple (Vec Int) (Vec Int) (Vec Str) (Vec Int))) (key Str) (default Int) -> Int
+  (let ((buckets (at m 0)) (nexts (at m 1)) (keys (at m 2)) (vals (at m 3)))
+    (let ((b (mod (nlp_hash_str key) (len buckets))))
+      (loop ((cur (at buckets b)))
+        (if (< cur 0) default
+            (if (= (at keys cur) key) (at vals cur) (recur (at nexts cur))))))))
+
+(defn nlp_map_size (m (Tuple (Vec Int) (Vec Int) (Vec Str) (Vec Int))) -> Int
+  (len (at m 2)))
+
+(defn nlp_next_pow2 (n Int) -> Int
+  (loop ((cap 2))
+    (if (>= cap n) cap (recur (* cap 2)))))
+
+; ---------------------------------------------------------------------
+; JSON helpers for Hugging Face tokenizer files
+; ---------------------------------------------------------------------
+(defn nlp_opt_int (o (Opt Int)) (default Int) -> Int
+  (match o ((Some v) v) (None default)))
+
+(defn nlp_opt_str (o (Opt Str)) (default Str) -> Str
+  (match o ((Some v) v) (None default)))
+
+(defn nlp_json_child (nodes (Vec (Tuple Str Str Str Int))) (idx Int) (k Int) -> Int
+  (nlp_opt_int (json_child_at nodes idx k) -1))
+
+(defn nlp_json_obj_int (nodes (Vec (Tuple Str Str Str Int))) (parent Int) (key Str) (default Int) -> Int
+  (let ((i (nlp_opt_int (json_get nodes parent key) -1)))
+    (if (< i 0) default (nlp_opt_int (json_value_int nodes i) default))))
+
+(defn nlp_json_obj_str (nodes (Vec (Tuple Str Str Str Int))) (parent Int) (key Str) (default Str) -> Str
+  (let ((i (nlp_opt_int (json_get nodes parent key) -1)))
+    (if (< i 0) default (nlp_opt_str (json_value_str nodes i) default))))

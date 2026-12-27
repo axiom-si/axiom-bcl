@@ -1,0 +1,112 @@
+; AXIOM BCL: NetCdf - netcdf_api (split from netcdf_df.axm)
+; AXIOM BCL: NetCDF classic <-> DataFrame bridge and public NetCDF read/write APIs.
+;
+; Public API (exported by NetCdf.axproj):
+;   nc_is_netcdf(path)                 -> Bool            CDF-1/CDF-2 magic check
+;   nc_version(path)                   -> Int             format version (1 or 2)
+;   nc_var_names(path)                 -> (Vec Str)       variable names in header order
+;   nc_dim_names(path)                 -> (Vec Str)       dimension names in header order
+;   nc_dim_len(path, name)             -> Int             resolved dimension length
+;   nc_read_var_f64(path, name)        -> (Vec F64)       numeric variable values (flattened)
+;   nc_read_var_int(path, name)        -> (Vec Int)       numeric variable values as integers
+;   nc_read_var_str(path, name)        -> (Vec Str)       variable values as canonical strings
+;   nc_read_df(path)                   -> DataFrame       load a DataFrame from a NetCDF file
+;   nc_write_df(path, df)              -> Unit            write a DataFrame to a NetCDF file
+;   nc_read_f64_matrix(path, columns)  -> (Vec F64)       row-major feature matrix of named columns
+;
+; DataFrame <-> NetCDF mapping (classic format, CDF-1 written):
+;   - dimension "row" holds the number of rows (unlimited/record dim when nrow = 0);
+;   - numeric columns become 1-D variables (NC_INT when every cell is a canonical
+;     32-bit integer, NC_DOUBLE when every cell parses as F64, otherwise NC_CHAR);
+;   - text columns become 2-D NC_CHAR variables [row, strlen] with NUL padding;
+;   - reading accepts all classic numeric types (NC_BYTE/NC_SHORT/NC_INT/NC_FLOAT/
+;     NC_DOUBLE) and NC_CHAR, fixed or record (unlimited) variables, and expands a
+;     rank>=2 numeric variable `v` into columns `v_0`, `v_1`, ...;
+;   - numeric values are formatted with AXIOM's canonical shortest round-trip form.
+
+(use coll [len vec push! slice append range map])
+(use str [str fmt chars join parse_int parse_f64])
+(use io [read_binary write_binary file_exists?])
+(use math [abs])
+
+; ---------------------------------------------------------------------
+; File-level queries
+; ---------------------------------------------------------------------
+(defn nc_is_netcdf (path Str) -> Bool
+  (if (file_exists? path)
+      (let ((b (read_binary path)))
+        (if (< (len b) 4)
+            false
+            (and (= (bytes_get_u8 b 0) 67)
+                 (= (bytes_get_u8 b 1) 68)
+                 (= (bytes_get_u8 b 2) 70)
+                 (or (= (bytes_get_u8 b 3) 1) (= (bytes_get_u8 b 3) 2)))))
+      false))
+
+(defn nc_version (path Str) -> Int
+  (let ((b (read_binary path)))
+    (let ((h (nc_parse_header b)))
+      (at h 0))))
+
+(defn nc_var_names (path Str) -> (Vec Str)
+  (let ((b (read_binary path)))
+    (let ((h (nc_parse_header b)))
+      (let ((vars (at h 3))
+            (out (Vec Str) (vec)))
+        (for (v vars)
+          (push! out (at v 0)))
+        out))))
+
+(defn nc_dim_names (path Str) -> (Vec Str)
+  (let ((b (read_binary path)))
+    (let ((h (nc_parse_header b)))
+      (let ((dims (at h 2))
+            (out (Vec Str) (vec)))
+        (for (d dims)
+          (push! out (at d 0)))
+        out))))
+
+(defn nc_dim_len (path Str) (name Str) -> Int
+  (let ((b (read_binary path)))
+    (let ((h (nc_parse_header b)))
+      (let ((numrecs (at h 1))
+            (dims (at h 2)))
+        (let ((idx (loop ((i 0))
+                      (if (>= i (len dims))
+                          -1
+                          (if (= (at (at dims i) 0) name)
+                              i
+                              (recur (+ i 1)))))))
+          (if (< idx 0)
+              (panic (fmt "netcdf: dimension '{}' does not exist" name))
+              (nc_dim_len_resolved dims numrecs idx)))))))
+
+; ---------------------------------------------------------------------
+; Variable readers
+; ---------------------------------------------------------------------
+(defn nc_read_var_f64 (path Str) (name Str) -> (Vec F64)
+  (let ((b (read_binary path)))
+    (let ((h (nc_parse_header b)))
+      (let ((numrecs (at h 1))
+            (dims (at h 2))
+            (vars (at h 3)))
+        (let ((recstride (nc_record_stride dims vars)))
+          (nc_var_values_f64 b dims numrecs vars recstride name))))))
+
+(defn nc_read_var_int (path Str) (name Str) -> (Vec Int)
+  (let ((b (read_binary path)))
+    (let ((h (nc_parse_header b)))
+      (let ((numrecs (at h 1))
+            (dims (at h 2))
+            (vars (at h 3)))
+        (let ((recstride (nc_record_stride dims vars)))
+          (nc_var_values_int b dims numrecs vars recstride name))))))
+
+(defn nc_read_var_str (path Str) (name Str) -> (Vec Str)
+  (let ((b (read_binary path)))
+    (let ((h (nc_parse_header b)))
+      (let ((numrecs (at h 1))
+            (dims (at h 2))
+            (vars (at h 3)))
+        (let ((recstride (nc_record_stride dims vars)))
+          (nc_var_values_str b dims numrecs vars recstride name))))))

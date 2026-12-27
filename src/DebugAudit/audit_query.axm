@@ -1,0 +1,37 @@
+; AXIOM BCL: DebugAudit - audit_query (split from debug_audit.axm)
+
+(use str [chars join parse_int parse_f64 ord chr])
+(use coll [len slice append push! keys values map])
+(use io [eprintln read_file write_file])
+
+; ---------------------------------------------------------------------
+; State queries and controls
+; ---------------------------------------------------------------------
+(defn debug_audit_failure_count -> Int
+  (at audit_failure_count))
+
+(defn debug_audit_last_failure -> Str
+  (at audit_last_failure))
+
+(defn debug_audit_records -> (Vec Str)
+  (at audit_records))
+
+(defn debug_audit_captures -> (Map Str Str)
+  (at audit_captures))
+
+(defn debug_audit_set_max_events (n Int) -> Unit
+  (set! (at audit_max_events) (if (< n 1) 1 n)))
+
+(defn debug_audit_set_throw_on_failure (flag Bool) -> Unit
+  (set! (at audit_throw_on_failure) flag))
+
+(defn debug_audit_clear_captures -> Unit
+  (set! (at audit_captures) (let ((empty (Map Str Str) {})) empty)))
+
+(defn debug_audit_reset -> Unit
+  (set! (at audit_captures) (let ((empty (Map Str Str) {})) empty))
+  (set! (at audit_records) (let ((empty (Vec Str) (vec))) empty))
+  (set! (at audit_failure_count) 0)
+  (set! (at audit_last_failure) "")
+  (set! (at audit_watch_stack) (let ((empty (Vec (Tuple Str Int)) (vec))) empty))
+  (set! (at audit_scope_captures) (let ((empty (Vec (Tuple Str Str)) (vec))) empty)))

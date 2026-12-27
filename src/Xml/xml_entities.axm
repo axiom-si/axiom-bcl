@@ -1,0 +1,66 @@
+; AXIOM BCL: Xml - xml_entities (split from xml.axm)
+
+(use str [chars join parse_int ord chr starts_with?])
+(use coll [len slice append push! keys map])
+
+(defn xml_escape (text Str) -> Str
+  (let ((cs (chars text))
+        (n (len cs)))
+    (loop ((k 0) (out ""))
+      (if (= k n)
+          out
+          (let ((ch (at cs k)))
+            (if (= ch (chr 38)) (recur (+ k 1) (append out "&amp;"))
+                (if (= ch (chr 60)) (recur (+ k 1) (append out "&lt;"))
+                    (if (= ch (chr 62)) (recur (+ k 1) (append out "&gt;"))
+                        (if (= ch (chr 34)) (recur (+ k 1) (append out "&quot;"))
+                            (if (= ch (chr 39)) (recur (+ k 1) (append out "&apos;"))
+                                (recur (+ k 1) (append out (str ch)))))))))))))
+
+(defn xml_escape_attr (text Str) -> Str
+  (xml_escape text))
+
+(defn xml_entity_value (entity Str) -> Str
+  (if (= entity "amp") "&"
+      (if (= entity "lt") "<"
+          (if (= entity "gt") ">"
+              (if (= entity "quot") "\""
+                  (if (= entity "apos") "'"
+                      (if (starts_with? entity "#x")
+                          (let ((code (xml_hex_str (slice entity 2 (len entity)))))
+                            (if (and (> code 0) (or (< code 55296) (> code 57343)) (<= code 1114111))
+                                (str (chr code))
+                                ""))
+                          (if (starts_with? entity "#")
+                              (match (parse_int (slice entity 1 (len entity)))
+                                ((Some code)
+                                  (if (and (> code 0) (or (< code 55296) (> code 57343)) (<= code 1114111))
+                                      (str (chr code))
+                                      ""))
+                                (None ""))
+                              ""))))))))
+
+(defn xml_find_semi (cs (Vec Char)) (n Int) (from Int) -> Int
+  (loop ((k from))
+    (if (>= k n)
+        -1
+        (if (= (at cs k) (chr 59))
+            k
+            (recur (+ k 1))))))
+
+(defn xml_decode_entities (text Str) -> Str
+  (let ((cs (chars text))
+        (n (len cs)))
+    (loop ((k 0) (out ""))
+      (if (= k n)
+          out
+          (if (= (at cs k) (chr 38))
+              (let ((semi (xml_find_semi cs n (+ k 1))))
+                (if (> semi 0)
+                    (let ((entity (xml_chars_to_str cs (+ k 1) semi))
+                          (decoded (xml_entity_value entity)))
+                      (if (= decoded "")
+                          (recur (+ semi 1) (append out (xml_chars_to_str cs k (+ semi 1))))
+                          (recur (+ semi 1) (append out decoded))))
+                    (recur (+ k 1) (append out "&"))))
+              (recur (+ k 1) (append out (str (at cs k)))))))))

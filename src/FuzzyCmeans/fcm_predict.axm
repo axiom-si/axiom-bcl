@@ -1,0 +1,44 @@
+; AXIOM BCL: FuzzyCmeans - fcm_predict (split from fuzzycmeans.axm)
+
+(use coll [vec len push! slice range])
+(use math [sqrt abs])
+
+(defn fcm_predict_memberships_tensor (x (Tuple (Vec Int) (Vec F64))) (centers (Tuple (Vec Int) (Vec F64))) (m F64) -> (Tuple (Vec Int) (Vec F64))
+  (let ((d2 (fcm_dist2 x centers)))
+    (fcm_update_memberships d2 m)))
+
+(defn fcm_predict_memberships (x (Vec F64)) (n Int) (d Int) (centers (Vec F64)) (c Int) (m F64) -> (Vec F64)
+  (when (or (< n 1) (< d 1) (< c 1))
+    (panic "fcm_predict_memberships: n, d and c must be positive"))
+  (when (not (= (len x) (* n d)))
+    (panic "fcm_predict_memberships: data length mismatch"))
+  (when (not (= (len centers) (* c d)))
+    (panic "fcm_predict_memberships: centers length mismatch"))
+  (let ((u (fcm_predict_memberships_tensor (tensor_f64_new [n d] x)
+                                           (tensor_f64_new [c d] centers)
+                                           m)))
+    (tensor_f64_to_vec u)))
+
+(defn fcm_argmax_row (u (Tuple (Vec Int) (Vec F64))) (row Int) (c Int) -> Int
+  (loop ((j 1) (best_j 0) (best_v (tensor_f64_at u [row 0])))
+    (if (= j c)
+        best_j
+        (let ((v (tensor_f64_at u [row j])))
+          (if (> v best_v)
+              (recur (+ j 1) j v)
+              (recur (+ j 1) best_j best_v))))))
+
+(defn fcm_memberships_to_labels (u_flat (Vec F64)) (n Int) (c Int) -> (Vec Int)
+  (when (or (< n 1) (< c 1))
+    (panic "fcm_memberships_to_labels: n and c must be positive"))
+  (when (not (= (len u_flat) (* n c)))
+    (panic "fcm_memberships_to_labels: membership length mismatch"))
+  (let ((u (tensor_f64_new [n c] u_flat))
+        (out (Vec Int) (vec)))
+    (for (i (range 0 n))
+      (push! out (fcm_argmax_row u i c)))
+    out))
+
+(defn fcm_predict_labels (x (Vec F64)) (n Int) (d Int) (centers (Vec F64)) (c Int) (m F64) -> (Vec Int)
+  (let ((u_flat (fcm_predict_memberships x n d centers c m)))
+    (fcm_memberships_to_labels u_flat n c)))

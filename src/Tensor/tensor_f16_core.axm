@@ -1,0 +1,13 @@
+; AXIOM BCL: Tensor - tensor_f16_core (split from tensor_f16.axm)
+
+; ---------------------------------------------------------------------
+; Scalar arithmetic using F32 intermediates
+; ---------------------------------------------------------------------
+(defn tensor_f16_bin_apply (op Int) (x U16) (y U16) -> U16
+  (let ((fx (toF32 (f16_decode x)))
+        (fy (toF32 (f16_decode y))))
+    (f16_encode (toF64 (tensor_f32_bin_apply op fx fy)))))
+
+(defn tensor_f16_un_apply (op Int) (x U16) -> U16
+  (let ((fx (toF32 (f16_decode x))))
+    (f16_encode (toF64 (tensor_f32_un_apply op fx)))))

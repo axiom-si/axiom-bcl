@@ -1,0 +1,39 @@
+; AXIOM BCL: Xml - xml_query (split from xml.axm)
+
+(use str [chars join parse_int ord chr starts_with?])
+(use coll [len slice append push! keys map])
+
+(defn xml_matches_at (cs (Vec Char)) (n Int) (start Int) (marker Str) -> Bool
+  (let ((mcs (chars marker))
+        (mlen (len mcs))
+        (ok (Ref Bool) (ref true)))
+    (loop ((k 0))
+      (if (= k mlen)
+          (at ok)
+          (if (and (< (+ start k) n) (= (at cs (+ start k)) (at mcs k)))
+              (recur (+ k 1))
+              (let () (set! (at ok) false) (at ok)))))))
+
+(defn xml_find (nodes (Vec (Tuple Str Str Str Str Int))) (parent Int) (tagName Str) -> (Opt Int)
+  (let ((kids (xml_child_indices nodes parent)))
+    (loop ((k 0))
+      (if (= k (len kids))
+          xml_none_int
+          (let ((c (at kids k)))
+            (if (and (= (xml_kind nodes c) "element") (= (xml_name nodes c) tagName))
+                (Some c)
+                (match (xml_find nodes c tagName)
+                  ((Some found) (Some found))
+                  (None (recur (+ k 1))))))))))
+
+(defn xml_inner_text (nodes (Vec (Tuple Str Str Str Str Int))) (i Int) -> Str
+  (let ((kids (xml_child_indices nodes i)))
+    (loop ((k 0) (out ""))
+      (if (= k (len kids))
+          out
+          (let ((c (at kids k)))
+            (recur (+ k 1)
+                   (append out
+                           (if (= (xml_kind nodes c) "text")
+                               (xml_text nodes c)
+                               (xml_inner_text nodes c)))))))))

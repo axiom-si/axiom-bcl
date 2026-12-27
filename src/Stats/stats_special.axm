@@ -1,0 +1,145 @@
+; AXIOM BCL: Stats - stats_special (split from stats.axm)
+
+(use coll [len vec map filter slice range])
+(use math [sqrt exp log abs])
+
+; ---------------------------------------------------------------------
+; Special functions: log-gamma (Lanczos) and regularized incomplete beta
+; ---------------------------------------------------------------------
+(defn stats_lgamma (x F64) -> F64
+  (when (<= x 0.0)
+    (panic "stats_lgamma: argument must be positive"))
+  (let ((xx (if (< x 0.5) (+ x 1.0) x))
+        (shift (if (< x 0.5) (- 0.0 (log x)) 0.0))
+        (z (- xx 1.0))
+        (coefs [0.99999999999980993
+                676.5203681218851
+                -1259.1392167224028
+                771.32342877765313
+                -176.61502916214059
+                12.507343278686905
+                -0.13857109526572012
+                9.9843695780195716e-6
+                1.5056327351493116e-7]))
+    (let ((series (loop ((i 1) (acc (at coefs 0)))
+                    (if (= i 9)
+                        acc
+                        (let ((ci (at coefs i)))
+                          (recur (+ i 1) (+ acc (/ ci (+ z (toF64 i))))))))))
+      (let ((tt (+ z 7.5)))
+        (+ shift
+           (- (* (+ z 0.5) (log tt)) tt)
+           (* 0.5 (log (* 2.0 pi)))
+           (log series))))))
+
+(defn stats_betacf (a F64) (b F64) (x F64) -> F64
+  (let ((qab (+ a b))
+        (qap (+ a 1.0))
+        (qam (- a 1.0)))
+    (let ((d0 (- 1.0 (/ (* qab x) qap))))
+      (let ((d1 (/ 1.0 (stats_safe_den d0)))
+            (c1 1.0)
+            (h1 (/ 1.0 (stats_safe_den d0))))
+        (loop ((m 1) (c c1) (d d1) (h h1))
+          (if (> m 200)
+              h
+              (let ((m2 (toF64 (* 2 m)))
+                    (mf (toF64 m)))
+                (let ((aa (/ (* (* mf (- b mf)) x)
+                             (* (+ qam m2) (+ a m2)))))
+                  (let ((d_tmp (+ 1.0 (* aa d))))
+                    (let ((d_a (/ 1.0 (stats_safe_den d_tmp)))
+                          (c_a (stats_safe_den (+ 1.0 (/ aa c)))))
+                      (let ((h_a (* h d_a c_a)))
+                        (let ((aa2 (/ (- 0.0 (* (* (+ a mf) (+ qab mf)) x))
+                                      (* (+ a m2) (+ qap m2)))))
+                          (let ((d_tmp2 (+ 1.0 (* aa2 d_a))))
+                            (let ((d_b (/ 1.0 (stats_safe_den d_tmp2)))
+                                  (c_b (stats_safe_den (+ 1.0 (/ aa2 c_a)))))
+                              (let ((del (* d_b c_b)))
+                                (let ((h_b (* h_a del)))
+                                  (if (< (abs (- del 1.0)) 3.0e-14)
+                                      h_b
+                                      (recur (+ m 1) c_b d_b h_b))))))))))))))))))
+
+(defn stats_betai (a F64) (b F64) (x F64) -> F64
+  (cond
+    ((<= x 0.0) 0.0)
+    ((>= x 1.0) 1.0)
+    (else
+     (let ((ln_bt (+ (- (stats_lgamma (+ a b)) (stats_lgamma a))
+                     (- (stats_lgamma b))
+                     (* a (log x))
+                     (* b (log (- 1.0 x))))))
+       (let ((bt (exp ln_bt)))
+         (if (< x (/ (+ a 1.0) (+ a b 2.0)))
+             (/ (* bt (stats_betacf a b x)) a)
+             (- 1.0 (/ (* bt (stats_betacf b a (- 1.0 x))) b))))))))
+
+; ---------------------------------------------------------------------
+; Incomplete gamma, F distribution and F-test (variance ratio)
+; ---------------------------------------------------------------------
+(defn stats_gammq_cf (a F64) (x F64) (pref F64) -> F64
+  (let ((b (- (+ x 1.0) a)))
+    (let ((c (/ 1.0 1.0e-300))
+          (d (/ 1.0 (stats_safe_den b)))
+          (h (/ 1.0 (stats_safe_den b))))
+      (loop ((i 1) (b b) (c c) (d d) (h h))
+        (if (> i 1000)
+            (* pref h)
+            (let ((an (- 0.0 (* (toF64 i) (- (toF64 i) a)))))
+              (let ((b2 (+ b 2.0)))
+                (let ((d_tmp (+ (* an d) b2)))
+                  (let ((d2 (/ 1.0 (stats_safe_den d_tmp))))
+                    (let ((c_tmp (+ b2 (/ an c))))
+                      (let ((c2 (stats_safe_den c_tmp)))
+                        (let ((del (* d2 c2)))
+                          (let ((h2 (* h del)))
+                            (if (< (abs (- del 1.0)) 3.0e-14)
+                                (* pref h2)
+                                (recur (+ i 1) b2 c2 d2 h2)))))))))))))))
+
+(defn stats_gammp (a F64) (x F64) -> F64
+  (when (<= a 0.0)
+    (panic "stats_gammp: shape a must be positive"))
+  (when (< x 0.0)
+    (panic "stats_gammp: x must be non-negative"))
+  (if (= x 0.0)
+      0.0
+      (let ((pref (exp (+ (- 0.0 x) (* a (log x)) (- (stats_lgamma a))))))
+        (if (< x (+ a 1.0))
+            (let ((s0 (/ 1.0 a)))
+              (let ((res (loop ((n 1) (ap a) (del s0) (sum s0))
+                           (if (> n 1000)
+                               sum
+                               (let ((ap2 (+ ap 1.0))
+                                     (del2 (* del (/ x ap2)))
+                                     (sum2 (+ sum del2)))
+                                 (if (< (abs del2) (* (abs sum2) 3.0e-14))
+                                     sum2
+                                     (recur (+ n 1) ap2 del2 sum2)))))))
+                (* res pref)))
+            (- 1.0 (stats_gammq_cf a x pref))))))
+
+(defn stats_gammq (a F64) (x F64) -> F64
+  (when (<= a 0.0)
+    (panic "stats_gammq: shape a must be positive"))
+  (when (< x 0.0)
+    (panic "stats_gammq: x must be non-negative"))
+  (if (= x 0.0)
+      1.0
+      (let ((pref (exp (+ (- 0.0 x) (* a (log x)) (- (stats_lgamma a))))))
+        (if (< x (+ a 1.0))
+            (- 1.0 (stats_gammp a x))
+            (stats_gammq_cf a x pref)))))
+
+; ---------------------------------------------------------------------
+; Fisher's exact test (2x2 contingency table)
+; ---------------------------------------------------------------------
+(defn stats_log_fact (n Int) -> F64
+  (if (<= n 1) 0.0 (stats_lgamma (toF64 (+ n 1)))))
+
+(defn stats_log_choose (n Int) (k Int) -> F64
+  (if (or (< k 0) (> k n))
+      -1.0e300
+      (- (- (stats_log_fact n) (stats_log_fact k)) (stats_log_fact (- n k)))))

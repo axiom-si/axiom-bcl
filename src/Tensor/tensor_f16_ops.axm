@@ -1,0 +1,73 @@
+; AXIOM BCL: Tensor - tensor_f16_ops (split from tensor_f16.axm)
+
+; ---------------------------------------------------------------------
+; Public operator suite
+; ---------------------------------------------------------------------
+(defn tensor_f16_add (a (Tuple (Vec Int) (Vec U16))) (b (Tuple (Vec Int) (Vec U16))) -> (Tuple (Vec Int) (Vec U16))
+  (tensor_f16_binary a b 0))
+
+(defn tensor_f16_sub (a (Tuple (Vec Int) (Vec U16))) (b (Tuple (Vec Int) (Vec U16))) -> (Tuple (Vec Int) (Vec U16))
+  (tensor_f16_binary a b 1))
+
+(defn tensor_f16_mul (a (Tuple (Vec Int) (Vec U16))) (b (Tuple (Vec Int) (Vec U16))) -> (Tuple (Vec Int) (Vec U16))
+  (tensor_f16_binary a b 2))
+
+(defn tensor_f16_div (a (Tuple (Vec Int) (Vec U16))) (b (Tuple (Vec Int) (Vec U16))) -> (Tuple (Vec Int) (Vec U16))
+  (tensor_f16_binary a b 3))
+
+(defn tensor_f16_maximum (a (Tuple (Vec Int) (Vec U16))) (b (Tuple (Vec Int) (Vec U16))) -> (Tuple (Vec Int) (Vec U16))
+  (tensor_f16_binary a b 4))
+
+(defn tensor_f16_minimum (a (Tuple (Vec Int) (Vec U16))) (b (Tuple (Vec Int) (Vec U16))) -> (Tuple (Vec Int) (Vec U16))
+  (tensor_f16_binary a b 5))
+
+(defn tensor_f16_pow (a (Tuple (Vec Int) (Vec U16))) (b (Tuple (Vec Int) (Vec U16))) -> (Tuple (Vec Int) (Vec U16))
+  (tensor_f16_binary a b 6))
+
+(defn tensor_f16_neg (a (Tuple (Vec Int) (Vec U16))) -> (Tuple (Vec Int) (Vec U16))
+  (tensor_f16_unary a 0))
+
+(defn tensor_f16_abs (a (Tuple (Vec Int) (Vec U16))) -> (Tuple (Vec Int) (Vec U16))
+  (tensor_f16_unary a 1))
+
+(defn tensor_f16_sqrt (a (Tuple (Vec Int) (Vec U16))) -> (Tuple (Vec Int) (Vec U16))
+  (tensor_f16_unary a 2))
+
+(defn tensor_f16_exp (a (Tuple (Vec Int) (Vec U16))) -> (Tuple (Vec Int) (Vec U16))
+  (tensor_f16_unary a 3))
+
+(defn tensor_f16_log (a (Tuple (Vec Int) (Vec U16))) -> (Tuple (Vec Int) (Vec U16))
+  (tensor_f16_unary a 4))
+
+(defn tensor_f16_sin (a (Tuple (Vec Int) (Vec U16))) -> (Tuple (Vec Int) (Vec U16))
+  (tensor_f16_unary a 5))
+
+(defn tensor_f16_cos (a (Tuple (Vec Int) (Vec U16))) -> (Tuple (Vec Int) (Vec U16))
+  (tensor_f16_unary a 6))
+
+(defn tensor_f16_square (a (Tuple (Vec Int) (Vec U16))) -> (Tuple (Vec Int) (Vec U16))
+  (tensor_f16_unary a 7))
+
+(defn tensor_f16_reciprocal (a (Tuple (Vec Int) (Vec U16))) -> (Tuple (Vec Int) (Vec U16))
+  (tensor_f16_unary a 8))
+
+(defn tensor_f16_relu (a (Tuple (Vec Int) (Vec U16))) -> (Tuple (Vec Int) (Vec U16))
+  (tensor_f16_unary a 9))
+
+(defn tensor_f16_sigmoid (a (Tuple (Vec Int) (Vec U16))) -> (Tuple (Vec Int) (Vec U16))
+  (tensor_f16_unary a 10))
+
+(defn tensor_f16_tanh (a (Tuple (Vec Int) (Vec U16))) -> (Tuple (Vec Int) (Vec U16))
+  (tensor_f16_unary a 11))
+
+(defn tensor_f16_sum_axis (a (Tuple (Vec Int) (Vec U16))) (axis Int) -> (Tuple (Vec Int) (Vec U16))
+  (tensor_f16_axis_sum a axis false))
+
+(defn tensor_f16_mean_axis (a (Tuple (Vec Int) (Vec U16))) (axis Int) -> (Tuple (Vec Int) (Vec U16))
+  (tensor_f16_axis_sum a axis true))
+
+(defn tensor_f16_max_axis (a (Tuple (Vec Int) (Vec U16))) (axis Int) -> (Tuple (Vec Int) (Vec U16))
+  (tensor_f16_axis_extreme a axis true))
+
+(defn tensor_f16_min_axis (a (Tuple (Vec Int) (Vec U16))) (axis Int) -> (Tuple (Vec Int) (Vec U16))
+  (tensor_f16_axis_extreme a axis false))

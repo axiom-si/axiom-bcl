@@ -1,0 +1,48 @@
+; AXIOM BCL: Csv - csv_access (split from csv.axm)
+
+(use io [read_file write_file])
+(use str [str chars join])
+
+(defn csv_row_count (rows (Vec (Vec Str))) -> Int
+  (len rows))
+
+(defn csv_col_count (rows (Vec (Vec Str))) -> Int
+  (if (= (len rows) 0)
+      0
+      (len (at rows 0))))
+
+(defn csv_is_rectangular (rows (Vec (Vec Str))) -> Bool
+  (let ((cc (csv_col_count rows))
+        (nr (csv_row_count rows)))
+    (loop ((i 0) (ok true))
+      (if (or (not ok) (= i nr))
+          ok
+          (recur (+ i 1) (and ok (= (len (at rows i)) cc)))))))
+
+(defn csv_header (rows (Vec (Vec Str))) -> (Vec Str)
+  (let ((empty_row (Vec Str) (vec)))
+    (if (= (len rows) 0)
+        empty_row
+        (at rows 0))))
+
+(defn csv_data_rows (rows (Vec (Vec Str))) -> (Vec (Vec Str))
+  (if (= (len rows) 0)
+      rows
+      (slice rows 1 (len rows))))
+
+(defn csv_row (rows (Vec (Vec Str))) (index Int) -> (Vec Str)
+  (at rows index))
+
+(defn csv_cell (rows (Vec (Vec Str))) (row Int) (col Int) -> Str
+  (at (at rows row) col))
+
+(defn csv_column (rows (Vec (Vec Str))) (col Int) -> (Vec Str)
+  (map (fn (row) (at row col)) rows))
+
+(defn csv_column_index (rows (Vec (Vec Str))) (name Str) -> Int
+  (let ((hdr (csv_header rows)))
+    (loop ((i 0) (found -1))
+      (if (or (>= found 0) (= i (len hdr)))
+          found
+          (recur (+ i 1)
+                 (if (= (at hdr i) name) i found))))))

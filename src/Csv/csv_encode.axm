@@ -1,0 +1,36 @@
+; AXIOM BCL: Csv - csv_encode (split from csv.axm)
+
+(use io [read_file write_file])
+(use str [str chars join])
+
+(defn csv_escape_field (s Str) (delim Char) -> Str
+  (let ((cs (chars s))
+        (n (len cs)))
+    (let ((needs (loop ((i 0) (flag false))
+                   (if (or flag (= i n))
+                       flag
+                       (let ((c (at cs i)))
+                         (recur (+ i 1)
+                                (or flag
+                                    (= c delim)
+                                    (= c csv_quote_char)
+                                    (= c csv_cr_char)
+                                    (= c csv_lf_char))))))))
+      (if (not needs)
+          s
+          (loop ((i 0) (acc "\""))
+            (if (= i n)
+                (append acc "\"")
+                (let ((c (at cs i)))
+                  (if (= c csv_quote_char)
+                      (recur (+ i 1) (append acc "\"\""))
+                      (recur (+ i 1) (append acc (str c)))))))))))
+
+(defn csv_encode_delim (rows (Vec (Vec Str))) (delim Char) -> Str
+  (if (= (len rows) 0)
+      ""
+      (let ((lines (map (fn (row) (join (str delim) (map (fn (f) (csv_escape_field f delim)) row))) rows)))
+        (append (join "\n" lines) "\n"))))
+
+(defn csv_encode (rows (Vec (Vec Str))) -> Str
+  (csv_encode_delim rows csv_comma_char))

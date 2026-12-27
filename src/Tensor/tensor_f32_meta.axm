@@ -1,0 +1,29 @@
+; AXIOM BCL: Tensor - tensor_f32_meta (split from tensor.axm)
+
+(use coll [vec len push! slice range])
+(use math [sqrt exp log sin cos abs])
+
+; ---------------------------------------------------------------------
+; FP64 tensor: metadata, linear algebra
+; ---------------------------------------------------------------------
+(defn tensor_f32_shape (a (Tuple (Vec Int) (Vec F32))) -> (Vec Int)
+  (tensor_shape_copy (at a 0)))
+
+(defn tensor_f32_ndim (a (Tuple (Vec Int) (Vec F32))) -> Int
+  (len (at a 0)))
+
+(defn tensor_f32_size (a (Tuple (Vec Int) (Vec F32))) -> Int
+  (len (at a 1)))
+
+(defn tensor_f32_dtype (a (Tuple (Vec Int) (Vec F32))) -> Str
+  "F32")
+
+(defn tensor_f32_to_vec (a (Tuple (Vec Int) (Vec F32))) -> (Vec F32)
+  (let ((d (at a 1)))
+    (slice d 0 (len d))))
+
+(defn tensor_f32_item (a (Tuple (Vec Int) (Vec F32))) -> F32
+  (let ((d (at a 1)))
+    (when (not (= (len d) 1))
+      (panic "tensor_f32_item: tensor must contain exactly one element"))
+    (at d 0)))

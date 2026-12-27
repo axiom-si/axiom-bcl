@@ -1,0 +1,56 @@
+; AXIOM BCL: Stats - stats_descriptive (split from stats.axm)
+; AXIOM BCL: statistics library (AXIOM-only static library).
+;
+; Implements:
+;   - descriptive statistics: stats_mean, stats_variance (sample, n-1), stats_sd
+;   - special functions: Lanczos log-gamma, regularized incomplete beta via continued fraction
+;   - Student's t distribution p-values: stats_t_pvalue_two_sided, stats_t_pvalue_one_sided
+;   - t-tests: stats_t_test_one_sample, stats_t_test_student (pooled/equal variance),
+;              stats_t_test_welch (unequal variance), stats_t_test_ind,
+;              stats_t_test_paired (paired differences)
+;     Each test returns (Tuple F64 F64 F64) = (t_statistic, two_sided_p_value, degrees_of_freedom)
+;   - Fisher's exact test on 2x2 tables: stats_fisher_exact(a,b,c,d)
+;     returns (p_two_sided, p_less, p_greater)
+;   - F distribution p-values (stats_f_pvalue_upper, stats_f_pvalue_two_sided) and
+;     variance-ratio F-test: stats_f_test(a,b) returns
+;     (f_stat, p_two_sided, p_upper, df1, df2)
+;   - incomplete gamma (stats_gammp, stats_gammq), chi-square upper-tail p-value
+;     (stats_chisq_pvalue_upper), goodness-of-fit (stats_chisq_gof) and
+;     contingency-table independence test (stats_chisq_independence)
+;     each chi-square test returns (chi2_statistic, p_value, degrees_of_freedom)
+;   - Benjamini-Hochberg FDR: stats_fdr_bh(pvalues) -> adjusted p-values (same order as input)
+;   - DataFrame/CSV helpers: stats_t_test_df_groups, stats_t_test_csv_groups
+;     (uses the existing Axiom.BCL.DataFrame / Axiom.BCL.Csv static libraries)
+;
+; Traps (panic): empty/too-small samples, non-positive degrees of freedom, malformed numeric
+; columns, unknown columns/groups (via DataFrame helpers).
+
+(use coll [len vec map filter slice range])
+(use math [sqrt exp log abs])
+
+; ---------------------------------------------------------------------
+; Descriptive statistics
+; ---------------------------------------------------------------------
+(defn stats_mean (xs (Vec F64)) -> F64
+  (let ((n (len xs)))
+    (when (= n 0)
+      (panic "stats_mean: empty sample"))
+    (/ (sum xs) (toF64 n))))
+
+(defn stats_variance (xs (Vec F64)) -> F64
+  (let ((n (len xs)))
+    (when (< n 2)
+      (panic "stats_variance: at least 2 values are required"))
+    (let ((mean_val (stats_mean xs)))
+      (let ((ss (loop ((i 0) (acc 0.0))
+                  (if (= i n)
+                      acc
+                      (let ((d (- (at xs i) mean_val)))
+                        (recur (+ i 1) (+ acc (* d d))))))))
+        (/ ss (toF64 (- n 1)))))))
+
+(defn stats_sd (xs (Vec F64)) -> F64
+  (sqrt (stats_variance xs)))
+
+(defn stats_safe_den (v F64) -> F64
+  (if (< (abs v) 1.0e-300) 1.0e-300 v))

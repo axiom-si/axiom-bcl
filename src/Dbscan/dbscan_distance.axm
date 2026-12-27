@@ -1,0 +1,68 @@
+; AXIOM BCL: Dbscan - dbscan_distance (split from dbscan.axm)
+; AXIOM BCL: DBSCAN density-based clustering built on Axiom.BCL.Tensor.
+;
+; Data representation:
+;   X             = F64Tensor (Tuple (Vec Int) (Vec F64)) with shape [n d]
+;   dist2         = F64Tensor [n n] pairwise squared Euclidean distance matrix
+;   DbscanResult  = (Tuple (Vec Int) Int)
+;     field 0: labels (Vec Int) length n; -1 = noise, otherwise cluster id 0..k-1
+;     field 1: number of discovered clusters k (0 when all points are noise)
+;
+; Algorithm:
+;   pairwise squared distances are computed with tensor broadcasting
+;   (reshape X [n 1 d] - reshape X [1 n d], square, sum_axis 2);
+;   a point is a core point when its eps-neighborhood (distance <= eps,
+;   including the point itself) has at least min_pts points; core points form
+;   clusters by deterministic density-connected expansion, border points join
+;   the cluster of a core point whose neighborhood contains them, and remaining
+;   points are labeled noise (-1).
+;
+; Traps (panic): invalid ranks/shapes, non-square distance matrix, point index
+; out of range, negative eps, min_pts < 1, mismatched flat array lengths.
+
+(use coll [vec len push! slice range])
+(use math [sqrt abs])
+
+; ---------------------------------------------------------------------
+; Tensor pairwise distances and epsilon-neighborhood queries
+; ---------------------------------------------------------------------
+(defn dbscan_dist2 (x (Tuple (Vec Int) (Vec F64))) -> (Tuple (Vec Int) (Vec F64))
+  (let ((sx (tensor_f64_shape x)))
+    (when (not (= (len sx) 2))
+      (panic "dbscan_dist2: x must have rank 2 [n d]"))
+    (let ((n (at sx 0))
+          (d (at sx 1)))
+      (when (or (< n 1) (< d 1))
+        (panic "dbscan_dist2: dimensions must be positive"))
+      (let ((a (tensor_f64_reshape x [n 1 d]))
+            (b (tensor_f64_reshape x [1 n d])))
+        (let ((diff (tensor_f64_sub a b)))
+          (tensor_f64_sum_axis (tensor_f64_square diff) 2))))))
+
+(defn dbscan_region_query (dist2 (Tuple (Vec Int) (Vec F64))) (point Int) (eps F64) -> (Vec Int)
+  (let ((sd (tensor_f64_shape dist2)))
+    (when (not (= (len sd) 2))
+      (panic "dbscan_region_query: dist2 must have rank 2 [n n]"))
+    (let ((n (at sd 0))
+          (m (at sd 1)))
+      (when (not (= n m))
+        (panic "dbscan_region_query: dist2 must be square"))
+      (when (< n 1)
+        (panic "dbscan_region_query: dist2 must be non-empty"))
+      (when (or (< point 0) (>= point n))
+        (panic "dbscan_region_query: point index out of range"))
+      (when (< eps 0.0)
+        (panic "dbscan_region_query: eps must be non-negative"))
+      (let ((eps2 (* eps eps))
+            (out (Vec Int) (vec)))
+        (for (j (range 0 n))
+          (when (<= (tensor_f64_at dist2 [point j]) eps2)
+            (push! out j)))
+        out))))
+
+(defn dbscan_region_query_flat (flat (Vec F64)) (n Int) (point Int) (eps2 F64) -> (Vec Int)
+  (let ((out (Vec Int) (vec)))
+    (for (j (range 0 n))
+      (when (<= (at flat (+ (* point n) j)) eps2)
+        (push! out j)))
+    out))

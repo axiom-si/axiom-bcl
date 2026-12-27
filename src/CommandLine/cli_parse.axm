@@ -1,0 +1,336 @@
+; AXIOM BCL: CommandLine - cli_parse (split from command_line.axm)
+
+(use str [str chars join parse_int parse_f64 trim])
+(use coll [len get keys push! slice append])
+
+; ---------------------------------------------------------------------
+; Low-level map / string helpers
+; ---------------------------------------------------------------------
+(defn cli_p_get_str (m (Map Str Str)) (key Str) -> Str
+  (match (get m key)
+    ((Some v) v)
+    (None "")))
+
+(defn cli_p_count (m (Map Str Str)) (key Str) -> Int
+  (match (parse_int (cli_p_get_str m key))
+    ((Some n) n)
+    (None 0)))
+
+(defn cli_p_char_lower (c Char) -> Char
+  (let ((code (ord c)))
+    (if (and (>= code 65) (<= code 90))
+        (chr (+ code 32))
+        c)))
+
+(defn cli_ascii_lower (text Str) -> Str
+  (let ((cs (chars text)))
+    (loop ((i 0) (acc ""))
+      (if (>= i (len cs))
+          acc
+          (let ((c (at cs i)))
+            (recur (+ i 1) (append acc (str (cli_p_char_lower c)))))))))
+
+(defn cli_p_trim_spaces (text Str) -> Str
+  (let ((cs (chars text))
+        (n (len cs)))
+    (let ((start (loop ((i 0))
+                    (if (>= i n)
+                        n
+                        (if (cli_p_is_ws (at cs i)) (recur (+ i 1)) i))))
+          (finish (loop ((j n))
+                    (if (<= j start)
+                        start
+                        (if (cli_p_is_ws (at cs (- j 1))) (recur (- j 1)) j)))))
+      (if (>= start finish) "" (slice text start finish)))))
+
+(defn cli_p_is_ws (c Char) -> Bool
+  (let ((code (ord c)))
+    (or (= code 32) (= code 9) (= code 10) (= code 13))))
+
+(defn cli_p_concat (parts (Vec Str)) -> Str
+  (join "" parts))
+
+(defn cli_p_spaces (count Int) -> Str
+  (loop ((i 0) (acc ""))
+    (if (>= i count) acc (recur (+ i 1) (append acc " ")))))
+
+(defn cli_p_count_char (text Str) (needle Char) -> Int
+  (let ((cs (chars text)))
+    (loop ((i 0) (n 0))
+      (if (>= i (len cs))
+          n
+          (recur (+ i 1) (if (= (at cs i) needle) (+ n 1) n))))))
+
+(defn cli_p_starts_with (text Str) (prefix Str) -> Bool
+  (starts_with? text prefix))
+
+(defn cli_p_ends_with (text Str) (suffix Str) -> Bool
+  (ends_with? text suffix))
+
+; ---------------------------------------------------------------------
+; Name normalization: prefix trimming, '-' -> '_', case-insensitive matching
+; ---------------------------------------------------------------------
+(defn cli_trim_prefix (name Str) -> Str
+  (if (starts_with? name "--")
+      (slice name 2 (len name))
+      (if (or (starts_with? name "-") (starts_with? name "\\") (starts_with? name "/"))
+          (slice name 1 (len name))
+          name)))
+
+(defn cli_normalize (name Str) -> Str
+  (let ((s (cli_ascii_lower (cli_trim_prefix name)))
+        (cs (chars s)))
+    (loop ((i 0) (acc ""))
+      (if (>= i (len cs))
+          acc
+          (let ((c (at cs i)))
+            (recur (+ i 1)
+                   (append acc (if (= c (chr 45)) "_" (str c)))))))))
+
+(defn cli_text_equals (a Str) (b Str) -> Bool
+  (= (cli_ascii_lower a) (cli_ascii_lower b)))
+
+; ---------------------------------------------------------------------
+; Tokenization and argv pre-processing
+; ---------------------------------------------------------------------
+(defn cli_p_strip_quotes (s Str) -> Str
+  (let ((q (str (chr 34))))
+    (if (and (>= (len s) 2) (starts_with? s q) (ends_with? s q))
+        (slice s 1 (- (len s) 1))
+        s)))
+
+(defn cli_tokenize (text Str) -> (Vec Str)
+  (let ((cs (chars text))
+        (n (len cs))
+        (quote_ch (chr 34)))
+    (loop ((i 0) (tok "") (has false) (in_q false) (out (Vec Str) (vec)))
+      (if (>= i n)
+          (let ()
+            (if has (push! out (cli_p_strip_quotes tok)) ())
+            out)
+          (let ((c (at cs i)))
+            (cond
+              ((= c quote_ch)
+               (recur (+ i 1) (append tok (str quote_ch)) true (not in_q) out))
+              ((and (cli_p_is_ws c) (not in_q))
+               (if has
+                   (let ()
+                     (push! out (cli_p_strip_quotes tok))
+                     (recur (+ i 1) "" false false out))
+                   (recur (+ i 1) tok false false out)))
+              (else
+               (recur (+ i 1) (append tok (str c)) true in_q out))))))))
+
+(defn cli_p_is_url (text Str) -> Bool
+  (let ((low (cli_ascii_lower text)))
+    (or (starts_with? low "http://")
+        (starts_with? low "https://")
+        (starts_with? low "ftp://"))))
+
+(defn cli_p_find_assign (text Str) -> Int
+  (let ((cs (chars text))
+        (n (len cs)))
+    (loop ((i 1) (found -1))
+      (if (or (>= found 0) (>= i n))
+          found
+          (if (and (= (at cs i) (chr 61))
+                   (not (= (at cs (- i 1)) (chr 92))))
+              (recur (+ i 1) i)
+              (recur (+ i 1) found))))))
+
+(defn cli_p_flatten_tokens (tokens (Vec Str)) -> (Vec Str)
+  (let ((n (len tokens))
+        (out (Vec Str) (vec)))
+    (loop ((i 0))
+      (if (>= i n)
+          out
+          (let ((tok (at tokens i))
+                (prev (if (> i 0) (at tokens (- i 1)) "")))
+            (if (and (not (cli_text_equals prev "/@set")) (not (cli_p_is_url tok)))
+                (let ((pos (cli_p_find_assign tok)))
+                  (if (> pos 0)
+                      (let ()
+                        (push! out (slice tok 0 pos))
+                        (push! out (slice tok (+ pos 1) (len tok)))
+                        (recur (+ i 1)))
+                      (let ()
+                        (push! out tok)
+                        (recur (+ i 1)))))
+                (let ()
+                  (push! out tok)
+                  (recur (+ i 1)))))))))
+
+; ---------------------------------------------------------------------
+; /@set environment dictionary: key=value;key2='value;with;semicolon'
+; ---------------------------------------------------------------------
+(defn cli_p_split_outside (text Str) (sep Char) -> (Vec Str)
+  (let ((cs (chars text))
+        (n (len cs))
+        (sq (chr 39)))
+    (loop ((i 0) (cur "") (in_q false) (out (Vec Str) (vec)))
+      (if (>= i n)
+          (let ()
+            (push! out cur)
+            out)
+          (let ((c (at cs i)))
+            (cond
+              ((= c sq)
+               (recur (+ i 1) (append cur (str c)) (not in_q) out))
+              ((and (= c sep) (not in_q))
+               (let ()
+                 (push! out cur)
+                 (recur (+ i 1) "" in_q out)))
+              (else
+               (recur (+ i 1) (append cur (str c)) in_q out))))))))
+
+(defn cli_p_parse_env (text Str) -> (Vec (Tuple Str Str))
+  (let ((parts (cli_p_split_outside text (chr 59)))
+        (out (Vec (Tuple Str Str)) (vec))
+        (sq (chr 39)))
+    (loop ((i 0))
+      (if (>= i (len parts))
+          out
+          (let ((part (cli_p_trim_spaces (at parts i))))
+            (if (= part "")
+                (recur (+ i 1))
+                (let ((pos (cli_p_find_assign part)))
+                  (if (> pos 0)
+                      (let ((k (cli_p_trim_spaces (slice part 0 pos)))
+                            (rawv (cli_p_trim_spaces (slice part (+ pos 1) (len part)))))
+                        (let ((v (if (and (>= (len rawv) 2)
+                                          (starts_with? rawv (str sq))
+                                          (ends_with? rawv (str sq)))
+                                     (slice rawv 1 (- (len rawv) 1))
+                                     rawv)))
+                          (if (= k "")
+                              (recur (+ i 1))
+                              (let ()
+                                (push! out (tuple k v))
+                                (recur (+ i 1))))))
+                      (recur (+ i 1))))))))))
+
+; ---------------------------------------------------------------------
+; Core parser (scibasic: GetLogicalFlags + CreateParameterValues)
+; ---------------------------------------------------------------------
+(defn cli_p_is_numeric (text Str) -> Bool
+  (let ((t (trim text)))
+    (if (= t "") false
+        (match (parse_int t)
+          ((Some n) true)
+          (None (match (parse_f64 t)
+                  ((Some x) true)
+                  (None false)))))))
+
+(defn cli_p_is_flag (token Str) -> Bool
+  (if (= (len token) 0)
+      false
+      (if (or (starts_with? token "-") (starts_with? token "/"))
+          (if (> (cli_p_count_char token (chr 47)) 1)
+              false
+              (not (cli_p_is_numeric token)))
+          false)))
+
+(defn cli_p_bind_env (m (Map Str Str)) -> Unit
+  (let ((np (cli_p_count m "__nparams")))
+    (loop ((i 0))
+      (if (>= i np)
+          ()
+          (let ()
+            (if (cli_text_equals (cli_p_get_str m (append "__pkey:" (str i))) "/@set")
+                (let ((val (cli_p_get_str m (append "__pval:" (str i))))
+                      (pairs (cli_p_parse_env val)))
+                  (loop ((j 0))
+                    (if (>= j (len pairs))
+                        ()
+                        (let ((pair (at pairs j)))
+                          (set! (at m (append "__env:" (cli_ascii_lower (at pair 0)))) (at pair 1))
+                          (recur (+ j 1))))))
+                ())
+            (recur (+ i 1)))))))
+
+(defn cli_p_find_param_key (m (Map Str Str)) (count Int) (key Str) -> Bool
+  (loop ((i 0) (found false))
+    (if (or found (>= i count))
+        found
+        (if (= (cli_p_get_str m (append "__pkey:" (str i))) key)
+            (recur (+ i 1) true)
+            (recur (+ i 1) found)))))
+
+(defn cli_p_parse_flat (flat (Vec Str)) (raw Str) -> (Map Str Str)
+  (let ((m (Map Str Str) {})
+        (n (len flat)))
+    (let ((name (if (> n 0) (at flat 0) "")))
+      (set! (at m "__name") name)
+      (set! (at m "__raw") raw)
+      (set! (at m "__ntokens") (str n))
+      (set! (at m "__single") "")
+      (set! (at m "__nparams") "0")
+      (set! (at m "__nflags") "0"))
+    (loop ((k 0))
+      (if (>= k n)
+          ()
+          (let ()
+            (set! (at m (append "__token:" (str k))) (at flat k))
+            (recur (+ k 1)))))
+    (let ((argc (- n 1)))
+      (if (<= argc 0)
+          m
+          (let ((args (slice flat 1 n)))
+            (loop ((i 0) (np 0) (nf 0) (single ""))
+              (if (>= i argc)
+                  (let ()
+                    (set! (at m "__nparams") (str np))
+                    (set! (at m "__nflags") (str nf))
+                    (set! (at m "__single") single)
+                    (cli_p_bind_env m)
+                    m)
+                  (let ((cur (at args i)))
+                    (if (= (+ i 1) argc)
+                        (if (cli_p_is_flag cur)
+                            (let ()
+                              (set! (at m (append "__flag:" (str nf))) (cli_ascii_lower cur))
+                              (recur (+ i 1) np (+ nf 1) single))
+                            (recur (+ i 1) np nf (if (= single "") cur single)))
+                        (let ((nxt (at args (+ i 1))))
+                          (if (and (not (cli_text_equals cur "/@set")) (cli_p_is_flag nxt))
+                              (if (cli_p_is_flag cur)
+                                  (let ()
+                                    (set! (at m (append "__flag:" (str nf))) (cli_ascii_lower cur))
+                                    (recur (+ i 1) np (+ nf 1) single))
+                                  (recur (+ i 1) np nf (if (and (= i 0) (= single "")) cur single)))
+                              (let ((key (cli_ascii_lower cur))
+                                    (val nxt))
+                                (if (cli_p_find_param_key m np key)
+                                    (panic (fmt "The command line switch key \"{}\" is already been added! Here is your input data: CMD {}." key raw))
+                                    ())
+                                (set! (at m (append "__pkey:" (str np))) key)
+                                (set! (at m (append "__pval:" (str np))) val)
+                                (recur (+ i 2) (+ np 1) nf single)))))))))))))
+
+(defn cli_parse_tokens (tokens (Vec Str)) -> (Map Str Str)
+  (let ((flat (cli_p_flatten_tokens tokens)))
+    (cli_p_parse_flat flat (join " " tokens))))
+
+(defn cli_parse_string (text Str) -> (Map Str Str)
+  (let ((tokens (cli_tokenize text))
+        (flat (cli_p_flatten_tokens tokens)))
+    (cli_p_parse_flat flat text)))
+
+(defn cli_parse_argv (argv (Vec Str)) -> (Map Str Str)
+  (let ((flat (cli_p_flatten_tokens argv)))
+    (cli_p_parse_flat flat (join " " argv))))
+
+(defn cli_os_argv -> (Vec Str)
+  (command_line_args))
+
+(defn cli_parse_os_argv -> (Map Str Str)
+  (cli_parse_argv (command_line_args)))
+
+(defn cli_os_arg_count -> Int
+  (len (command_line_args)))
+
+(defn cli_os_arg (index Int) -> Str
+  (let ((argv (command_line_args)))
+    (if (and (>= index 0) (< index (len argv)))
+        (at argv index)
+        "")))

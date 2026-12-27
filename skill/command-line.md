@@ -11,7 +11,7 @@ description: >
 ---
 ```
 
-`Axiom.BCL.CommandLine` (`bcl/src/CommandLine/command_line.axm`) is the AXIOM
+`Axiom.BCL.CommandLine` (`bcl/src/CommandLine/` (split by topic into `cli_*.axm` files)) is the AXIOM
 counterpart of `Microsoft.VisualBasic.CommandLine` (scibasic.net), implementing
 the **v2 architecture**: subcommands are ordinary AXIOM `defn`s with concrete
 typed parameters, and their CLI metadata comes from annotations instead of
@@ -58,7 +58,7 @@ cli_v2_demo.exe man
 ```
 
 `axc cli` accepts `.axm` or `.axproj` input, generates the runner (optionally saved
-with `--emit-runner <runner.axm>`), compiles it together with `command_line.axm`
+with `--emit-runner <runner.axm>`), compiles it together with the `bcl/src/CommandLine/cli_*.axm` sources
 and your sources, and emits `<stem>.cli.exe` next to the input unless `--out <exe>`
 is given. `--ir-out <file.ll>` and `--diags=json` work like other `axc` commands.
 The generated program defines `main`, so user sources must not define `main`.

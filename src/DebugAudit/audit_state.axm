@@ -1,0 +1,51 @@
+; AXIOM BCL: DebugAudit - audit_state (split from debug_audit.axm)
+; AXIOM BCL: runtime debugging / audit module (modeled on scibASIC DebugAudit.vb).
+; Uses the 5 compiler-active custom annotations from docs/specification/02-lexical-structure.md:
+;   [@conditional "DEBUG"]  - call sites removed unless --define DEBUG (only on -> Unit defn)
+;   [@caller_arg "p"]       - injects source text of argument p
+;   [@caller_file]          - injects call-site file path
+;   [@caller_line]          - injects call-site line number
+;   [@caller_member]        - injects name of enclosing defn
+;
+; Public API (exported by DebugAudit.axproj):
+;   debug_audit_capture(value)                  -> Unit    capture expression text -> value
+;   debug_audit_capture_as(name, value)         -> Unit    unconditional host/script overload
+;   debug_audit_snapshot(keys, values)          -> Unit    atomically replace captures
+;   debug_audit_check(flag, msg)                -> Unit    [@conditional "DEBUG"]; fail-fast off by default
+;   debug_audit_check_always(flag, msg)         -> Unit    unconditional overload
+;   debug_audit_test(flag)                      -> Bool    records failure without throwing
+;   debug_audit_require(flag)                   -> Bool    throws/panics on failure
+;   debug_audit_are_equal(expected, actual)     -> Bool    normalized string equality
+;   debug_audit_watch_begin(name)               -> Int     monotonic timer scope start
+;   debug_audit_watch_end                       -> Unit    timer scope end + capture merge
+;   debug_audit_mark(name, value)               -> Unit    INF mark event
+;   debug_audit_failure_count / last_failure / records / captures
+;   debug_audit_set_max_events / set_throw_on_failure / clear_captures / reset
+;   debug_audit_dump(include_records)           -> Str     aligned plain-text report
+;   debug_audit_to_json                         -> Str     structured JSON report
+;   debug_audit_save_report(path)               -> Unit    write JSON report to file
+;
+; Notes: AXIOM has no exceptions, RAII, threads or wall-clock timestamps.
+; require uses panic; watch scopes must be paired explicitly; time is monotonic ms.
+
+(use str [chars join parse_int parse_f64 ord chr])
+(use coll [len slice append push! keys values map])
+(use io [eprintln read_file write_file])
+
+(def audit_max_value_len Int 512)
+
+(def audit_captures (Ref (Map Str Str)) (let ((empty (Map Str Str) {})) (ref empty)))
+
+(def audit_records (Ref (Vec Str)) (let ((empty (Vec Str) (vec))) (ref empty)))
+
+(def audit_failure_count (Ref Int) (ref 0))
+
+(def audit_last_failure (Ref Str) (ref ""))
+
+(def audit_max_events (Ref Int) (ref 256))
+
+(def audit_throw_on_failure (Ref Bool) (ref false))
+
+(def audit_watch_stack (Ref (Vec (Tuple Str Int))) (let ((empty (Vec (Tuple Str Int)) (vec))) (ref empty)))
+
+(def audit_scope_captures (Ref (Vec (Tuple Str Str))) (let ((empty (Vec (Tuple Str Str)) (vec))) (ref empty)))

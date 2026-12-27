@@ -1,0 +1,52 @@
+; AXIOM BCL: FuzzyCmeans - fcm_fit (split from fuzzycmeans.axm)
+
+(use coll [vec len push! slice range])
+(use math [sqrt abs])
+
+; ---------------------------------------------------------------------
+; Fit / prediction / labels
+; ---------------------------------------------------------------------
+(defn fcm_fit_tensor (x (Tuple (Vec Int) (Vec F64))) (c Int) (m F64) (max_iters Int) (eps F64) (seed Int) -> (Tuple (Vec F64) (Vec F64) F64 Int)
+  (let ((sx (tensor_f64_shape x)))
+    (when (not (= (len sx) 2))
+      (panic "fcm_fit_tensor: x must have rank 2 [n d]"))
+    (let ((n (at sx 0))
+          (d (at sx 1)))
+      (when (or (< n 1) (< d 1))
+        (panic "fcm_fit_tensor: dimensions must be positive"))
+      (when (or (< c 1) (> c n))
+        (panic "fcm_fit_tensor: c must be in [1, n]"))
+      (when (<= m 1.0)
+        (panic "fcm_fit_tensor: fuzzifier m must be > 1"))
+      (when (< max_iters 1)
+        (panic "fcm_fit_tensor: max_iters must be >= 1"))
+      (when (< eps 0.0)
+        (panic "fcm_fit_tensor: eps must be non-negative"))
+      (let ((u0 (fcm_init_memberships n c seed)))
+        (let ((fin (loop ((iter 0) (u u0))
+                        (if (= iter max_iters)
+                            (tuple u iter)
+                            (let ((centers (fcm_update_centers x u m)))
+                              (let ((d2 (fcm_dist2 x centers)))
+                                (let ((u_new (fcm_update_memberships d2 m)))
+                                  (let ((diff (tensor_f64_item
+                                               (tensor_f64_reduce_max
+                                                (tensor_f64_abs (tensor_f64_sub u_new u))))))
+                                    (if (<= diff eps)
+                                        (tuple u_new (+ iter 1))
+                                        (recur (+ iter 1) u_new))))))))))
+          (let ((u_final (at fin 0))
+                (iters (at fin 1)))
+            (let ((centers (fcm_update_centers x u_final m)))
+              (let ((obj (fcm_objective x centers u_final m)))
+                (tuple (tensor_f64_to_vec u_final)
+                       (tensor_f64_to_vec centers)
+                       obj
+                       iters)))))))))
+
+(defn fcm_fit (x (Vec F64)) (n Int) (d Int) (c Int) (m F64) (max_iters Int) (eps F64) (seed Int) -> (Tuple (Vec F64) (Vec F64) F64 Int)
+  (when (or (< n 1) (< d 1))
+    (panic "fcm_fit: n and d must be positive"))
+  (when (not (= (len x) (* n d)))
+    (panic (fmt "fcm_fit: data length {} does not match n*d {}" (len x) (* n d))))
+  (fcm_fit_tensor (tensor_f64_new [n d] x) c m max_iters eps seed))

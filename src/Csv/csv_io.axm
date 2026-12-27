@@ -1,0 +1,16 @@
+; AXIOM BCL: Csv - csv_io (split from csv.axm)
+
+(use io [read_file write_file])
+(use str [str chars join])
+
+(defn csv_read_file_delim (path Str) (delim Char) -> (Vec (Vec Str))
+  (csv_parse_delim (read_file path) delim))
+
+(defn csv_read_file (path Str) -> (Vec (Vec Str))
+  (csv_read_file_delim path csv_comma_char))
+
+(defn csv_write_file_delim (path Str) (rows (Vec (Vec Str))) (delim Char) -> Unit
+  (write_file path (csv_encode_delim rows delim)))
+
+(defn csv_write_file (path Str) (rows (Vec (Vec Str))) -> Unit
+  (write_file path (csv_encode rows)))

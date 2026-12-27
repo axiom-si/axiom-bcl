@@ -1,0 +1,37 @@
+; AXIOM BCL: Bert - bert_tasks (split from bert.axm)
+
+(use coll [vec len push! range])
+(use math [sqrt tanh])
+
+(defn bert_classify_logits (m (Tuple (Vec (Tuple (Vec Int) (Vec F64))) Int Int Int Int Int)) (ids (Vec Int)) (segment_ids (Vec Int))
+  -> (Tuple (Vec Int) (Vec F64))
+  (let ((pooled (bert_pooled m ids segment_ids)) (ps (at m 0)))
+    (tensor_f64_add (tensor_f64_matmul pooled (at ps 29)) (at ps 30))))
+
+(defn bert_classify (m (Tuple (Vec (Tuple (Vec Int) (Vec F64))) Int Int Int Int Int)) (ids (Vec Int)) (segment_ids (Vec Int)) -> Int
+  (let ((logits (bert_classify_logits m ids segment_ids)))
+    (transformer_argmax_row logits 0 (at m 5))))
+
+(defn bert_mlm_logits (m (Tuple (Vec (Tuple (Vec Int) (Vec F64))) Int Int Int Int Int)) (ids (Vec Int)) (segment_ids (Vec Int))
+  -> (Tuple (Vec Int) (Vec F64))
+  (let ((hidden (bert_encode m ids segment_ids)) (ps (at m 0)))
+    (let ((vocab_logits (tensor_f64_matmul hidden (tensor_f64_transpose (at ps 0)))))
+      (tensor_f64_add vocab_logits (at ps 31)))))
+
+(defn bert_mlm_predict (m (Tuple (Vec (Tuple (Vec Int) (Vec F64))) Int Int Int Int Int)) (ids (Vec Int)) (segment_ids (Vec Int)) -> (Vec Int)
+  (let ((logits (bert_mlm_logits m ids segment_ids)))
+    (let ((sp (tensor_f64_shape logits)))
+      (let ((tokens (at sp 0)) (v (at sp 1)) (out (Vec Int) (vec)))
+        (for (t (range 0 tokens))
+          (push! out (transformer_argmax_row logits t v)))
+        out))))
+
+(defn bert_apply_mlm_mask (ids (Vec Int)) (positions (Vec Int)) (mask_id Int) -> (Vec Int)
+  (when (< mask_id 0) (panic "bert_apply_mlm_mask: invalid mask id"))
+  (let ((out (slice ids 0 (len ids))))
+    (for (i (range 0 (len positions)))
+      (let ((p (at positions i)))
+        (when (or (< p 0) (>= p (len out)))
+          (panic "bert_apply_mlm_mask: position out of range"))
+        (set! (at out p) mask_id)))
+    out))

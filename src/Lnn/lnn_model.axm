@@ -1,0 +1,86 @@
+; AXIOM BCL: Lnn - lnn_model (split from lnn.axm)
+; AXIOM BCL: liquid neural network with input-dependent time constants.
+;
+; For an input sequence x [batch, timesteps, in_dim]:
+;   z_t   = x_t * W_in + h_{t-1} * W_rec + b
+;   g_t   = sigmoid(x_t * W_gate + h_{t-1} * U_gate + b_gate)
+;   h_t   = (1 - g_t * dt) * h_{t-1} + (g_t * dt) * tanh(z_t)
+;   meanh = mean_t(h_t)
+;   logits = meanh * W_out + b_out,  probs = softmax(logits)
+; The gate g_t is an input- and state-dependent inverse time constant; dt in
+; (0,1] is the integration step. Training uses full BPTT over all weights.
+;
+; LnnModel = (Tuple F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64)
+;   (W_in, W_rec, W_gate, U_gate, b, b_gate, W_out, b_out, dt)
+
+(use coll [vec len push! range])
+(use math [sqrt abs exp])
+
+(defn lnn_tanh (z F64) -> F64
+  (let ((t (exp (* -2.0 (abs z)))))
+    (let ((r (/ (- 1.0 t) (+ 1.0 t))))
+      (if (< z 0.0) (- r) r))))
+
+(defn lnn_rng_next (state Int) -> (Tuple Int Int)
+  (let ((ns (mod (+ (* state 1103515245) 12345) 2147483648)))
+    (tuple ns (div ns 65536))))
+
+(defn lnn_rand_matrix (rows Int) (cols Int) (limit F64) (state Int)
+  -> (Tuple (Tuple (Vec Int) (Vec F64)) Int)
+  (let ((flat (Vec F64) (vec)))
+    (let ((s (loop ((i 0) (st (mod state 2147483648)))
+               (if (= i (* rows cols))
+                   st
+                   (let ((nxt (lnn_rng_next st)))
+                     (let ((u (- (* (/ (toF64 (at nxt 1)) 32768.0) 2.0) 1.0)))
+                       (push! flat (* limit u))
+                       (recur (+ i 1) (at nxt 0))))))))
+      (tuple (tensor_f64_new [rows cols] flat) s))))
+
+(defn lnn_model_init (in_dim Int) (hidden_dim Int) (out_dim Int) (dt F64) (seed Int)
+  -> (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) F64)
+  (when (or (<= in_dim 0) (<= hidden_dim 0) (<= out_dim 0))
+    (panic "lnn_model_init: dimensions must be positive"))
+  (when (or (<= dt 0.0) (> dt 1.0))
+    (panic "lnn_model_init: dt must be in (0, 1]"))
+  (let ((lim_i (sqrt (/ 6.0 (toF64 (+ in_dim hidden_dim)))))
+        (lim_r (sqrt (/ 6.0 (toF64 (+ hidden_dim hidden_dim)))))
+        (lim_o (sqrt (/ 6.0 (toF64 (+ hidden_dim out_dim)))))
+        (r1 (lnn_rand_matrix in_dim hidden_dim lim_i seed))
+        (r2 (lnn_rand_matrix hidden_dim hidden_dim lim_r (at r1 1)))
+        (r3 (lnn_rand_matrix in_dim hidden_dim lim_i (at r2 1)))
+        (r4 (lnn_rand_matrix hidden_dim hidden_dim lim_r (at r3 1)))
+        (r5 (lnn_rand_matrix hidden_dim out_dim lim_o (at r4 1))))
+    (tuple (at r1 0) (at r2 0) (at r3 0) (at r4 0)
+           (tensor_f64_zeros [hidden_dim])
+           (tensor_f64_zeros [hidden_dim])
+           (at r5 0)
+           (tensor_f64_zeros [out_dim])
+           dt)))
+
+(defn lnn_win (m (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) F64)) -> (Tuple (Vec Int) (Vec F64))
+  (at m 0))
+
+(defn lnn_wrec (m (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) F64)) -> (Tuple (Vec Int) (Vec F64))
+  (at m 1))
+
+(defn lnn_wgate (m (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) F64)) -> (Tuple (Vec Int) (Vec F64))
+  (at m 2))
+
+(defn lnn_ugate (m (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) F64)) -> (Tuple (Vec Int) (Vec F64))
+  (at m 3))
+
+(defn lnn_b (m (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) F64)) -> (Tuple (Vec Int) (Vec F64))
+  (at m 4))
+
+(defn lnn_bgate (m (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) F64)) -> (Tuple (Vec Int) (Vec F64))
+  (at m 5))
+
+(defn lnn_wout (m (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) F64)) -> (Tuple (Vec Int) (Vec F64))
+  (at m 6))
+
+(defn lnn_bout (m (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) F64)) -> (Tuple (Vec Int) (Vec F64))
+  (at m 7))
+
+(defn lnn_dt (m (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) F64)) -> F64
+  (at m 8))

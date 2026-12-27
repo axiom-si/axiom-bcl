@@ -1,0 +1,96 @@
+; AXIOM BCL: Cnn - cnn_model (split from cnn.axm)
+; AXIOM BCL: convolutional neural network (NHWC).
+;
+; Architecture:
+;   input [batch, H, W, Cin]
+;   -> valid conv2d [K, K, Cin, Cout] + bias + ReLU -> [batch, Hc, Wc, Cout]
+;   -> 2x2 stride-2 max-pool -> [batch, Hp, Wp, Cout]
+;   -> flatten -> [batch, Hp*Wp*Cout]
+;   -> dense W [Hp*Wp*Cout, classes] + bias -> softmax.
+;
+; CnnModel = (Tuple F64Tensor F64Tensor F64Tensor F64Tensor)
+;   (conv_weight, conv_bias, dense_weight, dense_bias)
+;
+; Training is full-batch gradient descent with backpropagation through the
+; dense, ReLU, max-pool and convolution layers.
+
+(use coll [vec len push! range])
+(use math [sqrt abs])
+
+; ---------------------------------------------------------------------
+; Deterministic PRNG and model construction
+; ---------------------------------------------------------------------
+(defn cnn_rng_next (state Int) -> (Tuple Int Int)
+  (let ((ns (mod (+ (* state 1103515245) 12345) 2147483648)))
+    (tuple ns (div ns 65536))))
+
+(defn cnn_model_init (in_height Int) (in_width Int) (in_channels Int) (kernel_size Int) (out_channels Int) (classes Int) (seed Int)
+  -> (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)))
+  (when (or (<= in_height 0) (<= in_width 0) (<= in_channels 0) (<= kernel_size 0) (<= out_channels 0) (<= classes 0))
+    (panic "cnn_model_init: all dimensions must be positive"))
+  (when (or (> kernel_size in_height) (> kernel_size in_width))
+    (panic "cnn_model_init: kernel_size must not exceed input dimensions"))
+  (let ((hc (+ (- in_height kernel_size) 1))
+        (wc (+ (- in_width kernel_size) 1)))
+    (let ((hp (div hc 2))
+          (wp (div wc 2)))
+      (when (or (<= hp 0) (<= wp 0))
+        (panic "cnn_model_init: input is too small for a valid conv plus 2x2 pool"))
+      (let ((fan_c (* (* kernel_size kernel_size) in_channels))
+            (flat_dim (* (* hp wp) out_channels))
+            (lim_c (sqrt (/ 6.0 (toF64 (+ fan_c out_channels)))))
+            (lim_d (sqrt (/ 6.0 (toF64 (+ flat_dim classes)))))
+            (wc_flat (Vec F64) (vec))
+            (wd_flat (Vec F64) (vec)))
+        (let ((s1 (loop ((i 0) (s (mod seed 2147483648)))
+                    (if (= i (* fan_c out_channels))
+                        s
+                        (let ((nxt (cnn_rng_next s)))
+                          (let ((u (- (* (/ (toF64 (at nxt 1)) 32768.0) 2.0) 1.0)))
+                            (push! wc_flat (* lim_c u))
+                            (recur (+ i 1) (at nxt 0))))))))
+          (let ((s2 (loop ((i 0) (s s1))
+                      (if (= i (* flat_dim classes))
+                          s
+                          (let ((nxt (cnn_rng_next s)))
+                            (let ((u (- (* (/ (toF64 (at nxt 1)) 32768.0) 2.0) 1.0)))
+                              (push! wd_flat (* lim_d u))
+                              (recur (+ i 1) (at nxt 0))))))))
+            (tuple (tensor_f64_new [kernel_size kernel_size in_channels out_channels] wc_flat)
+                   (tensor_f64_zeros [out_channels])
+                   (tensor_f64_new [flat_dim classes] wd_flat)
+                   (tensor_f64_zeros [classes]))))))))
+
+(defn cnn_conv_w (model (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)))) -> (Tuple (Vec Int) (Vec F64))
+  (at model 0))
+
+(defn cnn_conv_b (model (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)))) -> (Tuple (Vec Int) (Vec F64))
+  (at model 1))
+
+(defn cnn_dense_w (model (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)))) -> (Tuple (Vec Int) (Vec F64))
+  (at model 2))
+
+(defn cnn_dense_b (model (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)))) -> (Tuple (Vec Int) (Vec F64))
+  (at model 3))
+
+; ---------------------------------------------------------------------
+; Shape helpers and convolution / pooling
+; ---------------------------------------------------------------------
+(defn cnn_conv_shape (x_shape (Vec Int)) (w_shape (Vec Int)) -> (Vec Int)
+  (when (or (not (= (len x_shape) 4)) (not (= (len w_shape) 4)))
+    (panic "cnn_forward: input and conv weight must have rank 4 (NHWC and KxKxCinxCout)"))
+  (let ((n (at x_shape 0)) (h (at x_shape 1)) (wi (at x_shape 2)) (ci (at x_shape 3))
+        (kh (at w_shape 0)) (kw (at w_shape 1)) (kci (at w_shape 2)) (co (at w_shape 3)))
+    (when (or (<= n 0) (<= h 0) (<= wi 0) (<= ci 0) (<= kh 0) (<= kw 0) (<= co 0))
+      (panic "cnn_forward: all dimensions must be positive"))
+    (when (not (= kh kw))
+      (panic "cnn_forward: convolution kernels must be square"))
+    (when (or (< h kh) (< wi kw))
+      (panic "cnn_forward: input is smaller than the convolution kernel"))
+    (when (not (= ci kci))
+      (panic "cnn_forward: input channels do not match conv weights"))
+    (let ((hc (+ (- h kh) 1)) (wc (+ (- wi kw) 1)))
+      (let ((hp (div hc 2)) (wp (div wc 2)))
+        (when (or (<= hp 0) (<= wp 0))
+          (panic "cnn_forward: pooled output is empty"))
+        [n hc wc co hp wp]))))

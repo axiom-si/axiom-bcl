@@ -1,0 +1,92 @@
+; AXIOM BCL: Linreg - linreg_solve (split from linreg.axm)
+; AXIOM BCL: Linear / polynomial least-squares fitting library built on Axiom.BCL.Tensor.
+;
+; Methods:
+;   - simple linear regression y = a + b*x (`linreg_simple_fit` / `linreg_simple_predict`)
+;   - general linear least squares y = X*beta with optional ridge penalty
+;     (`linreg_lstsq`, design matrix includes intercept column if desired)
+;   - multiple linear regression with automatic intercept y = b0 + sum_j bj*xj
+;     (`linreg_fit`, `linreg_predict`; ridge does not penalize the intercept)
+;   - polynomial least-squares fit y = sum_j c_j*x^j (`linreg_polyfit`, coefficients
+;     in ascending order c0..c_degree; `linreg_polyval` evaluates with Horner's rule)
+;
+; Normal equations (X^T X + ridge*I) beta = X^T y are solved by Gaussian
+; elimination with partial pivoting; singular / ill-conditioned systems trap.
+; Fit quality: r2 = 1 - SSE/SST (1.0 when SST is zero and SSE is zero), rmse = sqrt(SSE/n).
+;
+; Flat APIs work on row-major `(Vec F64)` buffers; tensor wrappers take F64Tensor
+; inputs (`x` rank 2 [n p], `y` rank 1 [n]).
+;
+; Traps (panic): invalid ranks/shapes, mismatched lengths, too few points,
+; zero x variance in simple regression, ridge < 0, singular design matrix.
+
+(use coll [vec len push! slice range])
+(use math [sqrt abs])
+
+; ---------------------------------------------------------------------
+; Linear system solver (Gaussian elimination with partial pivoting)
+; ---------------------------------------------------------------------
+(defn linreg_solve (a (Vec F64)) (b (Vec F64)) (p Int) -> (Vec F64)
+  (let ((m (slice a 0 (len a)))
+        (rhs (slice b 0 (len b))))
+    (for (col (range 0 p))
+      (let ((pivot (loop ((r col) (bi col) (best (abs (at m (+ (* col p) col)))))
+                      (if (= r p)
+                          bi
+                          (let ((v (abs (at m (+ (* r p) col)))))
+                            (recur (+ r 1)
+                                   (if (> v best) r bi)
+                                   (if (> v best) v best)))))))
+        (when (< (abs (at m (+ (* pivot p) col))) 1.0e-14)
+          (panic "linreg: singular or ill-conditioned design matrix"))
+        (when (!= pivot col)
+          (for (c (range 0 p))
+            (let ((tmp (at m (+ (* col p) c))))
+              (set! (at m (+ (* col p) c)) (at m (+ (* pivot p) c)))
+              (set! (at m (+ (* pivot p) c)) tmp)))
+          (let ((tmp (at rhs col)))
+            (set! (at rhs col) (at rhs pivot))
+            (set! (at rhs pivot) tmp)))
+        (let ((piv (at m (+ (* col p) col))))
+          (for (r (range (+ col 1) p))
+            (let ((factor (/ (at m (+ (* r p) col)) piv)))
+              (when (!= factor 0.0)
+                (for (c (range col p))
+                  (set! (at m (+ (* r p) c))
+                        (- (at m (+ (* r p) c))
+                           (* factor (at m (+ (* col p) c))))))
+                (set! (at rhs r)
+                      (- (at rhs r) (* factor (at rhs col))))))))))
+    (let ((x (Vec F64) (vec p 0.0)))
+      (for (ii (range 0 p))
+        (let ((i (- (- p 1) ii)))
+          (let ((s (loop ((j (+ i 1)) (acc 0.0))
+                     (if (= j p)
+                         acc
+                         (recur (+ j 1) (+ acc (* (at m (+ (* i p) j)) (at x j))))))))
+            (set! (at x i) (/ (- (at rhs i) s) (at m (+ (* i p) i)))))))
+      x)))
+
+; ---------------------------------------------------------------------
+; Goodness of fit
+; ---------------------------------------------------------------------
+(defn linreg_fit_stats (y (Vec F64)) (fitted (Vec F64)) (n Int) -> (Tuple F64 F64)
+  (let ((ym (loop ((i 0) (acc 0.0))
+              (if (= i n)
+                  acc
+                  (recur (+ i 1) (+ acc (at y i)))))))
+    (let ((ybar (/ ym (toF64 n))))
+      (let ((sst (loop ((i 0) (acc 0.0))
+                   (if (= i n)
+                       acc
+                       (let ((d (- (at y i) ybar)))
+                         (recur (+ i 1) (+ acc (* d d)))))))
+            (sse (loop ((i 0) (acc 0.0))
+                   (if (= i n)
+                       acc
+                       (let ((d (- (at y i) (at fitted i))))
+                         (recur (+ i 1) (+ acc (* d d))))))))
+        (let ((r2 (if (<= sst 1.0e-15)
+                      (if (<= sse 1.0e-15) 1.0 0.0)
+                      (- 1.0 (/ sse sst)))))
+          (tuple r2 (sqrt (/ sse (toF64 n)))))))))
