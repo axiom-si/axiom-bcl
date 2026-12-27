@@ -1,0 +1,28 @@
+{
+  "$schema": "https://axiom-lang.local/schema/axproj-1.0.json",
+  "name": "Axiom.BCL.RandomForest",
+  "version": "1.0.0",
+  "description": "AXIOM-only BCL random forest library built on Axiom.BCL.Tensor: CART classification (Gini) and regression (variance reduction) trees, bootstrap sampling, random feature subsampling, deterministic LCG, prediction probabilities and tensor wrappers.",
+  "author": "AXIOM BCL",
+  "outputType": "staticLibrary",
+  "outputName": "Axiom.BCL.RandomForest",
+  "outputDirectory": "bin",
+  "targetTriple": "x86_64-pc-windows-msvc",
+  "sources": {
+    "include": [ "**/*.axm" ],
+    "exclude": [ "bin/**", "obj/**" ]
+  },
+  "references": [ "../Tensor/Tensor.axproj" ],
+  "exports": [
+    "rf_fit_classifier",
+    "rf_predict_proba_classifier",
+    "rf_predict_classifier",
+    "rf_fit_regressor",
+    "rf_predict_regressor",
+    "rf_fit_classifier_tensor",
+    "rf_predict_proba_classifier_tensor",
+    "rf_predict_classifier_tensor",
+    "rf_fit_regressor_tensor",
+    "rf_predict_regressor_tensor"
+  ]
+}
