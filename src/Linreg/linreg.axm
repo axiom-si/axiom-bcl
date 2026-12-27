@@ -56,7 +56,7 @@
                         (- (at m (+ (* r p) c))
                            (* factor (at m (+ (* col p) c))))))
                 (set! (at rhs r)
-                      (- (at rhs r) (* factor (at rhs col))))))))
+                      (- (at rhs r) (* factor (at rhs col))))))))))
     (let ((x (Vec F64) (vec p 0.0)))
       (for (ii (range 0 p))
         (let ((i (- (- p 1) ii)))
@@ -65,7 +65,7 @@
                          acc
                          (recur (+ j 1) (+ acc (* (at m (+ (* i p) j)) (at x j))))))))
             (set! (at x i) (/ (- (at rhs i) s) (at m (+ (* i p) i)))))))
-      x)))))
+      x)))
 
 ; ---------------------------------------------------------------------
 ; Goodness of fit
