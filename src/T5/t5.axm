@@ -100,6 +100,8 @@
     (let ((tq (at sq 0)) (tk (at sk 0)) (dim (at sq 1)))
       (when (or (not (= dim (at sk 1))) (not (= tk (at sv 0))) (not (= dim (at sv 1))) (not (= heads (at sb 0))) (not (= buckets (at sb 1))))
         (panic "t5_attention: incompatible shapes"))
+      (when (or (<= heads 0) (not (= (mod dim heads) 0)))
+        (panic "t5_attention: d_model must be divisible by heads"))
       (let ((dh (div dim heads)) (biasf (at rel_bias 1)))
         (let ((qp (tensor_f64_matmul q wq)) (kp (tensor_f64_matmul k wk)) (vp (tensor_f64_matmul v wv)))
           (let ((combined (Vec F64) (vec (* tq dim) 0.0)))

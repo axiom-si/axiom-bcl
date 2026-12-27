@@ -346,6 +346,64 @@ Input projections, readout and gradient Tensor expressions use the Tensor operat
 (including CUDA when selected by the backend setting); the scalar temporal recurrence and BPTT
 loops run in AXIOM. Audit tests live in `test/Valid/NeuralNetsAudit`.
 
+### `src/Transformer` — `Axiom.BCL.Transformer`
+AXIOM-only Transformer algorithm primitives on rank-2 token sequences `[T, d]`, built on
+`Axiom.BCL.Tensor`. Public APIs: `transformer_layer_norm(x, gamma, beta, eps)`,
+`transformer_rms_norm(x, gamma, eps)`, `transformer_gelu(x)`,
+`transformer_sinusoidal_positions(seq_len, dim)`, `transformer_embedding(table, ids)`,
+`transformer_scale_embedding(x, scale)`, `transformer_attention(q,k,v)` returning
+`(output, weights)`, `transformer_additive_mask`, `transformer_causal_mask(q_len,k_len)`,
+`transformer_attention_masked`, `transformer_multihead_attention(..., heads)`,
+`transformer_multihead_attention_masked`, `transformer_feed_forward(..., activation)` (0 ReLU,
+1 GELU, 2 tanh), `transformer_encoder_layer(...)` (post-LN self-attention + GELU FFN) and
+`transformer_argmax_row`. Attention uses scaled dot products, softmax and per-head column
+slicing/concatenation; all dense operations use Tensor operators (CPU or CUDA backend).
+
+### `src/Bert` — `Axiom.BCL.Bert`
+AXIOM-only BERT encoder model built on `Axiom.BCL.Transformer`: token/position/segment
+embeddings, two post-LN multi-head encoder layers, a CLS pooler with tanh, a classification head
+and a masked-language-model head tied to the token embedding matrix. Parameter storage is a flat
+`Vec` of F64 tensors (layout documented in `bert.axm`); configuration exposes `bert_vocab_size`,
+`bert_max_positions`, `bert_hidden_size`, `bert_heads`, `bert_classes`.
+`bert_model_init(vocab, max_positions, hidden, intermediate, heads, classes, seed)` creates a
+deterministic Xavier model. APIs: `bert_encode(ids, segment_ids)` -> hidden `[T,H]`,
+`bert_pooled`, `bert_classify_logits`/`bert_classify`, `bert_mlm_logits`/`bert_mlm_predict`
+(MLM logits `[T,V]`), and `bert_apply_mlm_mask(ids, positions, mask_id)`. This BCL module
+implements forward inference and heads, not BERT pretraining backpropagation.
+
+### `src/T5` — `Axiom.BCL.T5`
+AXIOM-only T5 encoder-decoder model built on `Axiom.BCL.Transformer`: shared token embedding,
+pre-RMSNorm encoder and decoder blocks, relative-position-bucketed multi-head attention (causal
+decoder self-attention, encoder-decoder cross-attention), gated feed-forward layers and a tied LM
+head. APIs: `t5_model_init(vocab, d_model, d_ff, heads, max_len, num_buckets, max_distance, seed)`,
+config accessors `t5_vocab_size`/`t5_d_model`/`t5_heads`/`t5_d_ff`/`t5_max_len`,
+`t5_relative_bucket(rel, buckets, max_distance, bidirectional)`, `t5_attention(...)`,
+`t5_encoder_hidden`, `t5_decoder_logits`, `t5_forward_logits`, and
+`t5_greedy_decode(m, encoder_ids, start_id, eos_id, max_new_tokens) -> (Vec Int)`. Parameter
+layout is documented in `t5.axm`. This BCL module implements forward inference and greedy
+decoding, not T5 pretraining.
+
+### `src/Nlp` — `Axiom.BCL.Nlp`
+AXIOM-only natural-language-processing library with a Hugging Face tokenizer loader and text
+preprocessing algorithms. `nlp_tokenizer_load(tokenizer_json, tokenizer_config_json)` and
+`nlp_tokenizer_load_dir(dir)` read the `BPE` tokenizer JSON format used by
+`bcl/data/hugging_face_tokenizer` (DeepSeek `tokenizer.json` + `tokenizer_config.json`) using
+`Axiom.BCL.Json`, building compact chained hash tables for vocabulary, merge ranks and added
+tokens. Loaded tokenizer exposes `nlp_vocab_size` (128815 for the bundled DeepSeek tokenizer),
+`nlp_bos_id` (0), `nlp_eos_id` (1), `nlp_pad_id` (1, config uses EOS as pad), `nlp_unk_id` (-1),
+`nlp_id_to_token`, `nlp_token_to_id`, `nlp_added_token_id`.
+
+Text tokenization APIs: `nlp_encode(tok, text) -> (Vec Int)`, `nlp_decode(tok, ids) -> Str`,
+`nlp_token_count`, `nlp_encode_batch`, `nlp_pretokenize(text) -> (Vec Str)`,
+`nlp_bpe_symbols(tok, word) -> (Vec Str)`, GPT-2 byte-mapping helpers
+`nlp_byte_to_unicode_char` / `nlp_unicode_char_to_byte`, added/special token recognition
+(`<|...|>` candidates matched against `added_tokens` before byte-level BPE), UTF-8 byte encoding
+and decoding, and sequence utilities `nlp_truncate_ids`, `nlp_pad_ids`, `nlp_attention_mask`,
+`nlp_sliding_windows`. Pre-tokenization implements the tokenizer's number (1-3 digits), CJK
+isolation, ASCII punctuation/contraction attachment, whitespace/newline and optional-leading-space
+letter rules without a regex engine; byte-level BPE then merges with the loaded merge ranks.
+Audit tests use `test/Valid/TransformersNlpAudit` and the bundled data files.
+
 ### `src/Json` — `Axiom.BCL.Json`
 RFC 8259 JSON parsing, serialization, DOM queries and document generation written in pure AXIOM.
 A parsed document is a flat node table `(Vec (Tuple Str Str Str Int))` of `(kind text key parent)`,

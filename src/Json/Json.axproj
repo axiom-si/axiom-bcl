@@ -22,6 +22,7 @@
     "json_key",
     "json_parent",
     "json_child_count",
+    "json_child_indices",
     "json_child_at",
     "json_get",
     "json_value_str",
