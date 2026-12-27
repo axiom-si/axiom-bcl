@@ -180,7 +180,7 @@
     (rf_fit_classifier (tensor_f64_to_vec x) labels (at sx 0) (at sx 1) classes
                        n_trees max_depth min_samples_leaf max_features seed)))
 
-(defn rf_predict_proba_classifier_tensor (x (Tuple (Vec Int) (Vec F64))
+(defn rf_predict_proba_classifier_tensor (x (Tuple (Vec Int) (Vec F64)))
       (model (Tuple (Vec (Vec Int)) (Vec (Vec F64)) (Vec (Vec Int)) (Vec (Vec Int))
                     (Vec (Vec F64)) Int))
       -> (Tuple (Vec Int) (Vec F64))
@@ -191,7 +191,7 @@
                     (rf_predict_proba_classifier (tensor_f64_to_vec x)
                                                  (at sx 0) (at sx 1) model))))
 
-(defn rf_predict_classifier_tensor (x (Tuple (Vec Int) (Vec F64))
+(defn rf_predict_classifier_tensor (x (Tuple (Vec Int) (Vec F64)))
       (model (Tuple (Vec (Vec Int)) (Vec (Vec F64)) (Vec (Vec Int)) (Vec (Vec Int))
                     (Vec (Vec F64)) Int))
       -> (Vec Int)
@@ -218,7 +218,7 @@
                       (at sx 0) (at sx 1) n_trees max_depth min_samples_leaf
                       max_features seed)))
 
-(defn rf_predict_regressor_tensor (x (Tuple (Vec Int) (Vec F64))
+(defn rf_predict_regressor_tensor (x (Tuple (Vec Int) (Vec F64)))
       (model (Tuple (Vec (Vec Int)) (Vec (Vec F64)) (Vec (Vec Int)) (Vec (Vec Int))
                     (Vec (Vec F64)) Int))
       -> (Tuple (Vec Int) (Vec F64))
