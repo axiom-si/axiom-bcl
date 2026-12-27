@@ -544,3 +544,40 @@ int main(void) {
     return (v == 2.5 && sum == 10.0) ? 0 : 1;
 }
 ```
+
+### `src/CommandLine` — `Axiom.BCL.CommandLine`
+scibasic CLI v2 framework for AXIOM, C and C++ command-line programs (modeled on
+`Microsoft.VisualBasic.CommandLine` / scibasic.net). AXIOM has no runtime reflection,
+so the v2 typed-parameter architecture is driven by custom annotations and compiled
+by `axc cli`.
+
+Annotations (see `bcl/skill/command-line.md`):
+- `[@cli "Tool" "Description"]` on `(module ...)`
+- `[@export_api "/greet"]`, `[@description "..."]`, `[@usage "..."]`, `[@example "..."]`, `[@note "..."]` on command `defn`s returning `Int` or `Unit`
+- `[@argument "--name" "Who to greet." [default]]` / `[@parameter "--alias"]` on typed parameters (`Str`, `Int`, `F64`, `Bool`, `(Opt T)`; defaults make parameters optional, `Bool` is a bare switch defaulting to `false`, `Opt` defaults to `None`)
+- `[@execute_empty]`, `[@execute_file]`, `[@execute_not_found]`, `[@execute_query]` hooks
+
+Public AXIOM API highlights:
+- Parsing: `cli_tokenize`, `cli_parse_string`, `cli_parse_argv`, `cli_parse_tokens`, `cli_parse_os_argv`, `cli_os_argv`, `cli_os_arg_count`, `cli_os_arg` (uses the prelude builtin `command_line_args`)
+- `CommandLine` queries: `cli_name`, `cli_raw`, `cli_tokens`, `cli_params`, `cli_param_names`, `cli_bool_flags`, `cli_single_value`, `cli_has_param`, `cli_has_flag`, `cli_has`, `cli_get`, `cli_get_or`, `cli_require`, `cli_env`, `cli_env_has`, `cli_env_names`
+- v2 typed binding: `cli_bind_str`, `cli_bind_int`, `cli_bind_f64`, `cli_bind_bool`, `cli_bind_str_or`, `cli_bind_int_or`, `cli_bind_f64_or`, `cli_opt_str`, `cli_opt_int`, `cli_opt_f64`, `cli_opt_bool`, `cli_parse_bool`
+- Names / dispatch helpers: `cli_trim_prefix`, `cli_normalize`, `cli_text_equals`, `cli_command_is`, `cli_is_help_command`, `cli_first_param`, `cli_is_double_query_command`, `cli_double_query_term`, `cli_is_possible_file`
+- Hook context: `cli_set_current`, `cli_current`, `cli_current_get`, `cli_current_has_flag`
+- Help: `cli_help_command`, `cli_help_arguments`, `cli_help_summary`, `cli_help_manual`, `cli_related_commands`, `cli_help_suggest`
+
+Parser behavior mirrors scibasic: quoted whitespace tokenization, `--key=value` assignment
+splitting, `-`/`--`/`/` switches and bare `BoolFlags`, duplicate-key traps, `/@set k=v;k=v`
+environment variables with `$name` interpolation, prefix-trimmed `-`→`_` case-insensitive
+name matching. Built-in commands: `?`, `??`, `--help`, `??term`, `man` (`--out <file>`).
+
+Build and test:
+```bash
+axc build bcl/src/CommandLine/CommandLine.axproj
+axc cli test/Valid/cli_v2_demo.axm --out cli_v2_demo.exe
+axc audit test/Valid/CliFrameworkAudit/CliFrameworkAudit.axproj --report report.json
+```
+Outputs `bcl/src/CommandLine/bin/Axiom.BCL.CommandLine.{ll,obj,lib,h}` and
+`Axiom.BCL.CommandLine.annotations.json`; the static library's C header/AXIOM runtime
+is also published to `dist/include/Axiom.BCL.CommandLine.h` and `dist/lib/Axiom.BCL.CommandLine.lib`
+by `scripts/publish-bcl.ps1`. C and C++ programs link the `.lib`, include the header and
+use `axm_fn_cli_*` APIs (opaque `void*` for parsed CLI/vector/option handles, UTF-8 strings).
