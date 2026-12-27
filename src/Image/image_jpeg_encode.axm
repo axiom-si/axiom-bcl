@@ -59,7 +59,7 @@
                       (img_jpeg_bw_bits! out cur nbits (at ac_codes sym) (at ac_lens sym))
                       (img_jpeg_bw_bits! out cur nbits (img_jpeg_amp_bits v cat) cat)))
                   (set! (at zeros) 0)
-                  (recur (+ k 1))))))))))
+                  (recur (+ k 1)))))))))
 
 (defn img_jpeg_push_app0! (out (Vec Int)) -> Unit
   (bytes_push_u8! out 255)
@@ -129,7 +129,6 @@
   (bytes_push_u8! out 0x11)
   (bytes_push_u8! out 0)
   (bytes_push_u8! out 63)
-  (bytes_push_u8! out 0)
   (bytes_push_u8! out 0))
 
 (defn img_jpeg_bytes_quality (img (Tuple Int Int (Vec Int))) (quality Int) -> (Vec Int)

@@ -26,7 +26,7 @@
     (for (u (range 0 8))
       (let ((cu (if (= u 0) (/ 1.0 (sqrt 2.0)) 1.0)))
         (for (x (range 0 8))
-          (let ((angle (/ (* (* (+ (* 2 x) 1) u) pi) 16.0)))
+          (let ((angle (/ (* (toF64 (* (+ (* 2 x) 1) u)) pi) 16.0)))
             (set! (at out (+ (* u 8) x)) (* (* cu 0.5) (cos angle)))))))
     out))
 
@@ -251,3 +251,7 @@
       (let ((q (div (+ (* (at base i) scale) 50) 100)))
         (set! (at out i) (if (< q 1) 1 (if (> q 255) 255 q)))))
     out))
+
+(defn img_jpeg_debug_tables -> (Tuple (Tuple (Vec Int) (Vec Int)) (Tuple (Vec Int) (Vec Int)))
+  (tuple (img_jpeg_huff_enc_build img_jpeg_dc_luma_bits img_jpeg_dc_luma_syms)
+         (img_jpeg_huff_enc_build img_jpeg_ac_luma_bits img_jpeg_ac_luma_syms)))
