@@ -31,6 +31,13 @@
     "cuda_f32_dot",
     "cuda_f32_reduce",
     "cuda_f32_axis",
-    "cuda_f32_softmax"
+    "cuda_f32_softmax",
+    "cuda_f16_unary",
+    "cuda_f16_binary",
+    "cuda_f16_matmul",
+    "cuda_f16_dot",
+    "cuda_f16_reduce",
+    "cuda_f16_axis",
+    "cuda_f16_softmax"
   ]
 }
