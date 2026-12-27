@@ -1,0 +1,29 @@
+{
+  "$schema": "https://axiom-lang.local/schema/axproj-1.0.json",
+  "name": "Axiom.BCL.FuzzyCmeans",
+  "version": "1.0.0",
+  "description": "AXIOM-only BCL Fuzzy C-Means clustering library built on Axiom.BCL.Tensor: tensor broadcast squared distances, fuzzy membership updates, weighted centroid updates, objective evaluation, prediction and deterministic initialization.",
+  "author": "AXIOM BCL",
+  "outputType": "staticLibrary",
+  "outputName": "Axiom.BCL.FuzzyCmeans",
+  "outputDirectory": "bin",
+  "targetTriple": "x86_64-pc-windows-msvc",
+  "sources": {
+    "include": [ "**/*.axm" ],
+    "exclude": [ "bin/**", "obj/**" ]
+  },
+  "exports": [
+    "fcm_init_memberships",
+    "fcm_dist2",
+    "fcm_update_centers",
+    "fcm_update_memberships",
+    "fcm_objective",
+    "fcm_fit_tensor",
+    "fcm_fit",
+    "fcm_predict_memberships_tensor",
+    "fcm_predict_memberships",
+    "fcm_predict_labels",
+    "fcm_memberships_to_labels"
+  ],
+  "references": [ "../Tensor/Tensor.axproj" ]
+}
