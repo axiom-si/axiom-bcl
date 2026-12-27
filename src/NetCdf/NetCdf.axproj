@@ -1,0 +1,29 @@
+{
+  "$schema": "https://axiom-lang.local/schema/axproj-1.0.json",
+  "name": "Axiom.BCL.NetCdf",
+  "version": "1.0.0",
+  "description": "AXIOM-only BCL NetCDF classic (CDF-1/CDF-2) reader/writer: binary byte codecs, NetCDF header/data access, DataFrame <-> NetCDF loading and saving, and a feature-matrix helper so DataFrames loaded from NetCDF can serve as the unified data source for BCL algorithms.",
+  "author": "AXIOM BCL",
+  "outputType": "staticLibrary",
+  "outputName": "Axiom.BCL.NetCdf",
+  "outputDirectory": "bin",
+  "targetTriple": "x86_64-pc-windows-msvc",
+  "sources": {
+    "include": [ "**/*.axm" ],
+    "exclude": [ "bin/**", "obj/**" ]
+  },
+  "references": [ "../DataFrame/DataFrame.axproj" ],
+  "exports": [
+    "nc_is_netcdf",
+    "nc_version",
+    "nc_var_names",
+    "nc_dim_names",
+    "nc_dim_len",
+    "nc_read_var_f64",
+    "nc_read_var_int",
+    "nc_read_var_str",
+    "nc_read_df",
+    "nc_write_df",
+    "nc_read_f64_matrix"
+  ]
+}
