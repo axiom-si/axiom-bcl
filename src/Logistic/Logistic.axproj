@@ -1,0 +1,34 @@
+{
+  "$schema": "https://axiom-lang.local/schema/axproj-1.0.json",
+  "name": "Axiom.BCL.Logistic",
+  "version": "1.0.0",
+  "description": "AXIOM-only BCL logistic regression library built on Axiom.BCL.Tensor: binary sigmoid logistic regression with L2 regularization (Newton-Raphson with backtracking), multinomial softmax regression, probability/class prediction, accuracy and log-loss helpers, and tensor wrappers.",
+  "author": "AXIOM BCL",
+  "outputType": "staticLibrary",
+  "outputName": "Axiom.BCL.Logistic",
+  "outputDirectory": "bin",
+  "targetTriple": "x86_64-pc-windows-msvc",
+  "sources": {
+    "include": [ "**/*.axm" ],
+    "exclude": [ "bin/**", "obj/**" ]
+  },
+  "references": [ "../Tensor/Tensor.axproj" ],
+  "exports": [
+    "logreg_fit",
+    "logreg_predict_proba",
+    "logreg_predict",
+    "logreg_accuracy",
+    "logreg_log_loss",
+    "logreg_fit_tensor",
+    "logreg_predict_proba_tensor",
+    "logreg_predict_tensor",
+    "logreg_fit_multiclass",
+    "logreg_predict_proba_multiclass",
+    "logreg_predict_multiclass",
+    "logreg_accuracy_multiclass",
+    "logreg_log_loss_multiclass",
+    "logreg_fit_multiclass_tensor",
+    "logreg_predict_proba_multiclass_tensor",
+    "logreg_predict_multiclass_tensor"
+  ]
+}

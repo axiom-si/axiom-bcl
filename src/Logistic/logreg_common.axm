@@ -1,0 +1,93 @@
+; AXIOM BCL: Logistic - logreg_common
+; AXIOM BCL: Logistic regression library built on Axiom.BCL.Tensor.
+;
+; Binary model: P(y=1|x) = sigmoid(b0 + x . beta).
+; Objective: mean negative log-likelihood + (l2/2) * ||beta||^2; the intercept
+; is unpenalized. Features are standardized internally for Newton-Raphson
+; (IRLS) steps with backtracking line search, then coefficients are transformed
+; back to the original feature scale.
+;
+; Multiclass model: P(y=c|x) = softmax_c(b_c + x . w_c).
+; Objective: mean cross-entropy + (l2/2) * ||W||_F^2; biases are unpenalized.
+; Trained with full-batch gradient descent and backtracking line search after
+; standardizing features internally; parameters are transformed back to the
+; original feature scale.
+;
+; Traps (panic): non-positive dimensions, invalid regularization/iteration/tol
+; arguments, mismatched lengths, labels outside the valid range.
+
+(use coll [vec len slice range])
+(use math [sqrt abs exp log])
+(use str [fmt])
+
+(defn logreg_sigmoid (z F64) -> F64
+  (if (>= z 0.0)
+      (let ((e (exp (- 0.0 z))))
+        (/ 1.0 (+ 1.0 e)))
+      (let ((e (exp z)))
+        (/ e (+ 1.0 e)))))
+
+; Gaussian elimination with partial pivoting for small dense systems.
+(defn logreg_solve_linear (a (Vec F64)) (b (Vec F64)) (q Int) -> (Vec F64)
+  (let ((m (slice a 0 (len a)))
+        (rhs (slice b 0 (len b))))
+    (for (col (range 0 q))
+      (let ((pivot (loop ((r col) (bi col) (best (abs (at m (+ (* col q) col)))))
+                      (if (= r q)
+                          bi
+                          (let ((v (abs (at m (+ (* r q) col)))))
+                            (recur (+ r 1)
+                                   (if (> v best) r bi)
+                                   (if (> v best) v best)))))))
+        (when (< (abs (at m (+ (* pivot q) col))) 1.0e-14)
+          (panic "logreg_solve_linear: singular or ill-conditioned system"))
+        (when (!= pivot col)
+          (for (cc (range 0 q))
+            (let ((tmp (at m (+ (* col q) cc))))
+              (set! (at m (+ (* col q) cc)) (at m (+ (* pivot q) cc)))
+              (set! (at m (+ (* pivot q) cc)) tmp)))
+          (let ((tmp (at rhs col)))
+            (set! (at rhs col) (at rhs pivot))
+            (set! (at rhs pivot) tmp)))
+        (let ((piv (at m (+ (* col q) col))))
+          (for (r (range (+ col 1) q))
+            (let ((factor (/ (at m (+ (* r q) col)) piv)))
+              (when (!= factor 0.0)
+                (for (cc (range col q))
+                  (set! (at m (+ (* r q) cc))
+                        (- (at m (+ (* r q) cc))
+                           (* factor (at m (+ (* col q) cc))))))
+                (set! (at rhs r)
+                      (- (at rhs r) (* factor (at rhs col))))))))))
+    (let ((out (Vec F64) (vec q 0.0)))
+      (for (ii (range 0 q))
+        (let ((row_i (- (- q 1) ii)))
+          (let ((s (loop ((jj (+ row_i 1)) (acc 0.0))
+                     (if (= jj q)
+                         acc
+                         (recur (+ jj 1)
+                                (+ acc (* (at m (+ (* row_i q) jj)) (at out jj))))))))
+            (set! (at out row_i)
+                  (/ (- (at rhs row_i) s) (at m (+ (* row_i q) row_i)))))))
+      out)))
+
+(defn logreg_log_loss (labels (Vec Int)) (proba (Vec F64)) (n Int) -> F64
+  (when (< n 1)
+    (panic "logreg_log_loss: n must be positive"))
+  (when (not (= (len labels) n))
+    (panic (fmt "logreg_log_loss: labels length {} does not match n {}" (len labels) n)))
+  (when (not (= (len proba) n))
+    (panic (fmt "logreg_log_loss: proba length {} does not match n {}" (len proba) n)))
+  (let ((total (loop ((i 0) (acc 0.0))
+                 (if (= i n)
+                     acc
+                     (let ((lbl (at labels i)))
+                       (when (and (!= lbl 0) (!= lbl 1))
+                         (panic "logreg_log_loss: labels must be 0 or 1"))
+                       (let ((p (min (- 1.0 1.0e-15) (max 1.0e-15 (at proba i)))))
+                         (recur (+ i 1)
+                                (+ acc
+                                   (if (= lbl 1)
+                                       (- 0.0 (log p))
+                                       (- 0.0 (log (- 1.0 p))))))))))))
+    (/ total (toF64 n))))

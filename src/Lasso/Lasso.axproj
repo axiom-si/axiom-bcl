@@ -1,0 +1,23 @@
+{
+  "$schema": "https://axiom-lang.local/schema/axproj-1.0.json",
+  "name": "Axiom.BCL.Lasso",
+  "version": "1.0.0",
+  "description": "AXIOM-only BCL lasso regression library built on Axiom.BCL.Tensor: L1-penalized least squares with unpenalized intercept, feature standardization, cyclic coordinate descent with soft-thresholding, regularization path, prediction and R2/RMSE diagnostics.",
+  "author": "AXIOM BCL",
+  "outputType": "staticLibrary",
+  "outputName": "Axiom.BCL.Lasso",
+  "outputDirectory": "bin",
+  "targetTriple": "x86_64-pc-windows-msvc",
+  "sources": {
+    "include": [ "**/*.axm" ],
+    "exclude": [ "bin/**", "obj/**" ]
+  },
+  "references": [ "../Tensor/Tensor.axproj" ],
+  "exports": [
+    "lasso_fit",
+    "lasso_fit_path",
+    "lasso_predict",
+    "lasso_fit_tensor",
+    "lasso_predict_tensor"
+  ]
+}

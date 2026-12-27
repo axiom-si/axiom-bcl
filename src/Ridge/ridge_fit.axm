@@ -1,0 +1,122 @@
+; AXIOM BCL: Ridge - ridge_fit
+; AXIOM BCL: Ridge regression public flat/tensor APIs.
+
+(use coll [vec len push! range])
+(use math [sqrt abs])
+
+; ---------------------------------------------------------------------
+; Prediction
+; ---------------------------------------------------------------------
+(defn ridge_predict (x (Vec F64)) (n Int) (p Int) (beta (Vec F64)) (intercept F64)
+      -> (Vec F64)
+  (when (or (< n 1) (< p 1))
+    (panic "ridge_predict: n and p must be positive"))
+  (when (not (= (len x) (* n p)))
+    (panic (fmt "ridge_predict: x length {} does not match n*p {}" (len x) (* n p))))
+  (when (not (= (len beta) p))
+    (panic (fmt "ridge_predict: beta length {} does not match p {}" (len beta) p)))
+  (let ((out (Vec F64) (vec n 0.0)))
+    (for (i (range 0 n))
+      (let ((s (loop ((j 0) (acc intercept))
+                 (if (= j p)
+                     acc
+                     (recur (+ j 1)
+                            (+ acc (* (at beta j) (at x (+ (* i p) j)))))))))
+        (set! (at out i) s)))
+    out))
+
+; ---------------------------------------------------------------------
+; Fit (centered raw features)
+; ---------------------------------------------------------------------
+(defn ridge_fit (x (Vec F64)) (y (Vec F64)) (n Int) (p Int) (alpha F64)
+      -> (Tuple (Vec F64) F64 (Vec F64) F64 F64)
+  (ridge_fit_core x y n p alpha false))
+
+; ---------------------------------------------------------------------
+; Fit (standardized features; penalty on standardized coefficients)
+; ---------------------------------------------------------------------
+(defn ridge_fit_standardized (x (Vec F64)) (y (Vec F64)) (n Int) (p Int) (alpha F64)
+      -> (Tuple (Vec F64) F64 (Vec F64) F64 F64)
+  (ridge_fit_core x y n p alpha true))
+
+; ---------------------------------------------------------------------
+; Regularization path over a list of alpha values
+; Returns (betas per alpha, intercepts, r2 per alpha)
+; ---------------------------------------------------------------------
+(defn ridge_fit_path (x (Vec F64)) (y (Vec F64)) (n Int) (p Int) (alphas (Vec F64))
+      -> (Tuple (Vec (Vec F64)) (Vec F64) (Vec F64))
+  (when (< (len alphas) 1)
+    (panic "ridge_fit_path: alphas must be non-empty"))
+  (for (a (range 0 (len alphas)))
+    (when (< (at alphas a) 0.0)
+      (panic "ridge_fit_path: alphas must be non-negative")))
+  (let ((betas (Vec (Vec F64)) (vec))
+        (intercepts (Vec F64) (vec))
+        (r2s (Vec F64) (vec)))
+    (for (a (range 0 (len alphas)))
+      (let ((r (ridge_fit x y n p (at alphas a))))
+        (push! betas (at r 0))
+        (push! intercepts (at r 1))
+        (push! r2s (at r 3))))
+    (tuple betas intercepts r2s)))
+
+; ---------------------------------------------------------------------
+; Tensor public API
+; ---------------------------------------------------------------------
+(defn ridge_fit_tensor (x (Tuple (Vec Int) (Vec F64))) (y (Tuple (Vec Int) (Vec F64))) (alpha F64)
+      -> (Tuple (Tuple (Vec Int) (Vec F64)) F64 (Tuple (Vec Int) (Vec F64)) F64 F64)
+  (let ((sx (tensor_f64_shape x))
+        (sy (tensor_f64_shape y)))
+    (when (not (= (len sx) 2))
+      (panic "ridge_fit_tensor: x must have rank 2 [n p]"))
+    (when (not (= (len sy) 1))
+      (panic "ridge_fit_tensor: y must have rank 1 [n]"))
+    (let ((n (at sx 0))
+          (p (at sx 1))
+          (ny (at sy 0)))
+      (when (not (= n ny))
+        (panic (fmt "ridge_fit_tensor: x rows {} does not match y length {}" n ny)))
+      (let ((r (ridge_fit (tensor_f64_to_vec x) (tensor_f64_to_vec y) n p alpha)))
+        (tuple (tensor_f64_new [p] (at r 0))
+               (at r 1)
+               (tensor_f64_new [n] (at r 2))
+               (at r 3)
+               (at r 4))))))
+
+(defn ridge_fit_standardized_tensor (x (Tuple (Vec Int) (Vec F64))) (y (Tuple (Vec Int) (Vec F64)))
+                                     (alpha F64)
+      -> (Tuple (Tuple (Vec Int) (Vec F64)) F64 (Tuple (Vec Int) (Vec F64)) F64 F64)
+  (let ((sx (tensor_f64_shape x))
+        (sy (tensor_f64_shape y)))
+    (when (not (= (len sx) 2))
+      (panic "ridge_fit_standardized_tensor: x must have rank 2 [n p]"))
+    (when (not (= (len sy) 1))
+      (panic "ridge_fit_standardized_tensor: y must have rank 1 [n]"))
+    (let ((n (at sx 0))
+          (p (at sx 1))
+          (ny (at sy 0)))
+      (when (not (= n ny))
+        (panic (fmt "ridge_fit_standardized_tensor: x rows {} does not match y length {}" n ny)))
+      (let ((r (ridge_fit_standardized (tensor_f64_to_vec x) (tensor_f64_to_vec y) n p alpha)))
+        (tuple (tensor_f64_new [p] (at r 0))
+               (at r 1)
+               (tensor_f64_new [n] (at r 2))
+               (at r 3)
+               (at r 4))))))
+
+(defn ridge_predict_tensor (x (Tuple (Vec Int) (Vec F64))) (beta (Tuple (Vec Int) (Vec F64)))
+                            (intercept F64)
+      -> (Tuple (Vec Int) (Vec F64))
+  (let ((sx (tensor_f64_shape x))
+        (sb (tensor_f64_shape beta)))
+    (when (not (= (len sx) 2))
+      (panic "ridge_predict_tensor: x must have rank 2 [n p]"))
+    (when (not (= (len sb) 1))
+      (panic "ridge_predict_tensor: beta must have rank 1 [p]"))
+    (let ((n (at sx 0))
+          (p (at sx 1))
+          (nb (at sb 0)))
+      (when (not (= nb p))
+        (panic (fmt "ridge_predict_tensor: beta length {} does not match p {}" nb p)))
+      (tensor_f64_new [n]
+                      (ridge_predict (tensor_f64_to_vec x) n p (tensor_f64_to_vec beta) intercept)))))

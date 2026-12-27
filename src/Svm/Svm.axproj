@@ -1,0 +1,34 @@
+{
+  "$schema": "https://axiom-lang.local/schema/axproj-1.0.json",
+  "name": "Axiom.BCL.Svm",
+  "version": "1.0.0",
+  "description": "AXIOM-only BCL support vector machine and support vector regression library built on Axiom.BCL.Tensor: linear/RBF kernels, binary SMO C-SVC, one-vs-rest multiclass classification, and epsilon-SVR via dual coordinate ascent with deterministic pair selection.",
+  "author": "AXIOM BCL",
+  "outputType": "staticLibrary",
+  "outputName": "Axiom.BCL.Svm",
+  "outputDirectory": "bin",
+  "targetTriple": "x86_64-pc-windows-msvc",
+  "sources": {
+    "include": [ "**/*.axm" ],
+    "exclude": [ "bin/**", "obj/**" ]
+  },
+  "references": [ "../Tensor/Tensor.axproj" ],
+  "exports": [
+    "svm_kernel_matrix",
+    "svm_fit_binary",
+    "svm_decision",
+    "svm_predict_binary",
+    "svm_accuracy_binary",
+    "svm_fit_multiclass",
+    "svm_predict_multiclass",
+    "svm_accuracy_multiclass",
+    "svm_fit_binary_tensor",
+    "svm_predict_binary_tensor",
+    "svm_fit_multiclass_tensor",
+    "svm_predict_multiclass_tensor",
+    "svr_fit",
+    "svr_predict",
+    "svr_fit_tensor",
+    "svr_predict_tensor"
+  ]
+}

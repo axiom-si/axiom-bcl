@@ -1,0 +1,164 @@
+; AXIOM BCL: Ridge - ridge_core
+; AXIOM BCL: Ridge regression library built on Axiom.BCL.Tensor.
+;
+; Objective (with intercept b0 and coefficients beta):
+;   L = sum_i (y_i - b0 - x_i . beta)^2 + alpha * ||beta||^2
+; The intercept is never penalized. Features are centered before solving the
+; normal equations (Z^T Z + alpha * I) beta = Z^T y_c, where Z is the centered
+; feature matrix (and, when standardizing, divided by the population standard
+; deviation of each feature). When standardizing, the penalty applies to the
+; standardized coefficients and the returned beta/intercept are transformed back
+; to the original feature scale.
+;
+; Fitted model diagnostics: r2 = 1 - SSE/SST (1.0 when SST is ~0 and SSE is ~0),
+; rmse = sqrt(SSE/n).
+;
+; Traps (panic): non-positive dimensions, alpha < 0, mismatched lengths,
+; singular/ill-conditioned normal equations.
+
+(use coll [vec len slice range])
+(use math [sqrt abs])
+(use str [fmt])
+
+; ---------------------------------------------------------------------
+; Gaussian elimination with partial pivoting
+; ---------------------------------------------------------------------
+(defn ridge_solve_linear (a (Vec F64)) (b (Vec F64)) (q Int) -> (Vec F64)
+  (let ((m (slice a 0 (len a)))
+        (rhs (slice b 0 (len b))))
+    (for (col (range 0 q))
+      (let ((pivot (loop ((r col) (bi col) (best (abs (at m (+ (* col q) col)))))
+                      (if (= r q)
+                          bi
+                          (let ((v (abs (at m (+ (* r q) col)))))
+                            (recur (+ r 1)
+                                   (if (> v best) r bi)
+                                   (if (> v best) v best)))))))
+        (when (< (abs (at m (+ (* pivot q) col))) 1.0e-14)
+          (panic "ridge_solve_linear: singular or ill-conditioned normal equations"))
+        (when (!= pivot col)
+          (for (cc (range 0 q))
+            (let ((tmp (at m (+ (* col q) cc))))
+              (set! (at m (+ (* col q) cc)) (at m (+ (* pivot q) cc)))
+              (set! (at m (+ (* pivot q) cc)) tmp)))
+          (let ((tmp (at rhs col)))
+            (set! (at rhs col) (at rhs pivot))
+            (set! (at rhs pivot) tmp)))
+        (let ((piv (at m (+ (* col q) col))))
+          (for (r (range (+ col 1) q))
+            (let ((factor (/ (at m (+ (* r q) col)) piv)))
+              (when (!= factor 0.0)
+                (for (cc (range col q))
+                  (set! (at m (+ (* r q) cc))
+                        (- (at m (+ (* r q) cc))
+                           (* factor (at m (+ (* col q) cc))))))
+                (set! (at rhs r)
+                      (- (at rhs r) (* factor (at rhs col))))))))))
+    (let ((out (Vec F64) (vec q 0.0)))
+      (for (ii (range 0 q))
+        (let ((ii_row (- (- q 1) ii)))
+          (let ((s (loop ((jj (+ ii_row 1)) (acc 0.0))
+                     (if (= jj q)
+                         acc
+                         (recur (+ jj 1)
+                                (+ acc (* (at m (+ (* ii_row q) jj)) (at out jj))))))))
+            (set! (at out ii_row)
+                  (/ (- (at rhs ii_row) s) (at m (+ (* ii_row q) ii_row)))))))
+      out)))
+
+; ---------------------------------------------------------------------
+; Goodness of fit
+; ---------------------------------------------------------------------
+(defn ridge_fit_stats (y (Vec F64)) (fitted (Vec F64)) (n Int) -> (Tuple F64 F64)
+  (let ((ym (loop ((i 0) (acc 0.0))
+              (if (= i n)
+                  acc
+                  (recur (+ i 1) (+ acc (at y i)))))))
+    (let ((ybar (/ ym (toF64 n))))
+      (let ((sst (loop ((i 0) (acc 0.0))
+                   (if (= i n)
+                       acc
+                       (let ((d (- (at y i) ybar)))
+                         (recur (+ i 1) (+ acc (* d d)))))))
+            (sse (loop ((i 0) (acc 0.0))
+                   (if (= i n)
+                       acc
+                       (let ((d (- (at y i) (at fitted i))))
+                         (recur (+ i 1) (+ acc (* d d))))))))
+        (let ((r2 (if (<= sst 1.0e-15)
+                      (if (<= sse 1.0e-15) 1.0 0.0)
+                      (- 1.0 (/ sse sst)))))
+          (tuple r2 (sqrt (/ sse (toF64 n)))))))))
+
+; ---------------------------------------------------------------------
+; Shared fit core (standardize = false -> centered raw features,
+; standardize = true -> z-scored features, coefficients mapped back)
+; ---------------------------------------------------------------------
+(defn ridge_fit_core (x (Vec F64)) (y (Vec F64)) (n Int) (p Int) (alpha F64)
+                     (standardize Bool)
+      -> (Tuple (Vec F64) F64 (Vec F64) F64 F64)
+  (when (or (< n 1) (< p 1))
+    (panic "ridge_fit: n and p must be positive"))
+  (when (< alpha 0.0)
+    (panic "ridge_fit: alpha must be non-negative"))
+  (when (not (= (len x) (* n p)))
+    (panic (fmt "ridge_fit: x length {} does not match n*p {}" (len x) (* n p))))
+  (when (not (= (len y) n))
+    (panic (fmt "ridge_fit: y length {} does not match n {}" (len y) n)))
+  (let ((xbar (Vec F64) (vec p 0.0))
+        (scale (Vec F64) (vec p 0.0)))
+    (for (j (range 0 p))
+      (let ((acc (loop ((i 0) (sacc 0.0))
+                   (if (= i n)
+                       sacc
+                       (recur (+ i 1) (+ sacc (at x (+ (* i p) j))))))))
+        (set! (at xbar j) (/ acc (toF64 n)))))
+    (let ((ybar (/ (loop ((i 0) (sacc 0.0))
+                      (if (= i n)
+                          sacc
+                          (recur (+ i 1) (+ sacc (at y i)))))
+                   (toF64 n))))
+      (for (j (range 0 p))
+        (if standardize
+            (let ((vd (loop ((i 0) (sacc 0.0))
+                         (if (= i n)
+                             sacc
+                             (let ((dd (- (at x (+ (* i p) j)) (at xbar j))))
+                               (recur (+ i 1) (+ sacc (* dd dd))))))))
+              (let ((var (/ vd (toF64 n))))
+                (set! (at scale j) (if (> var 1.0e-15) (sqrt var) 1.0))))
+            (set! (at scale j) 1.0)))
+      (let ((zmat (Vec F64) (vec (* n p) 0.0))
+            (yc (Vec F64) (vec n 0.0)))
+        (for (i (range 0 n))
+          (for (j (range 0 p))
+            (set! (at zmat (+ (* i p) j))
+                  (/ (- (at x (+ (* i p) j)) (at xbar j)) (at scale j))))
+          (set! (at yc i) (- (at y i) ybar)))
+        (let ((am (Vec F64) (vec (* p p) 0.0))
+              (rhs (Vec F64) (vec p 0.0)))
+          (for (u (range 0 p))
+            (for (v (range 0 p))
+              (let ((acc (loop ((i 0) (sacc 0.0))
+                           (if (= i n)
+                               sacc
+                               (recur (+ i 1)
+                                      (+ sacc (* (at zmat (+ (* i p) u))
+                                                 (at zmat (+ (* i p) v)))))))))
+                (set! (at am (+ (* u p) v)) (if (= u v) (+ acc alpha) acc)))))
+          (for (u (range 0 p))
+            (let ((acc (loop ((i 0) (sacc 0.0))
+                         (if (= i n)
+                             sacc
+                             (recur (+ i 1)
+                                    (+ sacc (* (at zmat (+ (* i p) u)) (at yc i))))))))
+              (set! (at rhs u) acc)))
+          (let ((bstd (ridge_solve_linear am rhs p))
+                (beta (Vec F64) (vec p 0.0))
+                (intercept (ref ybar)))
+            (for (j2 (range 0 p))
+              (set! (at beta j2) (/ (at bstd j2) (at scale j2)))
+              (set! (at intercept) (- (at intercept) (* (at beta j2) (at xbar j2)))))
+            (let ((fitted (ridge_predict x n p beta (at intercept))))
+              (let ((st (ridge_fit_stats y fitted n)))
+                (tuple beta (at intercept) fitted (at st 0) (at st 1))))))))))

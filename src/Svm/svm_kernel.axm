@@ -1,0 +1,84 @@
+; AXIOM BCL: Svm - svm_kernel
+; AXIOM BCL: Support vector machine (SVM) and support vector regression (SVR)
+; library built on Axiom.BCL.Tensor.
+;
+; Kernel codes: 0 = linear (x . z), 1 = RBF exp(-gamma * ||x - z||^2).
+;
+; Binary SVM model:
+;   (Tuple (Vec F64) (Vec F64) (Vec Int) F64 Int F64)
+;   = (support_vectors [m*p], alpha [m], y_sign [m] in {-1,+1}, bias, kernel, gamma)
+;   decision(x) = sum_k alpha_k * y_k * K(sv_k, x) + bias.
+;
+; Multiclass SVM model (one-vs-rest):
+;   (Tuple (Vec (Vec F64)) (Vec (Vec F64)) (Vec (Vec Int)) (Vec F64) Int F64)
+;   = (per-class support_vectors, alpha, y_sign, bias, kernel, gamma)
+;   prediction = argmax_class decision_class(x).
+;
+; SVR model (epsilon-insensitive):
+;   (Tuple (Vec F64) (Vec F64) F64 Int F64 Int)
+;   = (support_vectors [m*p], beta [m] in [-C,C], bias, kernel, gamma, iterations)
+;   prediction(x) = bias + sum_k beta_k * K(sv_k, x).
+;
+; Determinism: RNG used by SMO fallback is an LCG seeded by the caller.
+;
+; Traps (panic): invalid dimensions/lengths, invalid kernel or gamma, C <= 0,
+; eps < 0, tol <= 0, invalid labels, empty feature dimension.
+
+(use coll [vec len push! range])
+(use math [sqrt abs exp])
+(use str [fmt])
+
+(defn svm_rng_next (state Int) -> (Tuple Int Int)
+  (let ((ns (mod (+ (* state 1103515245) 12345) 2147483648)))
+    (tuple ns (div ns 65536))))
+
+(defn svm_validate_kernel (kernel Int) (gamma F64) -> Unit
+  (when (or (< kernel 0) (> kernel 1))
+    (panic "svm: kernel must be 0 (linear) or 1 (rbf)"))
+  (when (and (= kernel 1) (<= gamma 0.0))
+    (panic "svm: gamma must be positive for RBF kernel")))
+
+; Full kernel matrix [n x n] row-major.
+(defn svm_kernel_matrix (x (Vec F64)) (n Int) (p Int) (kernel Int) (gamma F64)
+      -> (Vec F64)
+  (when (or (< n 1) (< p 1))
+    (panic "svm_kernel_matrix: n and p must be positive"))
+  (when (not (= (len x) (* n p)))
+    (panic (fmt "svm_kernel_matrix: x length {} does not match n*p {}" (len x) (* n p))))
+  (svm_validate_kernel kernel gamma)
+  (let ((kmat (Vec F64) (vec (* n n) 0.0)))
+    (for (i (range 0 n))
+      (for (j (range i n))
+        (let ((kv (if (= kernel 0)
+                      (loop ((d 0) (acc 0.0))
+                        (if (= d p)
+                            acc
+                            (recur (+ d 1)
+                                   (+ acc (* (at x (+ (* i p) d))
+                                             (at x (+ (* j p) d)))))))
+                      (let ((sq (loop ((d 0) (accd 0.0))
+                                  (if (= d p)
+                                      accd
+                                      (let ((diff (- (at x (+ (* i p) d))
+                                                     (at x (+ (* j p) d)))))
+                                        (recur (+ d 1) (+ accd (* diff diff))))))))
+                        (exp (* (- 0.0 gamma) sq))))))
+          (set! (at kmat (+ (* i n) j)) kv)
+          (set! (at kmat (+ (* j n) i)) kv))))
+    kmat))
+
+; Scalar kernel value between row xi of x and row zi of z.
+(defn svm_kernel_value (x (Vec F64)) (xi Int) (z (Vec F64)) (zi Int) (p Int)
+                        (kernel Int) (gamma F64) -> F64
+  (if (= kernel 0)
+      (loop ((d 0) (acc 0.0))
+        (if (= d p)
+            acc
+            (recur (+ d 1)
+                   (+ acc (* (at x (+ (* xi p) d)) (at z (+ (* zi p) d)))))))
+      (let ((sq (loop ((d 0) (acc 0.0))
+                  (if (= d p)
+                      acc
+                      (let ((diff (- (at x (+ (* xi p) d)) (at z (+ (* zi p) d)))))
+                        (recur (+ d 1) (+ acc (* diff diff))))))))
+        (exp (* (- 0.0 gamma) sq)))))
