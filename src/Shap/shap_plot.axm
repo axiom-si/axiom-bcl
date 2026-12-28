@@ -1,0 +1,413 @@
+; AXIOM BCL: Shap - shap_plot
+; AXIOM BCL: SHAP SVG plots generated with Axiom.BCL.Graphics.
+;
+; All functions return complete SVG document strings (parseable by
+; Axiom.BCL.Svg.svg_parse / saveable with write_file):
+;   shap_plot_bar_svg(result, feature_names, output_index, width, height)
+;   shap_plot_beeswarm_svg(result, x, feature_names, output_index, width, height)
+;   shap_plot_waterfall_svg(result, x, feature_names, output_index, sample_index,
+;                           width, height)
+;   shap_plot_dependence_svg(result, x, feature_names, feature_index, output_index,
+;                            width, height)
+
+(use coll [vec len push! range])
+(use math [sqrt abs floor ceil])
+(use str [fmt])
+
+(defn shap_plot_num_str (v F64) -> Str
+  (let ((scaled (* v 1000.0)))
+    (if (<= (abs scaled) 1.0e-12)
+        "0"
+        (let ((rounded (if (>= scaled 0.0)
+                           (floor (+ scaled 0.5))
+                           (ceil (- scaled 0.5)))))
+          (str (/ rounded 1000.0))))))
+
+(defn shap_plot_signed_str (v F64) -> Str
+  (if (>= v 0.0)
+      (append "+" (shap_plot_num_str v))
+      (shap_plot_num_str v)))
+
+(defn shap_plot_check_size (name Str) (width F64) (height F64)
+                            (minw F64) (minh F64) -> Unit
+  (when (or (< width minw) (< height minh))
+    (panic (fmt "{}: canvas {}x{} is too small (minimum {}x{})"
+                name width height minw minh))))
+
+(defn shap_plot_map (v F64) (lo F64) (hi F64) (left F64) (span F64) -> F64
+  (let ((d (- hi lo)))
+    (if (<= (abs d) 1.0e-15)
+        (+ left (* 0.5 span))
+        (+ left (* (- v lo) (/ span d))))))
+
+(defn shap_plot_palette_color (idx Int) -> Str
+  (if (<= idx 0)
+      "#4575B4"
+      (if (= idx 1)
+          "#91BFDB"
+          (if (= idx 2)
+              "#FFFFBF"
+              (if (= idx 3)
+                  "#FC8D59"
+                  "#D73027")))))
+
+(defn shap_plot_value_color (v F64) (lo F64) (hi F64) -> Str
+  (let ((t (if (<= (- hi lo) 1.0e-15)
+               0.5
+               (/ (- v lo) (- hi lo)))))
+    (let ((tc (min 1.0 (max 0.0 t))))
+      (let ((idx (min 4 (max 0 (toInt (floor (* tc 5.0)))))))
+        (shap_plot_palette_color idx)))))
+
+(defn shap_plot_feature_range (x (Vec F64)) (n Int) (p Int) (feat Int)
+      -> (Tuple F64 F64)
+  (let ((v0 (at x feat)))
+    (loop ((i 1) (lo v0) (hi v0))
+      (if (= i n)
+          (tuple lo hi)
+          (let ((v (at x (+ (* i p) feat))))
+            (recur (+ i 1)
+                   (if (< v lo) v lo)
+                   (if (> v hi) v hi)))))))
+
+(defn shap_plot_result_phi (result (Tuple (Vec F64) (Vec F64) (Vec F64) Int Int Int Int))
+                           (sample_i Int) (output_index Int) (p Int) (feat Int) -> F64
+  (let ((outputs (at result 4))
+        (vals (at result 1)))
+    (at vals (+ (* (+ (* sample_i outputs) output_index) p) feat))))
+
+; ---------------------------------------------------------------------
+; Bar plot: mean |SHAP| per feature (horizontal, ranked descending)
+; ---------------------------------------------------------------------
+(defn shap_plot_bar_svg
+      (result (Tuple (Vec F64) (Vec F64) (Vec F64) Int Int Int Int))
+      (feature_names (Vec Str)) (output_index Int) (width F64) (height F64) -> Str
+  (let ((p (at result 5))
+        (mean_abs (shap_mean_abs_shap result output_index)))
+    (when (!= (len feature_names) p)
+      (panic (fmt "shap_plot_bar_svg: feature_names length {} does not match p {}"
+                  (len feature_names) p)))
+    (shap_plot_check_size "shap_plot_bar_svg" width height 240.0 140.0)
+    (let ((g (gfx_new width height))
+          (left 110.0)
+          (right 40.0)
+          (top 58.0)
+          (bottom 42.0))
+      (gfx_clear g "#FFFFFF")
+      (let ((plot_w (- width left right))
+            (plot_h (- height top bottom)))
+        (let ((title_font (gfx_font_default 16.0))
+              (label_font (gfx_font_default 11.0))
+              (tick_font (gfx_font_default 10.0))
+              (order (shap_rank_desc_vec mean_abs)))
+          (gfx_draw_string g "SHAP Feature Importance (mean |SHAP|)" title_font
+                           "#111827" left 30.0)
+          (let ((max_val (loop ((k 0) (mx 0.0))
+                            (if (= k p)
+                                mx
+                                (let ((v (at mean_abs k)))
+                                  (recur (+ k 1) (if (> v mx) v mx)))))))
+            (let ((denom (if (> max_val 1.0e-12) max_val 1.0))
+                  (row_h (/ plot_h (toF64 p))))
+              (gfx_draw_line g (gfx_pen "#9CA3AF" 1.0)
+                             left top left (+ top plot_h))
+              (gfx_draw_line g (gfx_pen "#9CA3AF" 1.0)
+                             left (+ top plot_h) (+ left plot_w) (+ top plot_h))
+              (for (k (range 0 p))
+                (let ((feat (at order k))
+                      (iv (at mean_abs (at order k))))
+                  (let ((bar_h (max 2.0 (min 24.0 (* row_h 0.68))))
+                        (y_center (+ top (* (+ (toF64 k) 0.5) row_h))))
+                    (let ((bar_w (* (/ iv denom) plot_w))
+                          (bar_y (- y_center (/ bar_h 2.0))))
+                      (when (> bar_w 0.0)
+                        (gfx_fill_rectangle g "#2563EB" left bar_y bar_w bar_h))
+                      (gfx_draw_string g (at feature_names feat) label_font
+                                       "#1F2937" 8.0 (+ y_center 4.0))
+                      (let ((vx (min (- width 55.0) (+ left bar_w 5.0))))
+                        (gfx_draw_string g (shap_plot_num_str iv) tick_font
+                                         "#374151" vx (+ y_center 4.0)))))))
+              (gfx_draw_string g "0" tick_font "#6B7280" left (+ top plot_h 18.0))
+              (gfx_draw_string g (shap_plot_num_str max_val) tick_font "#6B7280"
+                               (- (+ left plot_w) 34.0) (+ top plot_h 18.0)))))
+        (gfx_to_svg g)))))
+
+; ---------------------------------------------------------------------
+; Beeswarm summary plot
+; ---------------------------------------------------------------------
+(defn shap_plot_beeswarm_svg
+      (result (Tuple (Vec F64) (Vec F64) (Vec F64) Int Int Int Int))
+      (x (Vec F64)) (feature_names (Vec Str)) (output_index Int)
+      (width F64) (height F64) -> Str
+  (let ((n (at result 3))
+        (outputs (at result 4))
+        (p (at result 5))
+        (mean_abs (shap_mean_abs_shap result output_index)))
+    (when (!= (len x) (* n p))
+      (panic (fmt "shap_plot_beeswarm_svg: x length {} does not match n*p {}"
+                  (len x) (* n p))))
+    (when (!= (len feature_names) p)
+      (panic (fmt "shap_plot_beeswarm_svg: feature_names length {} does not match p {}"
+                  (len feature_names) p)))
+    (shap_plot_check_size "shap_plot_beeswarm_svg" width height 280.0 160.0)
+    (let ((g (gfx_new width height))
+          (left 115.0)
+          (right 35.0)
+          (top 62.0)
+          (bottom 48.0))
+      (gfx_clear g "#FFFFFF")
+      (let ((plot_w (- width left right))
+            (plot_h (- height top bottom)))
+        (let ((title_font (gfx_font_default 16.0))
+              (label_font (gfx_font_default 11.0))
+              (tick_font (gfx_font_default 10.0))
+              (order (shap_rank_desc_vec mean_abs)))
+          (gfx_draw_string g "SHAP Summary (beeswarm)" title_font "#111827"
+                           left 28.0)
+          (gfx_draw_string g "feature value: low (blue) -> high (red)" tick_font
+                           "#6B7280" left 45.0)
+          (let ((max_abs (loop ((i 0) (mx 0.0))
+                            (if (= i n)
+                                mx
+                                (let ((mxr (loop ((j 0) (mr 0.0))
+                                             (if (= j p)
+                                                 mr
+                                                 (let ((av (abs (shap_plot_result_phi
+                                                                 result i output_index p j))))
+                                                   (recur (+ j 1) (if (> av mr) av mr)))))))
+                                  (recur (+ i 1) (if (> mxr mx) mxr mx)))))))
+            (let ((denom (if (> max_abs 1.0e-12) max_abs 1.0))
+                  (center_x (+ left (/ plot_w 2.0)))
+                  (row_h (/ plot_h (toF64 p))))
+              (gfx_draw_line g (gfx_pen "#D1D5DB" 1.0)
+                             center_x top center_x (+ top plot_h))
+              (for (k (range 0 p))
+                (let ((feat (at order k)))
+                  (let ((y_center (+ top (* (+ (toF64 k) 0.5) row_h))))
+                    (gfx_draw_line g (gfx_pen "#F3F4F6" 1.0)
+                                   left y_center (+ left plot_w) y_center)
+                    (gfx_draw_string g (at feature_names feat) label_font
+                                     "#1F2937" 8.0 (+ y_center 4.0))
+                    (let ((rng (shap_plot_feature_range x n p feat)))
+                      (let ((flo (at rng 0))
+                            (fhi (at rng 1)))
+                        (let ((rad (max 1.8 (min 4.0 (* row_h 0.12)))))
+                          (for (i (range 0 n))
+                            (let ((phi (shap_plot_result_phi result i output_index p feat))
+                                  (fval (at x (+ (* i p) feat))))
+                              (let ((px (+ center_x (* (/ phi denom) (/ plot_w 2.0))))
+                                    (jit (* (- (toF64 (mod (* i 7) 5)) 2.0) (* row_h 0.06))))
+                                (let ((py (+ y_center jit)))
+                                  (gfx_fill_circle g (shap_plot_value_color fval flo fhi)
+                                                   px py rad)))))))))))
+              (let ((xlo (- max_abs))
+                    (xhi max_abs))
+                (gfx_draw_line g (gfx_pen "#9CA3AF" 1.0)
+                               left (+ top plot_h) (+ left plot_w) (+ top plot_h))
+                (gfx_draw_string g (shap_plot_num_str xlo) tick_font "#6B7280"
+                                 (- left 10.0) (+ top plot_h 18.0))
+                (gfx_draw_string g "0" tick_font "#6B7280"
+                                 (- center_x 4.0) (+ top plot_h 18.0))
+                (gfx_draw_string g (shap_plot_num_str xhi) tick_font "#6B7280"
+                                 (- (+ left plot_w) 24.0) (+ top plot_h 18.0))))))
+        (gfx_to_svg g)))))
+
+; ---------------------------------------------------------------------
+; Waterfall plot for one sample/output
+; ---------------------------------------------------------------------
+(defn shap_plot_waterfall_svg
+      (result (Tuple (Vec F64) (Vec F64) (Vec F64) Int Int Int Int))
+      (x (Vec F64)) (feature_names (Vec Str)) (output_index Int) (sample_index Int)
+      (width F64) (height F64) -> Str
+  (let ((n (at result 3))
+        (outputs (at result 4))
+        (p (at result 5))
+        (base_vec (at result 0))
+        (preds (at result 2)))
+    (when (or (< output_index 0) (>= output_index outputs))
+      (panic (fmt "shap_plot_waterfall_svg: output_index {} out of range" output_index)))
+    (when (or (< sample_index 0) (>= sample_index n))
+      (panic (fmt "shap_plot_waterfall_svg: sample_index {} out of range" sample_index)))
+    (when (!= (len x) (* n p))
+      (panic (fmt "shap_plot_waterfall_svg: x length {} does not match n*p {}"
+                  (len x) (* n p))))
+    (when (!= (len feature_names) p)
+      (panic (fmt "shap_plot_waterfall_svg: feature_names length {} does not match p {}"
+                  (len feature_names) p)))
+    (shap_plot_check_size "shap_plot_waterfall_svg" width height 320.0 190.0)
+    (let ((base_o (at base_vec output_index))
+          (pred_o (at preds (+ (* sample_index outputs) output_index)))
+          (phi_row (Vec F64) (vec p 0.0)))
+      (for (j (range 0 p))
+        (set! (at phi_row j)
+              (shap_plot_result_phi result sample_index output_index p j)))
+      (let ((order (shap_rank_abs_vec phi_row 0 p)))
+        (let ((starts (Vec F64) (vec p 0.0))
+              (ends (Vec F64) (vec p 0.0))
+              (cum (ref base_o))
+              (lo (ref base_o))
+              (hi (ref base_o)))
+          (for (k (range 0 p))
+            (let ((feat (at order k)))
+              (set! (at starts k) (at cum))
+              (let ((nxt (+ (at cum) (at phi_row feat))))
+                (set! (at ends k) nxt)
+                (set! (at cum) nxt)
+                (when (< nxt (at lo)) (set! (at lo) nxt))
+                (when (> nxt (at hi)) (set! (at hi) nxt)))))
+          (when (< pred_o (at lo)) (set! (at lo) pred_o))
+          (when (> pred_o (at hi)) (set! (at hi) pred_o))
+          (let ((span (- (at hi) (at lo))))
+            (if (< span 1.0e-12)
+                (let ()
+                  (set! (at lo) (- (at lo) 1.0))
+                  (set! (at hi) (+ (at hi) 1.0)))
+                (let ((pad (* span 0.08)))
+                  (set! (at lo) (- (at lo) pad))
+                  (set! (at hi) (+ (at hi) pad)))))
+          (let ((g (gfx_new width height))
+                  (left 155.0)
+                  (right 45.0)
+                  (top 78.0)
+                  (bottom 48.0))
+              (gfx_clear g "#FFFFFF")
+              (let ((plot_w (- width left right))
+                    (plot_h (- height top bottom))
+                    (title_font (gfx_font_default 16.0))
+                    (label_font (gfx_font_default 11.0))
+                    (tick_font (gfx_font_default 10.0)))
+                (let ((lo_v (at lo))
+                      (hi_v (at hi)))
+                  (let ((row_h (/ plot_h (toF64 p))))
+                    (gfx_draw_string g "SHAP Waterfall" title_font "#111827"
+                                     left 28.0)
+                    (gfx_draw_string g
+                                     (fmt "base={} prediction={}"
+                                          (shap_plot_num_str base_o)
+                                          (shap_plot_num_str pred_o))
+                                     tick_font "#4B5563" left 46.0)
+                    (let ((xbase (shap_plot_map base_o lo_v hi_v left plot_w))
+                          (xpred (shap_plot_map pred_o lo_v hi_v left plot_w)))
+                      (gfx_draw_line g (gfx_pen_dash "#9CA3AF" 1.0 "4 4")
+                                     xbase top xbase (+ top plot_h))
+                      (gfx_draw_line g (gfx_pen_dash "#111827" 1.0 "5 3")
+                                     xpred top xpred (+ top plot_h)))
+                    (for (k (range 0 p))
+                      (let ((feat (at order k))
+                            (y_center (+ top (* (+ (toF64 k) 0.5) row_h))))
+                        (let ((start (at starts k))
+                              (end (at ends k)))
+                          (let ((x1 (shap_plot_map start lo_v hi_v left plot_w))
+                                (x2 (shap_plot_map end lo_v hi_v left plot_w)))
+                            (let ((bx (min x1 x2))
+                                  (bw (abs (- x2 x1)))
+                                  (bar_h (max 2.0 (min 22.0 (* row_h 0.62)))))
+                              (when (> k 0)
+                                (let ((xc (shap_plot_map start lo_v hi_v left plot_w)))
+                                  (gfx_draw_line g (gfx_pen "#E5E7EB" 1.0)
+                                                 xc (- y_center row_h) xc y_center)))
+                              (gfx_fill_rectangle g
+                                                  (if (>= (- end start) 0.0)
+                                                      "#EF4444"
+                                                      "#2563EB")
+                                                  bx (- y_center (/ bar_h 2.0))
+                                                  bw bar_h)
+                              (gfx_draw_string g (at feature_names feat) label_font
+                                               "#1F2937" 8.0 (+ y_center 4.0))
+                              (let ((vx (min (- width 55.0)
+                                             (+ (max x1 x2) 4.0))))
+                                (gfx_draw_string g
+                                                 (shap_plot_signed_str (- end start))
+                                                 tick_font "#374151"
+                                                 vx (+ y_center 4.0))))))))
+                    (gfx_draw_line g (gfx_pen "#9CA3AF" 1.0)
+                                   left (+ top plot_h) (+ left plot_w) (+ top plot_h))
+                    (gfx_draw_string g (shap_plot_num_str lo_v) tick_font "#6B7280"
+                                     left (+ top plot_h 17.0))
+                    (gfx_draw_string g (shap_plot_num_str hi_v) tick_font "#6B7280"
+                                     (- (+ left plot_w) 36.0) (+ top plot_h 17.0)))))
+                (gfx_to_svg g)))))))
+
+; ---------------------------------------------------------------------
+; Dependence plot: feature value vs SHAP value
+; ---------------------------------------------------------------------
+(defn shap_plot_dependence_svg
+      (result (Tuple (Vec F64) (Vec F64) (Vec F64) Int Int Int Int))
+      (x (Vec F64)) (feature_names (Vec Str)) (feature_index Int) (output_index Int)
+      (width F64) (height F64) -> Str
+  (let ((n (at result 3))
+        (outputs (at result 4))
+        (p (at result 5)))
+    (when (or (< feature_index 0) (>= feature_index p))
+      (panic (fmt "shap_plot_dependence_svg: feature_index {} out of range" feature_index)))
+    (shap_mean_abs_shap result output_index)
+    (when (!= (len x) (* n p))
+      (panic (fmt "shap_plot_dependence_svg: x length {} does not match n*p {}"
+                  (len x) (* n p))))
+    (when (!= (len feature_names) p)
+      (panic (fmt "shap_plot_dependence_svg: feature_names length {} does not match p {}"
+                  (len feature_names) p)))
+    (shap_plot_check_size "shap_plot_dependence_svg" width height 280.0 170.0)
+    (let ((g (gfx_new width height))
+          (left 80.0)
+          (right 40.0)
+          (top 62.0)
+          (bottom 58.0))
+      (gfx_clear g "#FFFFFF")
+      (let ((plot_w (- width left right))
+            (plot_h (- height top bottom)))
+        (let ((title_font (gfx_font_default 16.0))
+              (label_font (gfx_font_default 11.0))
+              (tick_font (gfx_font_default 10.0))
+              (xv (Vec F64) (vec n 0.0))
+              (yv (Vec F64) (vec n 0.0)))
+          (for (i (range 0 n))
+            (set! (at xv i) (at x (+ (* i p) feature_index)))
+            (set! (at yv i) (shap_plot_result_phi result i output_index p feature_index)))
+          (let ((xlo (loop ((i 0) (v (at xv 0)))
+                        (if (= i n) v (let ((c (at xv i))) (recur (+ i 1) (if (< c v) c v))))))
+                (xhi (loop ((i 0) (v (at xv 0)))
+                        (if (= i n) v (let ((c (at xv i))) (recur (+ i 1) (if (> c v) c v)))))))
+            (let ((ylo (loop ((i 0) (v (at yv 0)))
+                          (if (= i n) v (let ((c (at yv i))) (recur (+ i 1) (if (< c v) c v))))))
+                  (yhi (loop ((i 0) (v (at yv 0)))
+                          (if (= i n) v (let ((c (at yv i))) (recur (+ i 1) (if (> c v) c v)))))))
+              (let ((xspan (- xhi xlo))
+                    (yspan (- yhi ylo)))
+                (let ((lo_x (if (< xspan 1.0e-12) (- xlo 1.0) (- xlo (* xspan 0.08))))
+                      (hi_x (if (< xspan 1.0e-12) (+ xhi 1.0) (+ xhi (* xspan 0.08))))
+                      (lo_y (if (< yspan 1.0e-12) (- ylo 1.0) (- ylo (* yspan 0.10))))
+                      (hi_y (if (< yspan 1.0e-12) (+ yhi 1.0) (+ yhi (* yspan 0.10)))))
+                  (gfx_draw_string g
+                                   (fmt "SHAP dependence: {}"
+                                        (at feature_names feature_index))
+                                   title_font "#111827" left 28.0)
+                  (gfx_draw_string g "SHAP value" tick_font "#6B7280" left 45.0)
+                  (for (t (range 1 4))
+                    (let ((gy (+ top (* (/ (toF64 t) 4.0) plot_h))))
+                      (gfx_draw_line g (gfx_pen "#F3F4F6" 1.0)
+                                     left gy (+ left plot_w) gy)))
+                  (when (and (<= lo_y 0.0) (>= hi_y 0.0))
+                    (let ((yzero (+ top plot_h (- (* (/ (- 0.0 lo_y) (- hi_y lo_y)) plot_h)))))
+                      (gfx_draw_line g (gfx_pen "#D1D5DB" 1.0)
+                                     left yzero (+ left plot_w) yzero)))
+                  (gfx_draw_line g (gfx_pen "#6B7280" 1.0)
+                                 left top left (+ top plot_h))
+                  (gfx_draw_line g (gfx_pen "#6B7280" 1.0)
+                                 left (+ top plot_h) (+ left plot_w) (+ top plot_h))
+                  (for (i (range 0 n))
+                    (let ((px (shap_plot_map (at xv i) lo_x hi_x left plot_w))
+                          (py (- (+ top plot_h)
+                                 (shap_plot_map (at yv i) lo_y hi_y 0.0 plot_h))))
+                      (gfx_fill_circle g "#2563EB" px py 3.5)))
+                  (gfx_draw_string g (shap_plot_num_str lo_x) tick_font "#6B7280"
+                                   left (+ top plot_h 17.0))
+                  (gfx_draw_string g (shap_plot_num_str hi_x) tick_font "#6B7280"
+                                   (- (+ left plot_w) 38.0) (+ top plot_h 17.0))
+                  (gfx_draw_string g (shap_plot_num_str lo_y) tick_font "#6B7280"
+                                   8.0 (+ top 6.0))
+                  (gfx_draw_string g (shap_plot_num_str hi_y) tick_font "#6B7280"
+                                   8.0 (+ top 24.0))
+                  (gfx_draw_string g (at feature_names feature_index) label_font
+                                   "#374151" (+ left (* plot_w 0.45)) (- height 16.0)))))))
+        (gfx_to_svg g)))))

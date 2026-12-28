@@ -1,48 +1,58 @@
 {
-  "$schema": "https://axiom-lang.local/schema/axproj-1.0.json",
-  "name": "Axiom.BCL.Shap",
-  "version": "1.0.0",
-  "description": "AXIOM-only BCL SHAP explanation library built on Axiom.BCL.Json and the classic ML BCL modules: exact linear SHAP for Ridge/Lasso/Logistic/linear-kernel SVM/SVR, interventional SHAP (exact subset enumeration or deterministic permutation sampling) for nonlinear SVM/SVR, RandomForest and XGBoost, and JSON export of summary/bar/waterfall/dependence plot data.",
-  "author": "AXIOM BCL",
-  "outputType": "staticLibrary",
-  "outputName": "Axiom.BCL.Shap",
-  "outputDirectory": "bin",
-  "targetTriple": "x86_64-pc-windows-msvc",
-  "sources": {
-    "include": [ "**/*.axm" ],
-    "exclude": [ "bin/**", "obj/**" ]
-  },
-  "references": [
-    "../Json/Json.axproj",
-    "../Svm/Svm.axproj",
-    "../RandomForest/RandomForest.axproj",
-    "../Xgboost/Xgboost.axproj"
-  ],
+  "outputName": "Axiom.BCL.Shap", 
   "exports": [
-    "shap_config_default",
-    "shap_config",
-    "shap_linear_bg",
-    "shap_linear_multi_bg",
-    "shap_ridge_bg",
-    "shap_lasso_bg",
-    "shap_logistic_binary_bg",
-    "shap_logistic_multiclass_bg",
-    "shap_svm_binary_bg",
-    "shap_svm_multiclass_bg",
-    "shap_svr_bg",
-    "shap_rf_classifier_bg",
-    "shap_rf_regressor_bg",
-    "shap_xgb_classifier_bg",
-    "shap_xgb_regressor_bg",
-    "shap_result_base_values",
-    "shap_result_shap_values",
-    "shap_result_predictions",
-    "shap_result_method",
-    "shap_mean_abs_shap",
-    "shap_feature_ranking",
-    "shap_default_feature_names",
-    "shap_default_output_names",
-    "shap_to_json",
-    "shap_write_json"
-  ]
+    "shap_config_default", 
+    "shap_config", 
+    "shap_linear_bg", 
+    "shap_linear_multi_bg", 
+    "shap_ridge_bg", 
+    "shap_lasso_bg", 
+    "shap_logistic_binary_bg", 
+    "shap_logistic_multiclass_bg", 
+    "shap_svm_binary_bg", 
+    "shap_svm_multiclass_bg", 
+    "shap_svr_bg", 
+    "shap_rf_classifier_bg", 
+    "shap_rf_regressor_bg", 
+    "shap_xgb_classifier_bg", 
+    "shap_xgb_regressor_bg", 
+    "shap_result_base_values", 
+    "shap_result_shap_values", 
+    "shap_result_predictions", 
+    "shap_result_method", 
+    "shap_mean_abs_shap", 
+    "shap_feature_ranking", 
+    "shap_default_feature_names", 
+    "shap_default_output_names", 
+    "shap_to_json", 
+    "shap_write_json", 
+    "shap_plot_bar_svg", 
+    "shap_plot_beeswarm_svg", 
+    "shap_plot_waterfall_svg", 
+    "shap_plot_dependence_svg"
+  ], 
+  "name": "Axiom.BCL.Shap", 
+  "author": "AXIOM BCL", 
+  "outputType": "staticLibrary", 
+  "outputDirectory": "bin", 
+  "sources": {
+    "exclude": [
+      "bin/**", 
+      "obj/**"
+    ], 
+    "include": [
+      "**/*.axm"
+    ]
+  }, 
+  "version": "1.0.0", 
+  "references": [
+    "../Json/Json.axproj", 
+    "../Svm/Svm.axproj", 
+    "../RandomForest/RandomForest.axproj", 
+    "../Xgboost/Xgboost.axproj", 
+    "../Graphics/Graphics.axproj"
+  ], 
+  "targetTriple": "x86_64-pc-windows-msvc", 
+  "$schema": "https://axiom-lang.local/schema/axproj-1.0.json", 
+  "description": "AXIOM-only BCL SHAP explanation library built on Axiom.BCL.Json, Axiom.BCL.Graphics and the classic ML BCL modules: exact linear SHAP for Ridge/Lasso/Logistic/linear-kernel SVM/SVR, interventional SHAP (exact subset enumeration or deterministic permutation sampling) for nonlinear SVM/SVR, RandomForest and XGBoost, JSON plot-data export and SVG summary/bar/waterfall/dependence plots."
 }
