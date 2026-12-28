@@ -98,11 +98,16 @@
 (defn gfx_reset_transform
       (g (Tuple (Vec (Tuple Str Str Str Str Int)) F64 F64
                 (Ref F64) (Ref F64) (Ref F64) (Ref F64) (Ref F64))) -> Unit
-  (set! (at (at g 3)) 0.0)
-  (set! (at (at g 4)) 0.0)
-  (set! (at (at g 5)) 0.0)
-  (set! (at (at g 6)) 1.0)
-  (set! (at (at g 7)) 1.0))
+  (let ((rtx (at g 3)))
+    (set! (at rtx) 0.0))
+  (let ((rty (at g 4)))
+    (set! (at rty) 0.0))
+  (let ((rrot (at g 5)))
+    (set! (at rrot) 0.0))
+  (let ((rsx (at g 6)))
+    (set! (at rsx) 1.0))
+  (let ((rsy (at g 7)))
+    (set! (at rsy) 1.0)))
 
 (defn gfx_translate_transform
       (g (Tuple (Vec (Tuple Str Str Str Str Int)) F64 F64
@@ -134,11 +139,16 @@
 (defn gfx_transform_value
       (g (Tuple (Vec (Tuple Str Str Str Str Int)) F64 F64
                 (Ref F64) (Ref F64) (Ref F64) (Ref F64) (Ref F64))) -> Str
-  (let ((tx (at (at g 3)))
-        (ty (at (at g 4)))
-        (rot (at (at g 5)))
-        (sx (at (at g 6)))
-        (sy (at (at g 7))))
+  (let ((rtx (at g 3))
+        (rty (at g 4))
+        (rrot (at g 5))
+        (rsx (at g 6))
+        (rsy (at g 7)))
+    (let ((tx (at rtx))
+          (ty (at rty))
+          (rot (at rrot))
+          (sx (at rsx))
+          (sy (at rsy)))
     (if (and (= tx 0.0) (= ty 0.0) (= rot 0.0) (= sx 1.0) (= sy 1.0))
         ""
         (let ((parts (Vec Str) (vec)))
@@ -148,7 +158,7 @@
             (push! parts (fmt "rotate({})" rot)))
           (when (or (!= sx 1.0) (!= sy 1.0))
             (push! parts (fmt "scale({} {})" sx sy)))
-          (join " " parts)))))
+          (join " " parts))))))
 
 ; Append a drawing element to the SVG root with current transform included.
 (defn gfx_append_draw
