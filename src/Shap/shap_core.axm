@@ -280,7 +280,7 @@
       (for (o (range 0 n_outputs))
         (set! (at table (+ (* mask n_outputs) o))
               (/ (at table (+ (* mask n_outputs) o)) (toF64 m)))))
-    (let ((weights (Vec F64) (vec p 0.0)))
+    (let ((weights (Vec F64) (vec (+ p 1) 0.0)))
       (for (k (range 0 p))
         (set! (at weights k) (shap_shapley_weight k p)))
       (let ((phi (Vec F64) (vec (* n_outputs p) 0.0)))

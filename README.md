@@ -716,6 +716,59 @@ Build: `axc build bcl/src/Xgboost/Xgboost.axproj` -> `bcl/src/Xgboost/bin/Axiom.
 DebugAudit suite: `test/Valid/MlSuiteAudit/MlSuiteAudit.axproj` (`axc audit test/Valid/MlSuiteAudit/MlSuiteAudit.axproj`)
 covers closed forms, sparsity, metrics, determinism, tensor wrappers, SMO/SVR convergence and boosted-tree accuracy.
 
+### `src/Shap` — `Axiom.BCL.Shap`
+SHAP explanation library for the classic ML BCL suite built on `Axiom.BCL.Json` and the
+Svm/Svr, RandomForest and Xgboost static libraries (`references` to those projects).
+Ridge, Lasso and Logistic are supported through their fitted coefficient/intercept outputs
+and linear/softmax logit-space exact SHAP values. Linear-kernel SVM/SVR also use exact
+linear SHAP (effective weight vectors derived from support vectors); RBF SVM/SVR,
+RandomForest and XGBoost use interventional SHAP over the caller-supplied background
+dataset: exact subset enumeration (all `2^p` coalitions) when `p <= exact_limit`, otherwise
+deterministic permutation sampling with `n_perms` random feature orders per explained sample.
+
+Result layout (`ShapResult`):
+`(base_values [outputs], shap_values [n*outputs*p], predictions [n*outputs], n, outputs, p, method_code)`
+with shap values ordered sample-major, then output-major, then feature-major; for scalar
+outputs this reduces to `[n*p]`. Additivity holds: `prediction(i,o) = base_values[o] + sum_j shap(i,o,j)`.
+`base_values[o]` is always the mean model output over the background rows.
+Method codes: `0 = linear_exact`, `1 = exact_interventional`, `2 = permutation_interventional`.
+
+Public AXIOM API:
+- Configuration: `shap_config_default() -> (8, 64, 0)`, `shap_config(exact_limit, n_perms, seed)`
+- Linear/Logistic exact SHAP:
+  `shap_linear_bg(bg, m, p, beta, intercept, x, n)`,
+  `shap_linear_multi_bg(bg, m, p, classes, weights, bias, x, n)`,
+  `shap_ridge_bg(...)`, `shap_lasso_bg(...)`, `shap_logistic_binary_bg(bg, m, p, coef, intercept, x, n)`,
+  `shap_logistic_multiclass_bg(bg, m, p, classes, weights, bias, x, n)`
+- SVM/SVR: `shap_svm_binary_bg(bg, m, p, model, x, n, cfg)` (decision margin),
+  `shap_svm_multiclass_bg(bg, m, p, classes, model, x, n, cfg)` (per-class margins),
+  `shap_svr_bg(bg, m, p, model, x, n, cfg)` (prediction)
+- RandomForest: `shap_rf_classifier_bg(bg, m, p, model, x, n, cfg)` (per-class probabilities),
+  `shap_rf_regressor_bg(bg, m, p, model, x, n, cfg)` (prediction)
+- XGBoost: `shap_xgb_classifier_bg(bg, m, p, model, x, n, cfg)` (raw margin/logit),
+  `shap_xgb_regressor_bg(bg, m, p, model, x, n, cfg)` (prediction)
+- Result helpers: `shap_result_base_values`, `shap_result_shap_values`, `shap_result_predictions`,
+  `shap_result_method`, `shap_mean_abs_shap(result, output_index)`,
+  `shap_feature_ranking(result, output_index)`, `shap_default_feature_names(p)`,
+  `shap_default_output_names(outputs)`
+- JSON export: `shap_to_json(result, x, feature_names, output_names, model_type, output_space, background_size) -> Str`
+  and `shap_write_json(path, ...) -> Unit`.
+  JSON schema `axiom.shap.v1` contains top-level `modelType`, `method`, `outputSpace`,
+  `featureNames`, `outputNames`, `featureValues`, `baseValues`, `predictionMatrix`, and per-output
+  sections with `shapValues`, `meanAbsShap`, `featureOrder`, `barPlot`, `waterfallPlot`
+  (per-sample sorted contributions) and `dependencePlot` (per-feature `x`/`y` arrays) ready for
+  summary/beeswarm, bar, waterfall/force and dependence plotting. Non-finite values become `null`.
+
+Traps on invalid dimensions/lengths, invalid config/model arguments, invalid SVM kernel/gamma
+and output index out of range.
+
+Build: `axc build bcl/src/Shap/Shap.axproj` -> `bcl/src/Shap/bin/Axiom.BCL.Shap.{ll,obj,lib,h}`.
+
+DebugAudit suite: `test/Valid/ShapAudit/ShapAudit.axproj`
+(`axc audit test/Valid/ShapAudit/ShapAudit.axproj`) verifies exact linear/logistic SHAP,
+linear-kernel SVM/SVR SHAP, RBF/tree interventional SHAP additivity and predictions,
+exact and permutation paths, and the parsed JSON plot-data schema.
+
 ### `src/Image` — `Axiom.BCL.Image`
 AXIOM-only image codec library for BMP, PNG and JPEG files. An image value is
 `(Tuple Int Int (Vec Int))` = (width, height, RGB pixels) with row-major top-to-bottom RGB8 pixels
