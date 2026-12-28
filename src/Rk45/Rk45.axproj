@@ -1,0 +1,19 @@
+{
+  "$schema": "https://axiom-lang.local/schema/axproj-1.0.json",
+  "name": "Axiom.BCL.Rk45",
+  "version": "1.0.0",
+  "description": "AXIOM-only BCL adaptive Dormand-Prince RK45 (order 5(4)) ODE initial-value solver: embedded error control (rtol/atol), automatic step size selection, forward integration at requested output times and RHS evaluation statistics.",
+  "author": "AXIOM BCL",
+  "outputType": "staticLibrary",
+  "outputName": "Axiom.BCL.Rk45",
+  "outputDirectory": "bin",
+  "targetTriple": "x86_64-pc-windows-msvc",
+  "sources": {
+    "include": [ "**/*.axm" ],
+    "exclude": [ "bin/**", "obj/**" ]
+  },
+  "exports": [
+    "rk45_method_name",
+    "rk45_solve"
+  ]
+}
