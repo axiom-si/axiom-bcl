@@ -717,8 +717,9 @@ DebugAudit suite: `test/Valid/MlSuiteAudit/MlSuiteAudit.axproj` (`axc audit test
 covers closed forms, sparsity, metrics, determinism, tensor wrappers, SMO/SVR convergence and boosted-tree accuracy.
 
 ### `src/Shap` — `Axiom.BCL.Shap`
-SHAP explanation library for the classic ML BCL suite built on `Axiom.BCL.Json` and the
-Svm/Svr, RandomForest and Xgboost static libraries (`references` to those projects).
+SHAP explanation library for the classic ML BCL suite built on `Axiom.BCL.Json`,
+`Axiom.BCL.Graphics` and the Svm/Svr, RandomForest and Xgboost static libraries
+(`references` to those projects).
 Ridge, Lasso and Logistic are supported through their fitted coefficient/intercept outputs
 and linear/softmax logit-space exact SHAP values. Linear-kernel SVM/SVR also use exact
 linear SHAP (effective weight vectors derived from support vectors); RBF SVM/SVR,
@@ -753,6 +754,11 @@ Public AXIOM API:
   `shap_default_output_names(outputs)`
 - JSON export: `shap_to_json(result, x, feature_names, output_names, model_type, output_space, background_size) -> Str`
   and `shap_write_json(path, ...) -> Unit`.
+- SVG plotting via `Axiom.BCL.Graphics` (each returns a complete SVG document string, saveable with
+  `write_file` / `gfx_write_file`): `shap_plot_bar_svg(result, feature_names, output_index, width, height)`,
+  `shap_plot_beeswarm_svg(result, x, feature_names, output_index, width, height)`,
+  `shap_plot_waterfall_svg(result, x, feature_names, output_index, sample_index, width, height)`,
+  `shap_plot_dependence_svg(result, x, feature_names, feature_index, output_index, width, height)`.
   JSON schema `axiom.shap.v1` contains top-level `modelType`, `method`, `outputSpace`,
   `featureNames`, `outputNames`, `featureValues`, `baseValues`, `predictionMatrix`, and per-output
   sections with `shapValues`, `meanAbsShap`, `featureOrder`, `barPlot`, `waterfallPlot`
@@ -1005,6 +1011,55 @@ Build:
 ```bash
 axc build bcl/src/Xml/Xml.axproj
 ```
+
+### `src/Svg` — `Axiom.BCL.Svg`
+SVG file parsing, querying and generation built on `Axiom.BCL.Xml` (`references: ["../Xml/Xml.axproj"]`).
+SVG documents are XML DOM node tables `(Vec (Tuple Str Str Str Str Int))`; parsing validates the `<svg>` root,
+width/height/viewBox are parsed (including `px` suffix), and shape/text/group builders append SVG elements
+using escaped attributes.
+
+Public AXIOM API:
+- Parse/load/save: `svg_parse(text)`, `svg_load(path)`, `svg_serialize(nodes)`, `svg_write_file(path, nodes)`,
+  `svg_new(width, height)` (`<svg xmlns=... width height viewBox>`), `svg_root(nodes)`, `svg_is_svg(nodes)`
+- Metadata/query: `svg_width`, `svg_height`, `svg_view_box`, `svg_kind`, `svg_name`, `svg_attrs`,
+  `svg_attr`, `svg_attr_or`, `svg_attr_f64_or`, `svg_text_content`, `svg_find_all(nodes, tag)`, `svg_count(nodes, tag)`,
+  `svg_number(v)`
+- DOM building: `svg_attrs_join(keys, values)`, `svg_append_element(nodes, parent, tag, attrs)`,
+  `svg_append_text(nodes, parent, text)`, `svg_set_attr(nodes, i, key, value)`
+- Shape builders: `svg_add_rect`, `svg_add_line`, `svg_add_circle`, `svg_add_ellipse`, `svg_add_polyline`,
+  `svg_add_polygon`, `svg_add_path`, `svg_add_text`, `svg_add_text_node`, `svg_add_group`
+
+Traps on malformed XML, non-`<svg>` root, invalid numbers/viewBox, missing dimensions.
+
+Build: `axc build bcl/src/Svg/Svg.axproj` -> `bcl/src/Svg/bin/Axiom.BCL.Svg.{ll,obj,lib,h}`.
+
+### `src/Graphics` — `Axiom.BCL.Graphics`
+.NET-System.Drawing.Graphics-style drawing API that emits SVG through `Axiom.BCL.Svg`
+(`references: ["../Svg/Svg.axproj"]`).
+`Graphics` is a tuple `(svg_nodes, width, height, translateX, translateY, rotateDeg, scaleX, scaleY)`;
+drawing calls append SVG elements with the current transform attribute. `Pen` is `(color, width, dasharray)`,
+`Font` is `(family, size, style)` with style `0` normal, `1` bold, `2` italic, `3` bold italic; a brush is a
+CSS/SVG color string.
+
+Public AXIOM API:
+- Colors/pen/font: `gfx_rgb(r,g,b)`, `gfx_rgba(r,g,b,a)`, `gfx_pen(color,width)`,
+  `gfx_pen_dash(color,width,dasharray)`, `gfx_font(family,size,bold,italic)`,
+  `gfx_font_style(family,size,style)`, `gfx_font_default(size)`
+- Canvas/transforms/output: `gfx_new(width,height)`, `gfx_width`, `gfx_height`, `gfx_nodes`,
+  `gfx_clear(g,color)`, `gfx_reset_transform`, `gfx_translate_transform(g,dx,dy)`,
+  `gfx_rotate_transform(g,degrees)`, `gfx_scale_transform(g,sx,sy)`, `gfx_measure_string(g,text,font)`,
+  `gfx_to_svg(g) -> Str`, `gfx_write_file(path, g)`
+- Drawing: `gfx_draw_line`, `gfx_draw_lines` (polyline), `gfx_draw_polygon`, `gfx_fill_polygon`,
+  `gfx_draw_rectangle`, `gfx_fill_rectangle`, `gfx_draw_ellipse`, `gfx_fill_ellipse`,
+  `gfx_draw_circle`, `gfx_fill_circle`, `gfx_draw_path`, `gfx_fill_path`, `gfx_draw_string`,
+  `gfx_draw_string_centered`
+
+Traps on invalid colors/dimensions/fonts/transforms, non-even point arrays and malformed sizes.
+
+Build: `axc build bcl/src/Graphics/Graphics.axproj` -> `bcl/src/Graphics/bin/Axiom.BCL.Graphics.{ll,obj,lib,h}`.
+
+DebugAudit suite: `test/Valid/SvgGraphicsAudit/SvgGraphicsAudit.axproj` covers SVG parsing/querying/generation/file
+round-trips and Graphics drawing primitives, transforms, text and SVG file output.
 
 ### `src/Html` — `Axiom.BCL.Html`
 Tolerant HTML5-style parsing and generation written in pure AXIOM (same flat node-table layout as XML,
