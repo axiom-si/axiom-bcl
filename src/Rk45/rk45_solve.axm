@@ -14,16 +14,17 @@
 ; rhs has type (-> F64 (Vec F64) (Vec F64)) = (t, y) -> dy/dt.
 ; t_out must be non-empty, finite, strictly increasing, and >= t0 (the first
 ; entry may equal t0). Forward integration only.
-; Error control uses scaled RMS norm with scalar relative/absolute tolerances:
-;   scale_i = atol + rtol * max(|y_i|, |y5_i|),  err_norm = sqrt(mean((err_i/scale_i)^2)).
-; The step is accepted when err_norm <= 1; step-size factor is clipped to
-; [0.2, 5] on acceptance and [0.1, 0.5] on rejection.
+; Error control uses the scaled RMS norm with scalar relative/absolute
+; tolerances: scale_i = atol + rtol * max(|y_i|, |y5_i|),
+; err_norm = sqrt(mean((err_i / scale_i)^2)). Steps are accepted when
+; err_norm <= 1; step-size factors are clipped to [0.2, 5] on acceptance and
+; [0.1, 0.5] on rejection.
 ;
 ; Traps (panic): invalid arguments/output times, non-finite initial state,
 ; wrong RHS output length, step size underflow, exceeding max_steps.
 
 (use coll [vec len push! slice range])
-(use math [sqrt abs floor])
+(use math [sqrt abs exp log])
 (use str [fmt])
 
 (defn rk45_method_name -> Str
@@ -48,16 +49,12 @@
                 (h F64) (d Int) -> (Vec F64)
   (let ((out (Vec F64) (vec d 0.0)))
     (for (i (range 0 d))
-      (let ((acc (at y i)))
-        (let ((nst (len weights)))
-          (for (k (range 0 nst))
-            (set! (at out i) (+ acc (* h (at weights k) (at (at stages k) i)))))))
       (set! (at out i)
             (loop ((k 0) (acc (at y i)))
               (if (= k (len weights))
                   acc
                   (recur (+ k 1)
-                         (+ acc (* h (at weights k) (at (at stages k) i)))))))))
+                         (+ acc (* h (at weights k) (at (at stages k) i))))))))
     out))
 
 ; h * sum_k weights[k] * stages[k]  (no base vector)
@@ -82,6 +79,10 @@
                         (let ((r (/ (at err i) scale)))
                           (recur (+ i 1) (+ acc (* r r)))))))))
     (sqrt (/ sum_sq (toF64 d)))))
+
+(defn rk45_step_factor (er F64) (safety F64) -> F64
+  (let ((e (max er 1.0e-300)))
+    (* safety (exp (* (- 0.2) (log e))))))
 
 (defn rk45_validate_outputs (t0 F64) (t_out (Vec F64)) -> Unit
   (when (< (len t_out) 1)
@@ -124,7 +125,7 @@
         (for (j (range 0 d))
           (set! (at y j) (at y0 j)))
         (let ((idx (ref 0)))
-          ; handle output times equal to t0
+          ; output times equal to t0
           (while (and (< (at idx) nout)
                       (= (at t_out (at idx)) t0))
             (for (j (range 0 d))
@@ -135,109 +136,99 @@
               (while (< (at t) target)
                 (when (>= (+ (at steps) (at rejected)) max_steps)
                   (panic "rk45_solve: maximum number of steps exceeded"))
-                ; clip step to land on the next output time
-                (let ((hcur (min (at h) (- target (at t)))))
-                  (let ((tnew (+ (at t) hcur))
-                        (hit (<= (- target (+ (at t) hcur))
-                                 (* 1.0e-13 (max 1.0 (abs target))))))
-                    (when hit
-                      (set! (at h) (+ hcur 0.0))
-                      (set! (at t) (+ (at t) hcur)))
-                    (let ((hit_target hit))
-                      ; ensure tnew snaps to target when close
-                      (let ((tc (+ (at t) 0.0)))
+                (let ((remaining (- target (at t))))
+                  (let ((near_end (<= (- remaining (min (at h) remaining))
+                                      (* 1.0e-13 (max 1.0 (abs target))))))
+                    (let ((hcur (if near_end remaining (min (at h) remaining)))
+                          (hit near_end))
+                      (let ((tcur (at t))
+                            (tnew (if hit target (+ (at t) hcur))))
+                        (set! (at evals) (+ (at evals) 7))
                         (let ((stages (Vec (Vec F64)) (vec)))
-                          ; 7 Dormand-Prince stages (no FSAL reuse)
-                          (set! (at evals) (+ (at evals) 7))
-                          (let ((k1 (rhs (at t) y)))
+                          (let ((k1 (rhs tcur y)))
                             (rk45_check_dim k1 d "rk45_solve")
                             (push! stages k1))
                           (let ((y2 (rk45_comb y stages [0.2] hcur d)))
-                            (let ((k2 (rhs (+ (at t) (* 0.2 hcur)) y2)))
+                            (let ((k2 (rhs (+ tcur (* 0.2 hcur)) y2)))
                               (rk45_check_dim k2 d "rk45_solve")
                               (push! stages k2)))
                           (let ((y3 (rk45_comb y stages [0.075 0.225] hcur d)))
-                            (let ((k3 (rhs (+ (at t) (* 0.3 hcur)) y3)))
+                            (let ((k3 (rhs (+ tcur (* 0.3 hcur)) y3)))
                               (rk45_check_dim k3 d "rk45_solve")
                               (push! stages k3)))
-                          (let ((y4 (rk45_comb y stages [0.9777777777777777
-                                                         -3.7333333333333334
-                                                         3.5555555555555554]
+                          (let ((y4 (rk45_comb y stages
+                                               [0.9777777777777777
+                                                -3.7333333333333334
+                                                3.5555555555555554]
                                                hcur d)))
-                            (let ((k4 (rhs (+ (at t) (* 0.8 hcur)) y4)))
+                            (let ((k4 (rhs (+ tcur (* 0.8 hcur)) y4)))
                               (rk45_check_dim k4 d "rk45_solve")
                               (push! stages k4)))
-                          (let ((y5 (rk45_comb y stages [2.9525986892242035
-                                                         -11.595793324188385
-                                                         9.822892851699436
-                                                         -0.2908093278463649]
+                          (let ((y5 (rk45_comb y stages
+                                               [2.9525986892242035
+                                                -11.595793324188385
+                                                9.822892851699436
+                                                -0.2908093278463649]
                                                hcur d)))
-                            (let ((k5 (rhs (+ (at t) (* 0.8888888888888888 hcur)) y5)))
+                            (let ((k5 (rhs (+ tcur (* 0.8888888888888888 hcur)) y5)))
                               (rk45_check_dim k5 d "rk45_solve")
                               (push! stages k5)))
-                          (let ((y6 (rk45_comb y stages [2.8462752525252526
-                                                         -10.757757575757758?]
+                          (let ((y6 (rk45_comb y stages
+                                               [2.8462752525252526
+                                                -10.757575757575758
+                                                8.906422717743473
+                                                0.2784090909090909
+                                                -0.2735313036020583]
                                                hcur d)))
-                            (rk45_check_dim y6 d "rk45_solve")
-                            (let ()
-                              (let ((k6 (rhs (+ (at t) hcur) y6)))
-                                (rk45_check_dim k6 d "rk45_solve")
-                                (push! stages k6))))
-                          (let ((y5s (rk45_comb y stages [0.09114583333333333
-                                                          0.0
-                                                          0.44923629829290207
-                                                          0.6510416666666666
-                                                          -0.322376179245283
-                                                          0.13095238095238096]
+                            (let ((k6 (rhs (+ tcur hcur) y6)))
+                              (rk45_check_dim k6 d "rk45_solve")
+                              (push! stages k6)))
+                          (let ((y5s (rk45_comb y stages
+                                                [0.09114583333333333
+                                                 0.0
+                                                 0.44923629829290207
+                                                 0.6510416666666666
+                                                 -0.322376179245283
+                                                 0.13095238095238096]
                                                 hcur d)))
-                            (let ((k7 (rhs (+ (at t) hcur) y5s)))
+                            (let ((k7 (rhs (+ tcur hcur) y5s)))
                               (rk45_check_dim k7 d "rk45_solve")
                               (push! stages k7)
-                              (let ((err (rk45_weighted_error stages
-                                                              [0.0012326388888888888
-                                                               0.0
-                                                               -0.0042527702905061394
-                                                               0.03697916666666667
-                                                               -0.05086379716981132
-                                                               0.0419047619047619
-                                                               -0.025]
-                                                              hcur d)))
-                                (let ((err_norm (if (rk45_finite_vec y5s)
-                                                    (rk45_error_norm err y y5s rtol atol d)
-                                                    1.0e300)))
-                                  (let ((er (if (rk45_is_finite err_norm) err_norm 1.0e300)))
-                                    (if (<= er 1.0)
-                                        (let ()
-                                          ; accept
-                                          (set! (at steps) (+ (at steps) 1))
-                                          (if hit_target
+                              (let ((err (rk45_weighted_error
+                                          stages
+                                          [0.0012326388888888888
+                                           0.0
+                                           -0.0042527702905061394
+                                           0.03697916666666667
+                                           -0.05086379716981132
+                                           0.0419047619047619
+                                           -0.025]
+                                          hcur d)))
+                                (let ((er (if (rk45_finite_vec y5s)
+                                              (let ((en (rk45_error_norm err y y5s rtol atol d)))
+                                                (if (rk45_is_finite en) en 1.0e300))
+                                              1.0e300)))
+                                  (if (<= er 1.0)
+                                      (let ()
+                                        (set! (at steps) (+ (at steps) 1))
+                                        (for (j (range 0 d))
+                                          (set! (at y j) (at y5s j)))
+                                        (let ((fac_c (min 5.0 (max 0.2 (rk45_step_factor er 0.9)))))
+                                          (if hit
                                               (let ()
                                                 (set! (at t) target)
-                                                (for (j (range 0 d))
-                                                  (set! (at y j) (at y5s j))))
+                                                (set! (at h) (max hcur (* (at h) fac_c))))
                                               (let ()
                                                 (set! (at t) tnew)
-                                                (for (j (range 0 d))
-                                                  (set! (at y j) (at y5s j)))))
-                                          (let ((fac (if (<= er 1.0e-16)
-                                                         5.0
-                                                         (* 0.9 (pow er (- 0.2))))))
-                                            (let ((fac_c (min 5.0 (max 0.2 fac))))
-                                              (if hit_target
-                                                  (set! (at h) (max hcur (* (at h) fac_c)))
-                                                  (set! (at h) (* hcur fac_c))))))
-                                        (let ()
-                                          ; reject
-                                          (set! (at rejected) (+ (at rejected) 1))
-                                          (let ((fac (if (<= er 1.0e-16)
-                                                         0.5
-                                                         (* 0.9 (pow er (- 0.2))))))
-                                            (let ((fac_c (min 0.5 (max 0.1 fac))))
-                                              (set! (at h) (* hcur fac_c))))
-                                          (when (< (at h) (* 1.0e-14 (max 1.0 (abs (at t)))))
-                                            (panic "rk45_solve: step size underflow")))))))))))))))
-              ; output reached
+                                                (set! (at h) (* hcur fac_c))))))
+                                      (let ()
+                                        (set! (at rejected) (+ (at rejected) 1))
+                                        (let ((fac_c (min 0.5 (max 0.1 (rk45_step_factor er 0.9)))))
+                                          (set! (at h) (* hcur fac_c)))
+                                        (when (< (at h) (* 1.0e-14 (max 1.0 (abs tcur))))
+                                          (panic "rk45_solve: step size underflow"))))))))))))))
+              ; output at target
               (for (j (range 0 d))
                 (push! states (at y j)))
-              (set! (at idx) (+ (at idx) 1)))))))
+              (set! (at idx) (+ (at idx) 1))))))
       (tuple (slice t_out 0 nout) states (at steps) (at rejected) (at evals)))))

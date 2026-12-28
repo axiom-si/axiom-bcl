@@ -775,6 +775,59 @@ DebugAudit suite: `test/Valid/ShapAudit/ShapAudit.axproj`
 linear-kernel SVM/SVR SHAP, RBF/tree interventional SHAP additivity and predictions,
 exact and permutation paths, and the parsed JSON plot-data schema.
 
+### `src/Rk45` — `Axiom.BCL.Rk45`
+AXIOM-only adaptive Dormand-Prince RK45 (DOPRI5, order 5 with embedded order-4 error estimate) ODE
+initial-value solver for `y' = f(t, y)`, `y(t0) = y0`.
+
+Public AXIOM API:
+- `rk45_method_name() -> Str`
+- `rk45_solve(rhs, t0, y0, t_out, rtol, atol, h_init, max_steps)` where
+  `rhs : (-> F64 (Vec F64) (Vec F64))` = `(t, y) -> dy/dt`, `y0` is the initial state, and
+  `t_out` is a non-empty strictly increasing vector of forward output times (`>= t0`; first entry
+  may equal `t0`). Returns `(Tuple (Vec F64) (Vec F64) Int Int Int)` =
+  `(times, states, accepted_steps, rejected_steps, rhs_evals)`. `states` is row-major
+  `[len(t_out) * dim]`; `times` is a copy of `t_out`.
+  Adaptive step control uses scaled RMS error `sqrt(mean((err_i/(atol+rtol*max(|y_i|,|y5_i|)))^2))`
+  with step acceptance when `<= 1`, step-size factor clipped to `[0.2, 5]` accepted /
+  `[0.1, 0.5]` rejected; steps are clipped to land exactly on requested output times.
+  Uses 7 RHS evaluations per step attempt (no FSAL reuse).
+  Traps on invalid arguments/output times, non-finite initial state, wrong RHS output length,
+  step-size underflow and exceeding `max_steps`.
+
+Build: `axc build bcl/src/Rk45/Rk45.axproj` -> `bcl/src/Rk45/bin/Axiom.BCL.Rk45.{ll,obj,lib,h}`.
+
+### `src/Cvode` — `Axiom.BCL.Cvode`
+AXIOM-only Sundials CVODE-style stiff/nonstiff ODE initial-value solver for `y' = f(t, y)`.
+Supports two methods selected by an integer code:
+- `0` = `CV_ADAMS`: variable-order (1..5) Adams-Bashforth predictor / Adams-Moulton PECE corrector
+  with variable-step Lagrange integration weights, for nonstiff problems.
+- `1` = `CV_BDF`: variable-order (1..5) BDF with variable-step Lagrange derivative weights,
+  Newton iteration using a one-sided finite-difference dense Jacobian and Gaussian elimination
+  with partial pivoting, for stiff problems.
+
+Public AXIOM API:
+- `cvode_method_adams() -> 0`, `cvode_method_bdf() -> 1`,
+  `cvode_method_name(method) -> Str`
+- `cvode_solve(rhs, t0, y0, t_out, method, rtol, atol, max_steps)` where
+  `rhs : (-> F64 (Vec F64) (Vec F64))`, `t_out` is non-empty strictly increasing forward output
+  times (`>= t0`; first entry may equal `t0`). Returns
+  `(Tuple (Vec F64) (Vec F64) Int Int Int)` =
+  `(times, states, accepted_steps, rejected_steps, rhs_evals)`; `states` is row-major
+  `[len(t_out) * dim]`. Initial step size is chosen automatically from the output span and clipped
+  by tolerance-based error control. Both methods adapt order up to 5 and step size using a scaled
+  RMS tolerance norm; Newton convergence uses a weighted correction norm threshold `0.1`.
+  Verified on the classic stiff Robertson chemical-kinetics benchmark (3-variable stiff system)
+  and Prothero-Robinson stiff equation.
+  Traps on invalid method/tolerances/arguments/output times, non-finite initial state, wrong RHS
+  output length, step-size underflow and exceeding `max_steps`.
+
+Build: `axc build bcl/src/Cvode/Cvode.axproj` -> `bcl/src/Cvode/bin/Axiom.BCL.Cvode.{ll,obj,lib,h}`.
+
+DebugAudit suite: `test/Valid/OdeAudit/OdeAudit.axproj`
+(`axc audit test/Valid/OdeAudit/OdeAudit.axproj`) verifies RK45 on exponential decay, harmonic
+oscillator and nonlinear logistic ODEs; CVODE Adams-Moulton on nonstiff problems; and CVODE BDF
+Newton on stiff Prothero-Robinson, decoupled stiff and Robertson systems.
+
 ### `src/Image` — `Axiom.BCL.Image`
 AXIOM-only image codec library for BMP, PNG and JPEG files. An image value is
 `(Tuple Int Int (Vec Int))` = (width, height, RGB pixels) with row-major top-to-bottom RGB8 pixels

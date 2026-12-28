@@ -1,0 +1,21 @@
+{
+  "$schema": "https://axiom-lang.local/schema/axproj-1.0.json",
+  "name": "Axiom.BCL.Cvode",
+  "version": "1.0.0",
+  "description": "AXIOM-only BCL Sundials CVODE-style stiff/nonstiff ODE initial-value solver: variable-order Adams-Moulton PECE (CV_ADAMS), variable-order BDF 1-5 with Newton iteration and finite-difference dense Jacobian (CV_BDF), tolerance-based adaptive step control and output-time integration.",
+  "author": "AXIOM BCL",
+  "outputType": "staticLibrary",
+  "outputName": "Axiom.BCL.Cvode",
+  "outputDirectory": "bin",
+  "targetTriple": "x86_64-pc-windows-msvc",
+  "sources": {
+    "include": [ "**/*.axm" ],
+    "exclude": [ "bin/**", "obj/**" ]
+  },
+  "exports": [
+    "cvode_method_adams",
+    "cvode_method_bdf",
+    "cvode_method_name",
+    "cvode_solve"
+  ]
+}

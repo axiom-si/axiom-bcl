@@ -1,0 +1,230 @@
+; AXIOM BCL: Cvode - cvode_core
+; AXIOM BCL: Sundials CVODE-style ODE solver core helpers.
+;
+; Methods:
+;   0 = CV_ADAMS: variable-order Adams-Bashforth predictor / Adams-Moulton
+;       PECE corrector (orders 1..5), for nonstiff problems.
+;   1 = CV_BDF: variable-order BDF (orders 1..5) with Newton iteration using
+;       finite-difference dense Jacobian and Gaussian elimination, for stiff
+;       problems.
+;
+; Both methods use variable-step Lagrange polynomial weights, tolerance-based
+; adaptive step size (scalar rtol/atol) and integrate forward to requested
+; output times.
+;
+; Result tuple: (times, states, accepted_steps, rejected_steps, rhs_evals)
+;   times  = copy of requested output times (Vec F64)
+;   states = solution rows at output times, row-major [n_out * dim] (Vec F64)
+
+(use coll [vec len push! slice range])
+(use math [sqrt abs exp log])
+(use str [fmt])
+
+(defn cvode_method_adams -> Int
+  0)
+
+(defn cvode_method_bdf -> Int
+  1)
+
+(defn cvode_method_name (method Int) -> Str
+  (if (= method 0)
+      "CV_ADAMS (variable-order Adams-Moulton PECE)"
+      (if (= method 1)
+          "CV_BDF (variable-order BDF Newton)"
+          "unknown")))
+
+(defn cvode_is_finite (v F64) -> Bool
+  (and (not (nan? v)) (!= v inf) (!= v (- 0.0 inf))))
+
+(defn cvode_finite_vec (v (Vec F64)) -> Bool
+  (loop ((i 0) (ok true))
+    (if (or (not ok) (= i (len v)))
+        ok
+        (recur (+ i 1) (cvode_is_finite (at v i))))))
+
+(defn cvode_check_dim (v (Vec F64)) (d Int) (where Str) -> Unit
+  (when (!= (len v) d)
+    (panic (fmt "{}: RHS returned length {} but state dimension is {}"
+                where (len v) d))))
+
+(defn cvode_copy_vec (v (Vec F64)) (d Int) -> (Vec F64)
+  (let ((out (Vec F64) (vec d 0.0)))
+    (for (i (range 0 d))
+      (set! (at out i) (at v i)))
+    out))
+
+; Scaled RMS norm of delta / (atol + rtol * max(|ref1|, |ref2|)).
+(defn cvode_wrms_scaled (delta (Vec F64)) (ref1 (Vec F64)) (ref2 (Vec F64))
+                        (d Int) (rtol F64) (atol F64) -> F64
+  (let ((sum_sq (loop ((i 0) (acc 0.0))
+                  (if (= i d)
+                      acc
+                      (let ((scale (+ atol (* rtol (max (abs (at ref1 i))
+                                                        (abs (at ref2 i)))))))
+                        (let ((r (/ (at delta i) scale)))
+                          (recur (+ i 1) (+ acc (* r r)))))))))
+    (sqrt (/ sum_sq (toF64 d)))))
+
+(defn cvode_step_factor (er F64) (safety F64) (order Int) -> F64
+  (let ((e (max er 1.0e-300)))
+    (* safety (exp (/ (log e) (- 0.0 (toF64 (+ order 1))))))))
+
+; Multiply ascending polynomial by (u - root); output length len(poly)+1.
+(defn cvode_poly_mul_linear (poly (Vec F64)) (root F64) -> (Vec F64)
+  (let ((out (Vec F64) (vec (+ (len poly) 1) 0.0)))
+    (for (k (range 0 (len poly)))
+      (let ((c (at poly k)))
+        (set! (at out (+ k 1)) (+ (at out (+ k 1)) c))
+        (set! (at out k) (- (at out k) (* c root)))))
+    out))
+
+; Derivative weights at 0 for Lagrange basis over nodes_rel (first node is 0).
+(defn cvode_deriv_weights (nodes_rel (Vec F64)) -> (Vec F64)
+  (let ((m (len nodes_rel))
+        (weights (Vec F64) (vec (len nodes_rel) 0.0)))
+    (when (< m 2)
+      (panic "cvode_deriv_weights: at least 2 nodes are required"))
+    (for (j (range 0 m))
+      (let ((poly (Vec F64) (vec m 0.0))
+            (deg (ref 0))
+            (denom (ref 1.0)))
+        (set! (at poly 0) 1.0)
+        (for (r (range 0 m))
+          (when (!= r j)
+            (let ((root (at nodes_rel r))
+                  (dcur (at deg)))
+              (for (step (range 0 (+ dcur 2)))
+                (let ((k (- (+ dcur 1) step)))
+                  (let ((oldk (if (<= k dcur) (at poly k) 0.0))
+                        (oldkm1 (if (> k 0) (at poly (- k 1)) 0.0)))
+                    (set! (at poly k) (- oldkm1 (* root oldk))))))
+              (set! (at deg) (+ dcur 1)))
+            (set! (at denom)
+                  (* (at denom)
+                     (- (at nodes_rel j) (at nodes_rel r))))))
+        (set! (at weights j) (/ (at poly 1) (at denom)))))
+    weights))
+
+; Integration weights for Lagrange basis over nodes_abs integrated from a to b.
+(defn cvode_integral_weights (nodes_abs (Vec F64)) (a F64) (b F64) -> (Vec F64)
+  (let ((m (len nodes_abs))
+        (h (- b a))
+        (weights (Vec F64) (vec (len nodes_abs) 0.0)))
+    (when (< m 1)
+      (panic "cvode_integral_weights: at least 1 node is required"))
+    (for (j (range 0 m))
+      (let ((poly (Vec F64) (vec m 0.0))
+            (deg (ref 0))
+            (denom (ref 1.0))
+            (relj (- (at nodes_abs j) a)))
+        (set! (at poly 0) 1.0)
+        (for (r (range 0 m))
+          (when (!= r j)
+            (let ((relr (- (at nodes_abs r) a))
+                  (dcur (at deg)))
+              (for (step (range 0 (+ dcur 2)))
+                (let ((k (- (+ dcur 1) step)))
+                  (let ((oldk (if (<= k dcur) (at poly k) 0.0))
+                        (oldkm1 (if (> k 0) (at poly (- k 1)) 0.0)))
+                    (set! (at poly k) (- oldkm1 (* relr oldk))))))
+              (set! (at deg) (+ dcur 1)))
+            (set! (at denom)
+                  (* (at denom)
+                     (- relj (- (at nodes_abs r) a))))))
+        (let ((integral (loop ((k 0) (hp h) (acc 0.0))
+                          (if (> k (at deg))
+                              acc
+                              (recur (+ k 1)
+                                     (* hp h)
+                                     (+ acc (/ (* (at poly k) hp) (toF64 (+ k 1)))))))))
+          (set! (at weights j) (/ integral (at denom))))))
+    weights))
+
+(defn cvode_lagrange_eval (times (Vec F64)) (ys (Vec (Vec F64))) (d Int)
+                          (x F64) -> (Vec F64)
+  (let ((m (len times))
+        (out (Vec F64) (vec d 0.0)))
+    (for (j (range 0 m))
+      (let ((lval (loop ((r 0) (acc 1.0))
+                     (if (= r m)
+                         acc
+                         (if (= r j)
+                             (recur (+ r 1) acc)
+                             (recur (+ r 1)
+                                    (* acc
+                                       (/ (- x (at times r))
+                                          (- (at times j) (at times r))))))))))
+        (let ((yj (at ys j)))
+          (for (i (range 0 d))
+            (set! (at out i) (+ (at out i) (* lval (at yj i))))))))
+    out))
+
+; Dense Gaussian elimination with partial pivoting.
+; Returns (ok, solution); ok = false on singular/ill-conditioned matrix.
+(defn cvode_linear_solve (a (Vec F64)) (b (Vec F64)) (d Int)
+      -> (Tuple Bool (Vec F64))
+  (let ((mat (slice a 0 (len a)))
+        (rhs (slice b 0 (len b)))
+        (ok (ref true))
+        (empty (Vec F64) (vec)))
+    (for (col (range 0 d))
+      (when (at ok)
+        (let ((piv (loop ((r col) (bi col) (best (abs (at mat (+ (* col d) col)))))
+                     (if (= r d)
+                         bi
+                         (let ((v (abs (at mat (+ (* r d) col)))))
+                           (recur (+ r 1)
+                                  (if (> v best) r bi)
+                                  (if (> v best) v best)))))))
+          (when (< (abs (at mat (+ (* piv d) col))) 1.0e-14)
+            (set! (at ok) false))
+          (when (at ok)
+            (when (!= piv col)
+              (for (cc (range 0 d))
+                (let ((tmp (at mat (+ (* col d) cc))))
+                  (set! (at mat (+ (* col d) cc)) (at mat (+ (* piv d) cc)))
+                  (set! (at mat (+ (* piv d) cc)) tmp)))
+              (let ((tmp (at rhs col)))
+                (set! (at rhs col) (at rhs piv))
+                (set! (at rhs piv) tmp)))
+            (let ((pval (at mat (+ (* col d) col))))
+              (for (r (range (+ col 1) d))
+                (let ((factor (/ (at mat (+ (* r d) col)) pval)))
+                  (when (!= factor 0.0)
+                    (for (cc (range col d))
+                      (set! (at mat (+ (* r d) cc))
+                            (- (at mat (+ (* r d) cc))
+                               (* factor (at mat (+ (* col d) cc))))))
+                    (set! (at rhs r)
+                          (- (at rhs r) (* factor (at rhs col))))))))))))
+    (if (not (at ok))
+        (tuple false empty)
+        (let ((out (Vec F64) (vec d 0.0)))
+          (for (rs (range 0 d))
+            (let ((row_i (- (- d 1) rs)))
+              (let ((s (loop ((c (+ row_i 1)) (acc 0.0))
+                         (if (= c d)
+                             acc
+                             (recur (+ c 1)
+                                    (+ acc (* (at mat (+ (* row_i d) c)) (at out c))))))))
+                (let ((diag (at mat (+ (* row_i d) row_i))))
+                  (if (< (abs diag) 1.0e-14)
+                      (set! (at ok) false)
+                      (set! (at out row_i) (/ (- (at rhs row_i) s) diag)))))))
+          (if (at ok)
+              (tuple true out)
+              (tuple false empty))))))
+
+(defn cvode_validate_outputs (t0 F64) (t_out (Vec F64)) -> Unit
+  (when (< (len t_out) 1)
+    (panic "cvode_solve: t_out must be non-empty"))
+  (when (not (cvode_is_finite t0))
+    (panic "cvode_solve: t0 must be finite"))
+  (for (k (range 0 (len t_out)))
+    (let ((tv (at t_out k)))
+      (when (not (cvode_is_finite tv))
+        (panic "cvode_solve: t_out must contain finite times"))
+      (when (< tv t0)
+        (panic (fmt "cvode_solve: output time {} is before t0={}" tv t0)))
+      (when (and (> k 0) (<= tv (at t_out (- k 1))))
+        (panic "cvode_solve: t_out must be strictly increasing")))))
