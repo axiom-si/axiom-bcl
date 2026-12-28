@@ -1,0 +1,215 @@
+; AXIOM BCL: Xgboost - xgb_core
+; AXIOM BCL: XGBoost-style gradient boosted trees built on Axiom.BCL.Tensor.
+;
+; Model representation:
+;   XgbModel = (Tuple (Vec (Vec Int)) (Vec (Vec F64)) (Vec (Vec Int))
+;                     (Vec (Vec Int)) (Vec (Vec F64)) F64 Int)
+;   = (per-round feature, threshold, left, right, leaf_weight, base_score, objective)
+;   objective: 0 = squared-error regression, 1 = binary logistic classification.
+;   Leaf weights already include the learning-rate shrinkage:
+;     leaf_weight = -G / (H + lambda) * learning_rate.
+;   Prediction: raw(x) = base_score + sum over rounds leaf_weight_leaf(x);
+;   regression uses raw(x); binary logistic uses sigmoid(raw(x)).
+;
+; Tree growth uses exact split enumeration over sorted feature values with
+;   gain = 0.5 * [GL^2/(HL+lambda) + GR^2/(HR+lambda) - G^2/(H+lambda)] - gamma
+; where G/H are sums of first/second-order gradients; splits require
+; left/right hessian sums >= min_child_weight and gain > 1e-12.
+;
+; Row subsampling (subsample) and column subsampling (colsample_bytree) are
+; deterministic via an LCG (mod 2^31) seeded by the caller.
+;
+; Traps (panic): invalid dimensions/hyperparameters/lengths, invalid labels.
+
+(use coll [vec len push! sort_by_key slice range])
+(use math [sqrt abs exp log])
+(use str [fmt])
+
+(defn xgb_rng_next (state Int) -> (Tuple Int Int)
+  (let ((ns (mod (+ (* state 1103515245) 12345) 2147483648)))
+    (tuple ns (div ns 65536))))
+
+(defn xgb_rng_int (state Int) (limit Int) -> (Tuple Int Int)
+  (let ((nxt (xgb_rng_next state)))
+    (tuple (at nxt 0) (min (- limit 1) (div (* limit (at nxt 1)) 32768)))))
+
+(defn xgb_sigmoid (z F64) -> F64
+  (if (>= z 0.0)
+      (let ((e (exp (- 0.0 z))))
+        (/ 1.0 (+ 1.0 e)))
+      (let ((e (exp z)))
+        (/ e (+ 1.0 e)))))
+
+(defn xgb_sample_rows (n Int) (m Int) (rng (Ref Int)) -> (Vec Int)
+  (let ((perm (Vec Int) (vec)))
+    (for (q (range 0 n))
+      (push! perm q))
+    (for (k (range 0 m))
+      (let ((r (xgb_rng_int (at rng) (- n k))))
+        (set! (at rng) (at r 0))
+        (let ((j (+ k (at r 1))))
+          (let ((tmp (at perm k)))
+            (set! (at perm k) (at perm j))
+            (set! (at perm j) tmp)))))
+    (slice perm 0 m)))
+
+(defn xgb_pick_features (p Int) (k Int) (rng (Ref Int)) -> (Vec Int)
+  (let ((order (Vec Int) (vec)))
+    (for (q (range 0 p))
+      (push! order q))
+    (for (i (range 0 k))
+      (let ((r (xgb_rng_int (at rng) (- p i))))
+        (set! (at rng) (at r 0))
+        (let ((j (+ i (at r 1))))
+          (let ((tmp (at order i)))
+            (set! (at order i) (at order j))
+            (set! (at order j) tmp)))))
+    (slice order 0 k)))
+
+(defn xgb_append_node (feats (Vec Int)) (thrs (Vec F64)) (lefts (Vec Int))
+                       (rights (Vec Int)) (wts (Vec F64)) -> Int
+  (let ((idx (len feats)))
+    (push! feats -1)
+    (push! thrs 0.0)
+    (push! lefts -1)
+    (push! rights -1)
+    (push! wts 0.0)
+    idx))
+
+(defn xgb_partition (x (Vec F64)) (p Int) (feature Int) (thr F64) (idxs (Vec Int))
+      -> (Tuple (Vec Int) (Vec Int))
+  (let ((li (Vec Int) (vec))
+        (ri (Vec Int) (vec)))
+    (for (q (range 0 (len idxs)))
+      (let ((row (at idxs q)))
+        (if (<= (at x (+ (* row p) feature)) thr)
+            (push! li row)
+            (push! ri row))))
+    (tuple li ri)))
+
+(defn xgb_push_job (st_node (Vec Int)) (st_idx (Vec (Vec Int))) (st_depth (Vec Int))
+                   (node Int) (idxs (Vec Int)) (depth Int) -> Unit
+  (push! st_node node)
+  (push! st_idx idxs)
+  (push! st_depth depth))
+
+(defn xgb_gain_term (g F64) (h F64) (lam F64) -> F64
+  (let ((denom (+ h lam)))
+    (if (<= denom 1.0e-12)
+        0.0
+        (/ (* g g) denom))))
+
+(defn xgb_leaf_weight (g F64) (h F64) (lam F64) (lr F64) -> F64
+  (let ((denom (+ h lam)))
+    (if (<= denom 1.0e-12)
+        0.0
+        (* (- 0.0 (/ g denom)) lr))))
+
+; Returns (found, best_feature, best_threshold).
+(defn xgb_best_split (x (Vec F64)) (g (Vec F64)) (h (Vec F64)) (p Int)
+                      (idxs (Vec Int)) (feat_list (Vec Int)) (lam F64)
+                      (gamma F64) (min_child_weight F64)
+      -> (Tuple Bool Int F64)
+  (let ((m (len idxs)))
+    (let ((gsum (loop ((q 0) (acc 0.0))
+                (if (= q m)
+                    acc
+                    (recur (+ q 1) (+ acc (at g (at idxs q)))))))
+          (hsum (loop ((q 0) (acc 0.0))
+                (if (= q m)
+                    acc
+                    (recur (+ q 1) (+ acc (at h (at idxs q))))))))
+      (let ((parent_term (xgb_gain_term gsum hsum lam)))
+        (let ((best_gain (ref 0.0))
+              (best_f (ref -1))
+              (best_thr (ref 0.0)))
+          (for (f feat_list)
+            (let ((sorted (sort_by_key (fn (idx) (at x (+ (* idx p) f))) idxs)))
+              (let ((lg (ref 0.0))
+                    (lh (ref 0.0))
+                    (ln (ref 0)))
+                (for (k (range 0 (- m 1)))
+                  (let ((idx (at sorted k)))
+                    (let ((fv (at x (+ (* idx p) f)))
+                          (vn (at x (+ (* (at sorted (+ k 1)) p) f))))
+                      (set! (at lg) (+ (at lg) (at g idx)))
+                      (set! (at lh) (+ (at lh) (at h idx)))
+                      (set! (at ln) (+ (at ln) 1))
+                      (let ((rg (- gsum (at lg)))
+                            (rh (- hsum (at lh)))
+                            (rn (- m (at ln))))
+                        (when (and (< fv vn)
+                                   (> (at ln) 0)
+                                   (> rn 0)
+                                   (>= (at lh) min_child_weight)
+                                   (>= rh min_child_weight))
+                          (let ((gain (- (* 0.5 (- (+ (xgb_gain_term (at lg) (at lh) lam)
+                                                      (xgb_gain_term rg rh lam))
+                                                   parent_term))
+                                         gamma)))
+                            (when (> gain (+ (at best_gain) 1.0e-12))
+                              (set! (at best_gain) gain)
+                              (set! (at best_f) f)
+                              (set! (at best_thr) (+ fv (* 0.5 (- vn fv))))))))))))))
+          (tuple (> (at best_gain) 1.0e-12) (at best_f) (at best_thr)))))))
+
+; Returns tree tuple (feature, threshold, left, right, weight).
+(defn xgb_build_tree (x (Vec F64)) (g (Vec F64)) (h (Vec F64)) (p Int)
+                      (root_idxs (Vec Int)) (feat_list (Vec Int)) (max_depth Int)
+                      (lam F64) (gamma F64) (min_child_weight F64) (lr F64)
+      -> (Tuple (Vec Int) (Vec F64) (Vec Int) (Vec Int) (Vec F64))
+  (let ((feats (Vec Int) (vec))
+        (thrs (Vec F64) (vec))
+        (lefts (Vec Int) (vec))
+        (rights (Vec Int) (vec))
+        (wts (Vec F64) (vec)))
+    (let ((root (xgb_append_node feats thrs lefts rights wts)))
+      (let ((st_node (Vec Int) (vec))
+            (st_idx (Vec (Vec Int)) (vec))
+            (st_depth (Vec Int) (vec)))
+        (xgb_push_job st_node st_idx st_depth root root_idxs 0)
+        (while (> (len st_node) 0)
+          (let ((top (- (len st_node) 1)))
+            (let ((node_i (at st_node top))
+                  (idxs (at st_idx top))
+                  (depth (at st_depth top)))
+              (let ()
+                (pop! st_node)
+                (pop! st_idx)
+                (pop! st_depth))
+              (let ((m (len idxs)))
+                (let ((gsum (loop ((q 0) (acc 0.0))
+                            (if (= q m)
+                                acc
+                                (recur (+ q 1) (+ acc (at g (at idxs q)))))))
+                      (hsum (loop ((q 0) (acc 0.0))
+                            (if (= q m)
+                                acc
+                                (recur (+ q 1) (+ acc (at h (at idxs q))))))))
+                  (if (and (< depth max_depth) (>= m 2))
+                      (let ((sp (xgb_best_split x g h p idxs feat_list lam gamma min_child_weight)))
+                        (if (at sp 0)
+                            (let ((bf (at sp 1))
+                                  (bt (at sp 2)))
+                              (set! (at feats node_i) bf)
+                              (set! (at thrs node_i) bt)
+                              (let ((part (xgb_partition x p bf bt idxs)))
+                                (let ((ln (xgb_append_node feats thrs lefts rights wts))
+                                      (rn (xgb_append_node feats thrs lefts rights wts)))
+                                  (set! (at lefts node_i) ln)
+                                  (set! (at rights node_i) rn)
+                                  (xgb_push_job st_node st_idx st_depth rn (at part 1) (+ depth 1))
+                                  (xgb_push_job st_node st_idx st_depth ln (at part 0) (+ depth 1)))))
+                            (set! (at wts node_i) (xgb_leaf_weight gsum hsum lam lr))))
+                      (set! (at wts node_i) (xgb_leaf_weight gsum hsum lam lr))))))))
+        (tuple feats thrs lefts rights wts)))))
+
+(defn xgb_leaf_index (feats (Vec Int)) (thrs (Vec F64)) (lefts (Vec Int))
+                     (rights (Vec Int)) (x (Vec F64)) (row Int) (p Int) -> Int
+  (loop ((node 0))
+    (let ((f (at feats node)))
+      (if (< f 0)
+          node
+          (if (<= (at x (+ (* row p) f)) (at thrs node))
+              (recur (at lefts node))
+              (recur (at rights node)))))))

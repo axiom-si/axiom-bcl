@@ -572,6 +572,150 @@ fit/predict/poly APIs and a synthetic selfcheck) and `demo/VbLinregDemo/VbLinreg
 linear/polynomial recovery, ridge regression against an independent normal-equation solver, and Iris simple/multiple
 regression parity).
 
+### `src/Ridge` — `Axiom.BCL.Ridge`
+Ridge regression (`min ||y - b0 - X beta||^2 + alpha * ||beta||^2`, intercept unpenalized) built on
+`Axiom.BCL.Tensor` (`references: ["../Tensor/Tensor.axproj"]`). Features are centered and the normal equations
+`(Z^T Z + alpha * I) beta = Z^T y_c` are solved by Gaussian elimination with partial pivoting; optional
+standardization penalizes standardized coefficients and maps beta/intercept back to the original scale.
+
+Public AXIOM API:
+- `ridge_fit(x, y, n, p, alpha)` and `ridge_fit_standardized(x, y, n, p, alpha)` ->
+  `(beta, intercept, fitted, r2, rmse)`
+- `ridge_predict(x, n, p, beta, intercept) -> (Vec F64)`
+- `ridge_fit_path(x, y, n, p, alphas) -> (betas per alpha, intercepts, r2 per alpha)`
+- `ridge_fit_tensor(x, y, alpha)` / `ridge_fit_standardized_tensor(x, y, alpha)` ->
+  `(beta tensor, intercept, fitted tensor, r2, rmse)`;
+  `ridge_predict_tensor(x, beta, intercept) -> F64Tensor`
+
+Traps on non-positive dimensions, `alpha < 0`, mismatched lengths and singular/ill-conditioned normal equations.
+
+Build: `axc build bcl/src/Ridge/Ridge.axproj` -> `bcl/src/Ridge/bin/Axiom.BCL.Ridge.{ll,obj,lib,h}`.
+
+### `src/Lasso` — `Axiom.BCL.Lasso`
+Lasso regression (`min (1/(2n)) ||y - b0 - X beta||^2 + alpha * ||beta||_1`, intercept unpenalized) built on
+`Axiom.BCL.Tensor` (`references: ["../Tensor/Tensor.axproj"]`). Features are standardized internally, solved by
+cyclic coordinate descent with soft-thresholding (`beta_j <- soft_threshold(rho_j, alpha) / d_j`) and mapped back
+to the original scale; zero-variance features receive coefficient 0.
+
+Public AXIOM API:
+- `lasso_fit(x, y, n, p, alpha, max_iters, tol) -> (beta, intercept, fitted, r2, rmse, iterations)`
+- `lasso_fit_path(x, y, n, p, alphas, max_iters, tol) -> (betas per alpha, intercepts, iterations per alpha)`
+- `lasso_predict(x, n, p, beta, intercept) -> (Vec F64)`
+- `lasso_fit_tensor(x, y, alpha, max_iters, tol) -> (beta tensor, intercept, fitted tensor, r2, rmse, iterations)`;
+  `lasso_predict_tensor(x, beta, intercept) -> F64Tensor`
+
+Traps on non-positive dimensions, `alpha < 0`, `max_iters < 1`, `tol < 0`, mismatched lengths and empty alpha paths.
+
+Build: `axc build bcl/src/Lasso/Lasso.axproj` -> `bcl/src/Lasso/bin/Axiom.BCL.Lasso.{ll,obj,lib,h}`.
+
+### `src/Logistic` — `Axiom.BCL.Logistic`
+Binary and multinomial logistic regression built on `Axiom.BCL.Tensor`
+(`references: ["../Tensor/Tensor.axproj"]`). Binary sigmoid logistic regression uses L2-penalized
+mean negative log-likelihood (intercept unpenalized) with standardized-feature Newton-Raphson steps and
+backtracking line search; multinomial softmax regression uses full-batch gradient descent with backtracking.
+
+Public AXIOM API (binary, labels 0/1):
+- `logreg_fit(x, labels, n, p, l2, max_iters, tol) -> (coef, intercept, proba, log_loss, iterations)`
+- `logreg_predict_proba(x, n, p, coef, intercept) -> (Vec F64)`,
+  `logreg_predict(x, n, p, coef, intercept, threshold) -> (Vec Int)`,
+  `logreg_accuracy(x, labels, n, p, coef, intercept, threshold) -> F64`,
+  `logreg_log_loss(labels, proba, n) -> F64`
+- Tensor: `logreg_fit_tensor`, `logreg_predict_proba_tensor`, `logreg_predict_tensor`
+
+Public AXIOM API (multiclass):
+- `logreg_fit_multiclass(x, labels, n, p, classes, l2, max_iters, tol) ->
+  (weights [classes*p] class-major, bias [classes], proba [n*classes], log_loss, iterations)`
+- `logreg_predict_proba_multiclass`, `logreg_predict_multiclass`, `logreg_accuracy_multiclass`,
+  `logreg_log_loss_multiclass`
+- Tensor: `logreg_fit_multiclass_tensor`, `logreg_predict_proba_multiclass_tensor`,
+  `logreg_predict_multiclass_tensor`
+
+Traps on invalid dimensions/regularization/iteration/tol arguments, mismatched lengths and out-of-range labels.
+
+Build: `axc build bcl/src/Logistic/Logistic.axproj` -> `bcl/src/Logistic/bin/Axiom.BCL.Logistic.{ll,obj,lib,h}`.
+
+### `src/Svm` — `Axiom.BCL.Svm`
+Support vector machines and epsilon-support vector regression built on `Axiom.BCL.Tensor`
+(`references: ["../Tensor/Tensor.axproj"]`). Kernels: 0 = linear, 1 = RBF `exp(-gamma * ||x-z||^2)`.
+Binary C-SVC uses sequential minimal optimization (SMO) with deterministic LCG fallback; multiclass uses
+one-vs-rest binary models; epsilon-SVR solves `max_beta -1/2 beta^T K beta + y^T beta - eps*||beta||_1`
+subject to `sum beta = 0`, `beta in [-C, C]` by exact two-coordinate dual ascent.
+
+Model layouts:
+- Binary SVM: `(support_vectors [m*p], alpha [m], y_sign [m], bias, kernel, gamma)`
+- Multiclass SVM: `(per-class support_vectors, alpha, y_sign, bias, kernel, gamma)`
+- SVR: `(support_vectors [m*p], beta [m], bias, kernel, gamma, iterations)`
+
+Public AXIOM API:
+- `svm_kernel_matrix(x, n, p, kernel, gamma) -> (Vec F64)`
+- `svm_fit_binary(x, labels, n, p, kernel, gamma, c, tol, max_passes, seed)`,
+  `svm_decision(x, n, p, model) -> (Vec F64)`,
+  `svm_predict_binary(x, n, p, model) -> (Vec Int)`,
+  `svm_accuracy_binary(labels, preds) -> F64`
+- `svm_fit_multiclass(x, labels, n, p, classes, kernel, gamma, c, tol, max_passes, seed)`,
+  `svm_predict_multiclass(x, n, p, classes, model) -> (Vec Int)`,
+  `svm_accuracy_multiclass(labels, preds) -> F64`
+- `svr_fit(x, y, n, p, kernel, gamma, c, eps, max_iters, tol)`,
+  `svr_predict(x, n, p, model) -> (Vec F64)`
+- Tensor: `svm_fit_binary_tensor`, `svm_predict_binary_tensor`, `svm_fit_multiclass_tensor`,
+  `svm_predict_multiclass_tensor`, `svr_fit_tensor`, `svr_predict_tensor`
+
+Traps on invalid dimensions/lengths, invalid kernel/gamma, `C <= 0`, `eps < 0`, `tol <= 0`, invalid/absent labels.
+
+Build: `axc build bcl/src/Svm/Svm.axproj` -> `bcl/src/Svm/bin/Axiom.BCL.Svm.{ll,obj,lib,h}`.
+
+### `src/RandomForest` — `Axiom.BCL.RandomForest`
+Random forests built on `Axiom.BCL.Tensor` (`references: ["../Tensor/Tensor.axproj"]`).
+CART classification trees minimize weighted Gini impurity; regression trees minimize total squared error.
+Each tree uses a bootstrap sample and random feature subsampling at every node with deterministic LCG seeds;
+splits require `min_samples_leaf` samples on both sides and stop at `max_depth`.
+
+Forest layout: `(per-tree feature, threshold, left, right, values, classes)` where `classes = 0` marks a
+regression forest; classification leaf values are class distributions and regression leaf values are means.
+
+Public AXIOM API:
+- `rf_fit_classifier(x, labels, n, p, classes, n_trees, max_depth, min_samples_leaf, max_features, seed)`
+- `rf_predict_proba_classifier(x, n, p, model) -> (Vec F64)` (n*classes row-major),
+  `rf_predict_classifier(x, n, p, model) -> (Vec Int)`
+- `rf_fit_regressor(x, y, n, p, n_trees, max_depth, min_samples_leaf, max_features, seed)`,
+  `rf_predict_regressor(x, n, p, model) -> (Vec F64)`
+- Tensor: `rf_fit_classifier_tensor`, `rf_predict_proba_classifier_tensor`,
+  `rf_predict_classifier_tensor`, `rf_fit_regressor_tensor`, `rf_predict_regressor_tensor`
+
+Traps on invalid dimensions/hyperparameters, mismatched lengths and out-of-range labels.
+
+Build: `axc build bcl/src/RandomForest/RandomForest.axproj` -> `bcl/src/RandomForest/bin/Axiom.BCL.RandomForest.{ll,obj,lib,h}`.
+
+### `src/Xgboost` — `Axiom.BCL.Xgboost`
+XGBoost-style gradient boosted decision trees built on `Axiom.BCL.Tensor`
+(`references: ["../Tensor/Tensor.axproj"]`). Uses second-order Taylor gradients with exact split enumeration:
+`gain = 0.5 * [GL^2/(HL+lambda) + GR^2/(HR+lambda) - G^2/(H+lambda)] - gamma` and leaf weight
+`-G/(H+lambda) * learning_rate`; supports `lambda`, `gamma`, `min_child_weight`, row `subsample`, and
+`colsample_bytree` with deterministic LCG subsampling. Objectives: 0 = squared-error regression,
+1 = binary logistic classification (initialized at the logit of the base rate).
+
+Model layout: `(per-round feature, threshold, left, right, leaf_weight, base_score, objective)`.
+
+Public AXIOM API:
+- `xgb_fit_regressor(x, y, n, p, n_rounds, max_depth, learning_rate, lambda, gamma,
+  min_child_weight, subsample, colsample_bytree, seed)`
+- `xgb_fit_classifier(x, labels, n, p, n_rounds, max_depth, learning_rate, lambda, gamma,
+  min_child_weight, subsample, colsample_bytree, seed)`
+- `xgb_predict_raw(x, n, p, model) -> (Vec F64)`,
+  `xgb_predict_regressor(x, n, p, model) -> (Vec F64)`,
+  `xgb_predict_proba_classifier(x, n, p, model) -> (Vec F64)`,
+  `xgb_predict_classifier(x, n, p, model) -> (Vec Int)`
+- Tensor: `xgb_fit_regressor_tensor`, `xgb_predict_regressor_tensor`, `xgb_predict_raw_tensor`,
+  `xgb_fit_classifier_tensor`, `xgb_predict_proba_classifier_tensor`, `xgb_predict_classifier_tensor`
+
+Traps on invalid dimensions/hyperparameters/lengths, `subsample`/`colsample_bytree` outside `(0, 1]`,
+non-positive learning rate, and invalid labels.
+
+Build: `axc build bcl/src/Xgboost/Xgboost.axproj` -> `bcl/src/Xgboost/bin/Axiom.BCL.Xgboost.{ll,obj,lib,h}`.
+
+DebugAudit suite: `test/Valid/MlSuiteAudit/MlSuiteAudit.axproj` (`axc audit test/Valid/MlSuiteAudit/MlSuiteAudit.axproj`)
+covers closed forms, sparsity, metrics, determinism, tensor wrappers, SMO/SVR convergence and boosted-tree accuracy.
+
 ### `src/Image` — `Axiom.BCL.Image`
 AXIOM-only image codec library for BMP, PNG and JPEG files. An image value is
 `(Tuple Int Int (Vec Int))` = (width, height, RGB pixels) with row-major top-to-bottom RGB8 pixels

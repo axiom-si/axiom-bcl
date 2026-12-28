@@ -1,0 +1,30 @@
+{
+  "$schema": "https://axiom-lang.local/schema/axproj-1.0.json",
+  "name": "Axiom.BCL.Xgboost",
+  "version": "1.0.0",
+  "description": "AXIOM-only BCL gradient boosted decision tree library (XGBoost-style) built on Axiom.BCL.Tensor: second-order Taylor split gains, L2/lambda and gamma regularization, min_child_weight, shrinkage learning rate, row/column subsampling, squared-error regression and binary logistic classification.",
+  "author": "AXIOM BCL",
+  "outputType": "staticLibrary",
+  "outputName": "Axiom.BCL.Xgboost",
+  "outputDirectory": "bin",
+  "targetTriple": "x86_64-pc-windows-msvc",
+  "sources": {
+    "include": [ "**/*.axm" ],
+    "exclude": [ "bin/**", "obj/**" ]
+  },
+  "references": [ "../Tensor/Tensor.axproj" ],
+  "exports": [
+    "xgb_fit_regressor",
+    "xgb_fit_classifier",
+    "xgb_predict_raw",
+    "xgb_predict_regressor",
+    "xgb_predict_proba_classifier",
+    "xgb_predict_classifier",
+    "xgb_fit_regressor_tensor",
+    "xgb_predict_regressor_tensor",
+    "xgb_predict_raw_tensor",
+    "xgb_fit_classifier_tensor",
+    "xgb_predict_proba_classifier_tensor",
+    "xgb_predict_classifier_tensor"
+  ]
+}
