@@ -1,0 +1,253 @@
+; AXIOM BCL: Shap - shap_json
+; AXIOM BCL: JSON export of SHAP analysis data for plotting.
+;
+; Output JSON schema "axiom.shap.v1":
+; {
+;   "schema": "axiom.shap.v1",
+;   "modelType": "...", "method": "...", "outputSpace": "...",
+;   "backgroundSize": m, "numSamples": n, "numFeatures": p, "numOutputs": k,
+;   "featureNames": [...], "outputNames": [...],
+;   "featureValues": [[...p...], ...n rows],
+;   "baseValues": [...k...],
+;   "predictionMatrix": [[...k...], ...n rows],
+;   "outputs": [
+;     {
+;       "index": o, "name": "...", "baseValue": ...,
+;       "predictions": [...n...],
+;       "shapValues": [[...p...], ...n rows],
+;       "meanAbsShap": [...p...],
+;       "featureOrder": [...p feature indices by mean |SHAP| desc],
+;       "barPlot": { "featureOrder": [...], "features": [...], "meanAbsShap": [...] },
+;       "waterfallPlot": [
+;         { "sample": i, "baseValue": ..., "prediction": ...,
+;           "contributions": [ {"featureIndex": j, "feature": "...",
+;                               "featureValue": ..., "shapValue": ...,
+;                               "absShapValue": ...}, ... abs desc ] }, ... n
+;       ],
+;       "dependencePlot": [
+;         { "featureIndex": j, "feature": "...",
+;           "featureValue": [...n...], "shapValue": [...n...] }, ... p
+;       ]
+;     }, ... k
+;   ]
+; }
+; Non-finite numbers (NaN/Inf) are emitted as JSON null.
+
+(use coll [vec len push! slice range])
+(use math [sqrt abs])
+(use str [fmt])
+(use io [write_file])
+
+(defn shap_json_num (v F64) -> Str
+  (if (or (nan? v) (= v inf) (= v (- 0.0 inf)))
+      "null"
+      (str v)))
+
+(defn shap_json_f64_slice (v (Vec F64)) (start Int) (count Int) -> Str
+  (let ((parts (Vec Str) (vec)))
+    (for (i (range 0 count))
+      (push! parts (shap_json_num (at v (+ start i)))))
+    (json_array parts)))
+
+(defn shap_json_f64_strided (v (Vec F64)) (start Int) (stride Int) (count Int) -> Str
+  (let ((parts (Vec Str) (vec)))
+    (for (i (range 0 count))
+      (push! parts (shap_json_num (at v (+ start (* i stride))))))
+    (json_array parts)))
+
+(defn shap_json_f64_matrix (v (Vec F64)) (rows Int) (cols Int) -> Str
+  (let ((row_parts (Vec Str) (vec)))
+    (for (r (range 0 rows))
+      (push! row_parts (shap_json_f64_slice v (* r cols) cols)))
+    (json_array row_parts)))
+
+(defn shap_json_int_vec (v (Vec Int)) -> Str
+  (let ((parts (Vec Str) (vec)))
+    (for (i (range 0 (len v)))
+      (push! parts (json_int (at v i))))
+    (json_array parts)))
+
+(defn shap_json_names (names (Vec Str)) -> Str
+  (let ((parts (Vec Str) (vec)))
+    (for (i (range 0 (len names)))
+      (push! parts (json_quote (at names i))))
+    (json_array parts)))
+
+(defn shap_json_extract_preds (result (Tuple (Vec F64) (Vec F64) (Vec F64) Int Int Int Int))
+                              (output_index Int) -> (Vec F64)
+  (let ((n (at result 3))
+        (outputs (at result 4))
+        (preds (at result 2)))
+    (let ((out (Vec F64) (vec n 0.0)))
+      (for (i (range 0 n))
+        (set! (at out i) (at preds (+ (* i outputs) output_index))))
+      out)))
+
+(defn shap_json_extract_shap (result (Tuple (Vec F64) (Vec F64) (Vec F64) Int Int Int Int))
+                             (output_index Int) -> (Vec F64)
+  (let ((n (at result 3))
+        (outputs (at result 4))
+        (p (at result 5))
+        (shap_vals (at result 1)))
+    (let ((out (Vec F64) (vec (* n p) 0.0)))
+      (for (i (range 0 n))
+        (for (j (range 0 p))
+          (set! (at out (+ (* i p) j))
+                (at shap_vals (+ (* (+ (* i outputs) output_index) p) j)))))
+      out)))
+
+(defn shap_json_bar_plot (mean_abs (Vec F64)) (feature_names (Vec Str)) -> Str
+  (let ((p (len mean_abs))
+        (order (shap_rank_desc_vec mean_abs)))
+    (let ((bar_names (Vec Str) (vec))
+          (bar_vals (Vec F64) (vec p 0.0)))
+      (for (k (range 0 p))
+        (let ((feat (at order k)))
+          (push! bar_names (at feature_names feat))
+          (set! (at bar_vals k) (at mean_abs feat))))
+      (let ((pairs (Vec (Tuple Str Str)) (vec)))
+        (push! pairs (tuple "featureOrder" (shap_json_int_vec order)))
+        (push! pairs (tuple "features" (shap_json_names bar_names)))
+        (push! pairs (tuple "meanAbsShap" (shap_json_f64_slice bar_vals 0 p)))
+        (json_object_from_pairs pairs)))))
+
+(defn shap_json_waterfall_output
+      (result (Tuple (Vec F64) (Vec F64) (Vec F64) Int Int Int Int))
+      (x (Vec F64)) (feature_names (Vec Str)) (output_index Int) -> Str
+  (let ((n (at result 3))
+        (outputs (at result 4))
+        (p (at result 5))
+        (base_vec (at result 0))
+        (shap_o (shap_json_extract_shap result output_index))
+        (preds_o (shap_json_extract_preds result output_index))
+        (base_o (at base_vec output_index)))
+    (let ((items (Vec Str) (vec)))
+      (for (i (range 0 n))
+        (let ((order (shap_rank_abs_vec shap_o (* i p) p)))
+          (let ((contribs (Vec Str) (vec)))
+            (for (k (range 0 p))
+              (let ((feat (at order k)))
+                (let ((phi (at shap_o (+ (* i p) feat)))
+                      (fval (at x (+ (* i p) feat))))
+                  (let ((cp (Vec (Tuple Str Str)) (vec)))
+                    (push! cp (tuple "featureIndex" (json_int feat)))
+                    (push! cp (tuple "feature" (json_quote (at feature_names feat))))
+                    (push! cp (tuple "featureValue" (shap_json_num fval)))
+                    (push! cp (tuple "shapValue" (shap_json_num phi)))
+                    (push! cp (tuple "absShapValue" (shap_json_num (abs phi))))
+                    (push! contribs (json_object_from_pairs cp))))))
+            (let ((sp (Vec (Tuple Str Str)) (vec)))
+              (push! sp (tuple "sample" (json_int i)))
+              (push! sp (tuple "baseValue" (shap_json_num base_o)))
+              (push! sp (tuple "prediction" (shap_json_num (at preds_o i))))
+              (push! sp (tuple "contributions" (json_array contribs)))
+              (push! items (json_object_from_pairs sp))))))
+      (json_array items))))
+
+(defn shap_json_dependence_plot
+      (result (Tuple (Vec F64) (Vec F64) (Vec F64) Int Int Int Int))
+      (x (Vec F64)) (feature_names (Vec Str)) (output_index Int) -> Str
+  (let ((n (at result 3))
+        (p (at result 5))
+        (shap_o (shap_json_extract_shap result output_index))
+        (order (shap_feature_ranking result output_index)))
+    (let ((items (Vec Str) (vec)))
+      (for (k (range 0 p))
+        (let ((feat (at order k)))
+          (let ((dp (Vec (Tuple Str Str)) (vec)))
+            (push! dp (tuple "featureIndex" (json_int feat)))
+            (push! dp (tuple "feature" (json_quote (at feature_names feat))))
+            (push! dp (tuple "featureValue"
+                             (shap_json_f64_strided x feat p n)))
+            (push! dp (tuple "shapValue"
+                             (shap_json_f64_strided shap_o feat p n)))
+            (push! items (json_object_from_pairs dp)))))
+      (json_array items))))
+
+(defn shap_json_output_section
+      (result (Tuple (Vec F64) (Vec F64) (Vec F64) Int Int Int Int))
+      (x (Vec F64)) (feature_names (Vec Str)) (output_names (Vec Str))
+      (output_index Int) -> Str
+  (let ((n (at result 3))
+        (outputs (at result 4))
+        (p (at result 5))
+        (base_vec (at result 0))
+        (mean_abs (shap_mean_abs_shap result output_index))
+        (order (shap_rank_desc_vec mean_abs))
+        (shap_o (shap_json_extract_shap result output_index))
+        (preds_o (shap_json_extract_preds result output_index)))
+    (let ((pairs (Vec (Tuple Str Str)) (vec)))
+      (push! pairs (tuple "index" (json_int output_index)))
+      (push! pairs (tuple "name" (json_quote (at output_names output_index))))
+      (push! pairs (tuple "baseValue" (shap_json_num (at base_vec output_index))))
+      (push! pairs (tuple "predictions" (shap_json_f64_slice preds_o 0 n)))
+      (push! pairs (tuple "shapValues" (shap_json_f64_matrix shap_o n p)))
+      (push! pairs (tuple "meanAbsShap" (shap_json_f64_slice mean_abs 0 p)))
+      (push! pairs (tuple "featureOrder" (shap_json_int_vec order)))
+      (push! pairs (tuple "barPlot" (shap_json_bar_plot mean_abs feature_names)))
+      (push! pairs (tuple "waterfallPlot"
+                          (shap_json_waterfall_output result x feature_names output_index)))
+      (push! pairs (tuple "dependencePlot"
+                          (shap_json_dependence_plot result x feature_names output_index)))
+      (json_object_from_pairs pairs))))
+
+(defn shap_to_json
+      (result (Tuple (Vec F64) (Vec F64) (Vec F64) Int Int Int Int))
+      (x (Vec F64)) (feature_names (Vec Str)) (output_names (Vec Str))
+      (model_type Str) (output_space Str) (background_size Int) -> Str
+  (let ((base_vec (at result 0))
+        (shap_vals (at result 1))
+        (preds (at result 2))
+        (n (at result 3))
+        (outputs (at result 4))
+        (p (at result 5))
+        (method_code (at result 6)))
+    (when (or (< n 1) (< outputs 1) (< p 1))
+      (panic "shap_to_json: result dimensions must be positive"))
+    (when (not (= (len base_vec) outputs))
+      (panic "shap_to_json: base_values length mismatch"))
+    (when (not (= (len shap_vals) (* n outputs p)))
+      (panic "shap_to_json: shap_values length mismatch"))
+    (when (not (= (len preds) (* n outputs)))
+      (panic "shap_to_json: predictions length mismatch"))
+    (when (not (= (len x) (* n p)))
+      (panic (fmt "shap_to_json: x length {} does not match n*p {}" (len x) (* n p))))
+    (when (not (= (len feature_names) p))
+      (panic (fmt "shap_to_json: feature_names length {} does not match p {}"
+                  (len feature_names) p)))
+    (when (not (= (len output_names) outputs))
+      (panic (fmt "shap_to_json: output_names length {} does not match outputs {}"
+                  (len output_names) outputs)))
+    (when (< background_size 0)
+      (panic "shap_to_json: background_size must be non-negative"))
+    (let ((out_items (Vec Str) (vec)))
+      (for (o (range 0 outputs))
+        (push! out_items
+               (shap_json_output_section result x feature_names output_names o)))
+      (let ((pairs (Vec (Tuple Str Str)) (vec)))
+        (push! pairs (tuple "schema" (json_quote "axiom.shap.v1")))
+        (push! pairs (tuple "modelType" (json_quote model_type)))
+        (push! pairs (tuple "method" (json_quote (shap_method_name method_code))))
+        (push! pairs (tuple "outputSpace" (json_quote output_space)))
+        (push! pairs (tuple "backgroundSize" (json_int background_size)))
+        (push! pairs (tuple "numSamples" (json_int n)))
+        (push! pairs (tuple "numFeatures" (json_int p)))
+        (push! pairs (tuple "numOutputs" (json_int outputs)))
+        (push! pairs (tuple "featureNames" (shap_json_names feature_names)))
+        (push! pairs (tuple "outputNames" (shap_json_names output_names)))
+        (push! pairs (tuple "featureValues" (shap_json_f64_matrix x n p)))
+        (push! pairs (tuple "baseValues" (shap_json_f64_slice base_vec 0 outputs)))
+        (push! pairs (tuple "predictionMatrix" (shap_json_f64_matrix preds n outputs)))
+        (push! pairs (tuple "outputs" (json_array out_items)))
+        (json_object_from_pairs pairs)))))
+
+(defn shap_write_json
+      (path Str)
+      (result (Tuple (Vec F64) (Vec F64) (Vec F64) Int Int Int Int))
+      (x (Vec F64)) (feature_names (Vec Str)) (output_names (Vec Str))
+      (model_type Str) (output_space Str) (background_size Int) -> Unit
+  (when (= path "")
+    (panic "shap_write_json: path must be non-empty"))
+  (write_file path
+              (shap_to_json result x feature_names output_names
+                            model_type output_space background_size)))
