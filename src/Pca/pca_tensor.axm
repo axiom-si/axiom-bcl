@@ -3,10 +3,21 @@
 (use coll [vec len push! slice range])
 (use math [sqrt abs])
 
+(record PcaTensorEigen ()
+  (eigenvalues F64Tensor)
+  (eigenvectors F64Tensor))
+
+(record PcaTensorResult ()
+  (scores F64Tensor)
+  (loadings F64Tensor)
+  (means F64Tensor)
+  (explained F64Tensor)
+  (eigenvalues F64Tensor))
+
 ; ---------------------------------------------------------------------
 ; Tensor public API
 ; ---------------------------------------------------------------------
-(defn pca_covariance_tensor (x (Tuple (Vec Int) (Vec F64))) -> (Tuple (Vec Int) (Vec F64))
+(defn pca_covariance_tensor (x F64Tensor) -> F64Tensor
   (let ((sx (tensor_f64_shape x)))
     (when (not (= (len sx) 2))
       (panic "pca_covariance_tensor: x must have rank 2 [n d]"))
@@ -18,8 +29,8 @@
         (let ((meanv (pca_mean_flat flat n d)))
           (tensor_f64_new [d d] (pca_covariance_flat flat n d meanv)))))))
 
-(defn pca_eigen_sym_tensor (a (Tuple (Vec Int) (Vec F64)))
-      -> (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)))
+(defn pca_eigen_sym_tensor (a F64Tensor)
+      -> PcaTensorEigen
   (let ((sa (tensor_f64_shape a)))
     (when (not (= (len sa) 2))
       (panic "pca_eigen_sym_tensor: input must have rank 2 [d d]"))
@@ -27,28 +38,21 @@
       (when (or (< d 1) (not (= d (at sa 1))))
         (panic "pca_eigen_sym_tensor: input must be a non-empty square matrix"))
       (let ((r (pca_jacobi_flat (tensor_f64_to_vec a) d 40)))
-        (tuple (tensor_f64_new [d] (at r 0))
-               (tensor_f64_new [d d] (at r 1)))))))
+        (PcaTensorEigen (tensor_f64_new [d] (.evals r)) (tensor_f64_new [d d] (.vecs r)))))))
 
-(defn pca_fit_tensor (x (Tuple (Vec Int) (Vec F64))) (k Int)
-      -> (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64))
-                (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64))
-                (Tuple (Vec Int) (Vec F64)))
+(defn pca_fit_tensor (x F64Tensor) (k Int)
+      -> PcaTensorResult
   (let ((sx (tensor_f64_shape x)))
     (when (not (= (len sx) 2))
       (panic "pca_fit_tensor: x must have rank 2 [n d]"))
     (let ((n (at sx 0))
           (d (at sx 1)))
       (let ((r (pca_fit_flat (tensor_f64_to_vec x) n d k)))
-        (tuple (tensor_f64_new [n k] (at r 0))
-               (tensor_f64_new [k d] (at r 1))
-               (tensor_f64_new [d] (at r 2))
-               (tensor_f64_new [k] (at r 3))
-               (tensor_f64_new [k] (at r 4)))))))
+        (PcaTensorResult (tensor_f64_new [n k] (.scores r)) (tensor_f64_new [k d] (.loadings r)) (tensor_f64_new [d] (.means r)) (tensor_f64_new [k] (.explained r)) (tensor_f64_new [k] (.eigenvalues r)))))))
 
-(defn pca_transform_tensor (x (Tuple (Vec Int) (Vec F64)))
-                           (meanv (Tuple (Vec Int) (Vec F64)))
-                           (loadings (Tuple (Vec Int) (Vec F64))) -> (Tuple (Vec Int) (Vec F64))
+(defn pca_transform_tensor (x F64Tensor)
+                           (meanv F64Tensor)
+                           (loadings F64Tensor) -> F64Tensor
   (let ((sx (tensor_f64_shape x))
         (sm (tensor_f64_shape meanv))
         (sl (tensor_f64_shape loadings)))

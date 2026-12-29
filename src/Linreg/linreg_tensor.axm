@@ -3,11 +3,17 @@
 (use coll [vec len push! slice range])
 (use math [sqrt abs])
 
+(record LinregTensorResult ()
+  (beta F64Tensor)
+  (fitted F64Tensor)
+  (r2 F64)
+  (rmse F64))
+
 ; ---------------------------------------------------------------------
 ; Tensor public API
 ; ---------------------------------------------------------------------
-(defn linreg_fit_tensor (x (Tuple (Vec Int) (Vec F64))) (y (Tuple (Vec Int) (Vec F64))) (ridge F64)
-      -> (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) F64 F64)
+(defn linreg_fit_tensor (x F64Tensor) (y F64Tensor) (ridge F64)
+      -> LinregTensorResult
   (let ((sx (tensor_f64_shape x))
         (sy (tensor_f64_shape y)))
     (when (not (= (len sx) 2))
@@ -21,13 +27,10 @@
         (panic (fmt "linreg_fit_tensor: x rows {} does not match y length {}" n ny)))
       (let ((r (linreg_fit (tensor_f64_to_vec x) (tensor_f64_to_vec y) n p ridge)))
         (let ((q (+ p 1)))
-          (tuple (tensor_f64_new [q] (at r 0))
-                 (tensor_f64_new [n] (at r 1))
-                 (at r 2)
-                 (at r 3)))))))
+          (LinregTensorResult (tensor_f64_new [q] (.beta r)) (tensor_f64_new [n] (.fitted r)) (.r2 r) (.rmse r)))))))
 
-(defn linreg_lstsq_tensor (x (Tuple (Vec Int) (Vec F64))) (y (Tuple (Vec Int) (Vec F64))) (ridge F64)
-      -> (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) F64 F64)
+(defn linreg_lstsq_tensor (x F64Tensor) (y F64Tensor) (ridge F64)
+      -> LinregTensorResult
   (let ((sx (tensor_f64_shape x))
         (sy (tensor_f64_shape y)))
     (when (not (= (len sx) 2))
@@ -40,13 +43,10 @@
       (when (not (= n ny))
         (panic (fmt "linreg_lstsq_tensor: x rows {} does not match y length {}" n ny)))
       (let ((r (linreg_lstsq (tensor_f64_to_vec x) (tensor_f64_to_vec y) n p ridge)))
-        (tuple (tensor_f64_new [p] (at r 0))
-               (tensor_f64_new [n] (at r 1))
-               (at r 2)
-               (at r 3))))))
+        (LinregTensorResult (tensor_f64_new [p] (.beta r)) (tensor_f64_new [n] (.fitted r)) (.r2 r) (.rmse r))))))
 
-(defn linreg_predict_tensor (x (Tuple (Vec Int) (Vec F64))) (beta (Tuple (Vec Int) (Vec F64)))
-      -> (Tuple (Vec Int) (Vec F64))
+(defn linreg_predict_tensor (x F64Tensor) (beta F64Tensor)
+      -> F64Tensor
   (let ((sx (tensor_f64_shape x))
         (sb (tensor_f64_shape beta)))
     (when (not (= (len sx) 2))
@@ -60,8 +60,8 @@
         (panic (fmt "linreg_predict_tensor: beta length {} does not match p+1 {}" nb (+ p 1))))
       (tensor_f64_new [n] (linreg_predict (tensor_f64_to_vec x) n p (tensor_f64_to_vec beta))))))
 
-(defn linreg_predict_design_tensor (x (Tuple (Vec Int) (Vec F64))) (beta (Tuple (Vec Int) (Vec F64)))
-      -> (Tuple (Vec Int) (Vec F64))
+(defn linreg_predict_design_tensor (x F64Tensor) (beta F64Tensor)
+      -> F64Tensor
   (let ((sx (tensor_f64_shape x))
         (sb (tensor_f64_shape beta)))
     (when (not (= (len sx) 2))

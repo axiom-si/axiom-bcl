@@ -3,7 +3,12 @@
 (use coll [len vec map filter slice range])
 (use math [sqrt exp log abs])
 
-(defn stats_fisher_exact (a Int) (b Int) (c Int) (d Int) -> (Tuple F64 F64 F64)
+(record FisherExactResult ()
+  (p_two_sided F64)
+  (p_less F64)
+  (p_greater F64))
+
+(defn stats_fisher_exact (a Int) (b Int) (c Int) (d Int) -> FisherExactResult
   (when (or (< a 0) (< b 0) (< c 0) (< d 0))
     (panic "stats_fisher_exact: cell counts must be non-negative"))
   (let ((r1 (+ a b))
@@ -57,6 +62,6 @@
                                               (if (>= k a)
                                                   (recur (+ i 1) (+ acc (/ (at probs i) total)))
                                                   (recur (+ i 1) acc)))))))
-                      (tuple (if (> p2 1.0) 1.0 p2)
+                      (FisherExactResult (if (> p2 1.0) 1.0 p2)
                              (if (> pless 1.0) 1.0 pless)
                              (if (> pgreater 1.0) 1.0 pgreater)))))))))))))

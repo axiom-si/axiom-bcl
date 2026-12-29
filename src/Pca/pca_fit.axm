@@ -3,11 +3,22 @@
 (use coll [vec len push! slice range])
 (use math [sqrt abs])
 
+(record PcaEigen ()
+  (evals (Vec F64))
+  (vecs (Vec F64)))
+
+(record PcaResult ()
+  (scores (Vec F64))
+  (loadings (Vec F64))
+  (means (Vec F64))
+  (explained (Vec F64))
+  (eigenvalues (Vec F64)))
+
 ; ---------------------------------------------------------------------
 ; Flat public API
 ; ---------------------------------------------------------------------
 (defn pca_fit_flat (x (Vec F64)) (n Int) (d Int) (k Int)
-      -> (Tuple (Vec F64) (Vec F64) (Vec F64) (Vec F64) (Vec F64))
+      -> PcaResult
   (when (or (< n 1) (< d 1) (< k 1) (> k d))
     (panic "pca_fit: requires n >= 1, d >= 1 and 1 <= k <= d"))
   (when (not (= (len x) (* n d)))
@@ -15,8 +26,8 @@
   (let ((meanv (pca_mean_flat x n d)))
     (let ((cov (pca_covariance_flat x n d meanv)))
       (let ((eig (pca_jacobi_flat cov d 40)))
-        (let ((evals (at eig 0))
-              (vecs (at eig 1)))
+        (let ((evals (.evals eig))
+              (vecs (.vecs eig)))
           (let ((total (loop ((i 0) (acc 0.0))
                          (if (= i d)
                              acc
@@ -31,10 +42,10 @@
                   (for (c (range 0 d))
                     (set! (at loadings (+ (* j d) c)) (at vecs (+ (* j d) c))))))
               (let ((scores (pca_scores_flat x n d k meanv loadings)))
-                (tuple scores loadings meanv expl eigk)))))))))
+                (PcaResult scores loadings meanv expl eigk)))))))))
 
 (defn pca_fit (x (Vec F64)) (n Int) (d Int) (k Int)
-      -> (Tuple (Vec F64) (Vec F64) (Vec F64) (Vec F64) (Vec F64))
+      -> PcaResult
   (pca_fit_flat x n d k))
 
 (defn pca_transform (x (Vec F64)) (n Int) (d Int) (k Int)

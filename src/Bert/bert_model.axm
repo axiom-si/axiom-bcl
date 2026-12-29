@@ -21,7 +21,7 @@
     (tuple ns (div ns 65536))))
 
 (defn bert_rand_matrix (rows Int) (cols Int) (limit F64) (state Int)
-  -> (Tuple (Tuple (Vec Int) (Vec F64)) Int)
+  -> (Tuple F64Tensor Int)
   (let ((flat (Vec F64) (vec)))
     (let ((s (loop ((i 0) (st (mod state 2147483648)))
                (if (= i (* rows cols)) st
@@ -32,7 +32,7 @@
       (tuple (tensor_f64_new [rows cols] flat) s))))
 
 (defn bert_model_init (vocab_size Int) (max_positions Int) (hidden Int) (intermediate Int) (heads Int) (classes Int) (seed Int)
-  -> (Tuple (Vec (Tuple (Vec Int) (Vec F64))) Int Int Int Int Int)
+  -> (Tuple (Vec F64Tensor) Int Int Int Int Int)
   (when (or (<= vocab_size 0) (<= max_positions 0) (<= hidden 0) (<= intermediate 0) (<= heads 0) (<= classes 0))
     (panic "bert_model_init: all dimensions must be positive"))
   (when (not (= (mod hidden heads) 0))
@@ -43,7 +43,7 @@
         (lim_a (sqrt (/ 6.0 (toF64 (+ hidden hidden)))))
         (lim_f (sqrt (/ 6.0 (toF64 (+ hidden intermediate)))))
         (lim_c (sqrt (/ 6.0 (toF64 (+ hidden classes)))))
-        (ps (Vec (Tuple (Vec Int) (Vec F64))) (vec))
+        (ps (Vec F64Tensor) (vec))
         (state (Ref Int) (ref seed)))
     (let ((r (bert_rand_matrix vocab_size hidden lim_v (at state))))
       (push! ps (at r 0)) (set! (at state) (at r 1)))
@@ -77,17 +77,17 @@
     (push! ps (tensor_f64_zeros [vocab_size]))
     (tuple ps vocab_size max_positions hidden heads classes)))
 
-(defn bert_vocab_size (m (Tuple (Vec (Tuple (Vec Int) (Vec F64))) Int Int Int Int Int)) -> Int
+(defn bert_vocab_size (m (Tuple (Vec F64Tensor) Int Int Int Int Int)) -> Int
   (at m 1))
 
-(defn bert_max_positions (m (Tuple (Vec (Tuple (Vec Int) (Vec F64))) Int Int Int Int Int)) -> Int
+(defn bert_max_positions (m (Tuple (Vec F64Tensor) Int Int Int Int Int)) -> Int
   (at m 2))
 
-(defn bert_hidden_size (m (Tuple (Vec (Tuple (Vec Int) (Vec F64))) Int Int Int Int Int)) -> Int
+(defn bert_hidden_size (m (Tuple (Vec F64Tensor) Int Int Int Int Int)) -> Int
   (at m 3))
 
-(defn bert_heads (m (Tuple (Vec (Tuple (Vec Int) (Vec F64))) Int Int Int Int Int)) -> Int
+(defn bert_heads (m (Tuple (Vec F64Tensor) Int Int Int Int Int)) -> Int
   (at m 4))
 
-(defn bert_classes (m (Tuple (Vec (Tuple (Vec Int) (Vec F64))) Int Int Int Int Int)) -> Int
+(defn bert_classes (m (Tuple (Vec F64Tensor) Int Int Int Int Int)) -> Int
   (at m 5))

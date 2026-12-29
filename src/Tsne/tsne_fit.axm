@@ -37,7 +37,7 @@
                                                (recur (+ j 1) (+ a2 (* 2.0 p (log (/ p q)))))))))))))))
                 (recur (+ i 1) acc2))))))))
 
-(defn tsne_fit_tensor (x (Tuple (Vec Int) (Vec F64))) (perplexity F64) (max_iters Int) (learning_rate F64) (seed Int) -> (Tuple (Vec F64) F64)
+(defn tsne_fit_tensor (x F64Tensor) (perplexity F64) (max_iters Int) (learning_rate F64) (seed Int) -> (Tuple (Vec F64) F64)
   (let ((sx (tensor_f64_shape x)))
     (when (not (= (len sx) 2))
       (panic "tsne_fit: x must have rank 2 [n d]"))

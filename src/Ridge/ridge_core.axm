@@ -18,6 +18,17 @@
 
 (use coll [vec len slice range])
 (use math [sqrt abs])
+
+(record RidgeResult ()
+  (beta (Vec F64))
+  (intercept F64)
+  (fitted (Vec F64))
+  (r2 F64)
+  (rmse F64))
+
+(record RidgeFitStats ()
+  (r2 F64)
+  (rmse F64))
 (use str [fmt])
 
 ; ---------------------------------------------------------------------
@@ -69,7 +80,7 @@
 ; ---------------------------------------------------------------------
 ; Goodness of fit
 ; ---------------------------------------------------------------------
-(defn ridge_fit_stats (y (Vec F64)) (fitted (Vec F64)) (n Int) -> (Tuple F64 F64)
+(defn ridge_fit_stats (y (Vec F64)) (fitted (Vec F64)) (n Int) -> RidgeFitStats
   (let ((ym (loop ((i 0) (acc 0.0))
               (if (= i n)
                   acc
@@ -88,7 +99,7 @@
         (let ((r2 (if (<= sst 1.0e-15)
                       (if (<= sse 1.0e-15) 1.0 0.0)
                       (- 1.0 (/ sse sst)))))
-          (tuple r2 (sqrt (/ sse (toF64 n)))))))))
+          (RidgeFitStats r2 (sqrt (/ sse (toF64 n)))))))))
 
 ; ---------------------------------------------------------------------
 ; Shared fit core (standardize = false -> centered raw features,
@@ -96,7 +107,7 @@
 ; ---------------------------------------------------------------------
 (defn ridge_fit_core (x (Vec F64)) (y (Vec F64)) (n Int) (p Int) (alpha F64)
                      (standardize Bool)
-      -> (Tuple (Vec F64) F64 (Vec F64) F64 F64)
+      -> RidgeResult
   (when (or (< n 1) (< p 1))
     (panic "ridge_fit: n and p must be positive"))
   (when (< alpha 0.0)
@@ -161,4 +172,4 @@
               (set! (at intercept) (- (at intercept) (* (at beta j2) (at xbar j2)))))
             (let ((fitted (ridge_predict x n p beta (at intercept))))
               (let ((st (ridge_fit_stats y fitted n)))
-                (tuple beta (at intercept) fitted (at st 0) (at st 1))))))))))
+                (RidgeResult beta (at intercept) fitted (.r2 st) (.rmse st))))))))))

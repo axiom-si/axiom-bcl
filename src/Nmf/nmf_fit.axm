@@ -3,12 +3,28 @@
 (use coll [vec len push! slice range])
 (use math [sqrt abs])
 
+(record NmfInit ()
+  (w (Vec F64))
+  (h (Vec F64)))
+
+(record NmfResult ()
+  (w (Vec F64))
+  (h (Vec F64))
+  (loss F64)
+  (iterations Int))
+
+(record NmfTensorResult ()
+  (w F64Tensor)
+  (h F64Tensor)
+  (loss F64)
+  (iterations Int))
+
 ; ---------------------------------------------------------------------
 ; Multiplicative updates
 ; ---------------------------------------------------------------------
 (defn nmf_fit_flat (v (Vec F64)) (m Int) (n Int) (k Int)
                     (max_iters Int) (tol F64) (seed Int)
-      -> (Tuple (Vec F64) (Vec F64) F64 Int)
+      -> NmfResult
   (when (or (< m 1) (< n 1) (< k 1))
     (panic "nmf_fit: m, n and k must be positive"))
   (when (< max_iters 1)
@@ -17,12 +33,12 @@
     (panic (fmt "nmf_fit: input length {} does not match m*n {}" (len v) (* m n))))
   (nmf_require_nonneg v m n)
   (let ((init (nmf_init_flat v m n k seed)))
-    (let ((w0 (at init 0))
-          (h0 (at init 1)))
+    (let ((w0 (.w init))
+          (h0 (.h init)))
       (let ((loss0 (nmf_loss_flat v w0 h0 m n k)))
         (loop ((iter 0) (w w0) (h h0) (prev loss0) (cur loss0))
           (if (>= iter max_iters)
-              (tuple w h cur iter)
+              (NmfResult w h cur iter)
               (let ((wtv (Vec F64) (vec (* k n) 0.0))
                     (wtw (Vec F64) (vec (* k k) 0.0)))
                 ; W^T V  [k n]
@@ -95,7 +111,7 @@
                 (let ((new_loss (nmf_loss_flat v w h m n k)))
                   (if (and (> tol 0.0)
                            (<= (abs (- prev new_loss)) (* tol (+ 1.0 prev))))
-                      (tuple w h new_loss (+ iter 1))
+                      (NmfResult w h new_loss (+ iter 1))
                       (recur (+ iter 1) w h new_loss new_loss))))))))))
 
 ; ---------------------------------------------------------------------
@@ -103,19 +119,16 @@
 ; ---------------------------------------------------------------------
 (defn nmf_fit (v (Vec F64)) (m Int) (n Int) (k Int)
                (max_iters Int) (tol F64) (seed Int)
-      -> (Tuple (Vec F64) (Vec F64) F64 Int)
+      -> NmfResult
   (nmf_fit_flat v m n k max_iters tol seed))
 
-(defn nmf_fit_tensor (v (Tuple (Vec Int) (Vec F64))) (k Int)
+(defn nmf_fit_tensor (v F64Tensor) (k Int)
                      (max_iters Int) (tol F64) (seed Int)
-      -> (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) F64 Int)
+      -> NmfTensorResult
   (let ((sv (tensor_f64_shape v)))
     (when (not (= (len sv) 2))
       (panic "nmf_fit_tensor: v must have rank 2 [m n]"))
     (let ((m (at sv 0))
           (n (at sv 1)))
       (let ((r (nmf_fit_flat (tensor_f64_to_vec v) m n k max_iters tol seed)))
-        (tuple (tensor_f64_new [m k] (at r 0))
-               (tensor_f64_new [k n] (at r 1))
-               (at r 2)
-               (at r 3))))))
+        (NmfTensorResult (tensor_f64_new [m k] (.w r)) (tensor_f64_new [k n] (.h r)) (.loss r) (.iterations r))))))

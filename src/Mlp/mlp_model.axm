@@ -13,7 +13,7 @@
 ;   field 2: W2 (shape [hidden_dim, out_dim])
 ;   field 3: b2 (shape [out_dim])
 ;   field 4: hidden_act (0 = tanh, 1 = sigmoid)
-; where F64Tensor = (Tuple (Vec Int) (Vec F64)).
+; where F64Tensor = F64Tensor.
 ;
 ; Deterministic initialization uses a caller-supplied seed (LCG PRNG) with
 ; Xavier-uniform weights and zero biases. All forward/backward math is expressed
@@ -36,7 +36,7 @@
 ; ---------------------------------------------------------------------
 ; Model initialization and accessors
 ; ---------------------------------------------------------------------
-(defn mlp_model_init (in_dim Int) (hidden_dim Int) (out_dim Int) (hidden_act Int) (seed Int) -> (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) Int)
+(defn mlp_model_init (in_dim Int) (hidden_dim Int) (out_dim Int) (hidden_act Int) (seed Int) -> (Tuple F64Tensor F64Tensor F64Tensor F64Tensor Int)
   (when (or (<= in_dim 0) (<= hidden_dim 0) (<= out_dim 0))
     (panic "mlp_model_init: dimensions must be positive"))
   (when (or (< hidden_act 0) (> hidden_act 1))
@@ -65,30 +65,30 @@
                (tensor_f64_zeros [out_dim])
                hidden_act)))))
 
-(defn mlp_w1 (model (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) Int)) -> (Tuple (Vec Int) (Vec F64))
+(defn mlp_w1 (model (Tuple F64Tensor F64Tensor F64Tensor F64Tensor Int)) -> F64Tensor
   (at model 0))
 
-(defn mlp_b1 (model (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) Int)) -> (Tuple (Vec Int) (Vec F64))
+(defn mlp_b1 (model (Tuple F64Tensor F64Tensor F64Tensor F64Tensor Int)) -> F64Tensor
   (at model 1))
 
-(defn mlp_w2 (model (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) Int)) -> (Tuple (Vec Int) (Vec F64))
+(defn mlp_w2 (model (Tuple F64Tensor F64Tensor F64Tensor F64Tensor Int)) -> F64Tensor
   (at model 2))
 
-(defn mlp_b2 (model (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) Int)) -> (Tuple (Vec Int) (Vec F64))
+(defn mlp_b2 (model (Tuple F64Tensor F64Tensor F64Tensor F64Tensor Int)) -> F64Tensor
   (at model 3))
 
-(defn mlp_hidden_act (model (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) Int)) -> Int
+(defn mlp_hidden_act (model (Tuple F64Tensor F64Tensor F64Tensor F64Tensor Int)) -> Int
   (at model 4))
 
 ; ---------------------------------------------------------------------
 ; Forward pass helpers
 ; ---------------------------------------------------------------------
-(defn mlp_apply_hidden (z (Tuple (Vec Int) (Vec F64))) (act Int) -> (Tuple (Vec Int) (Vec F64))
+(defn mlp_apply_hidden (z F64Tensor) (act Int) -> F64Tensor
   (if (= act 0)
       (tensor_f64_tanh z)
       (tensor_f64_sigmoid z)))
 
-(defn mlp_hidden_derivative (a (Tuple (Vec Int) (Vec F64))) (act Int) -> (Tuple (Vec Int) (Vec F64))
+(defn mlp_hidden_derivative (a F64Tensor) (act Int) -> F64Tensor
   (let ((one (tensor_f64_ones (tensor_f64_shape a))))
     (if (= act 0)
         (tensor_f64_sub one (tensor_f64_mul a a))

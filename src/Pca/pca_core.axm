@@ -52,7 +52,7 @@
 
 ; Symmetric Jacobi eigendecomposition. Returns (eigenvalues_desc, eigenvectors_rows)
 ; where row j of eigenvectors_rows is the unit eigenvector for eigenvalue j.
-(defn pca_jacobi_flat (a (Vec F64)) (d Int) (max_sweeps Int) -> (Tuple (Vec F64) (Vec F64))
+(defn pca_jacobi_flat (a (Vec F64)) (d Int) (max_sweeps Int) -> PcaEigen
   (let ((m (slice a 0 (len a)))
         (v (Vec F64) (vec (* d d) 0.0)))
     (for (i (range 0 d))
@@ -114,7 +114,7 @@
             (set! (at sorted_ev j) (at ev p))
             (for (c (range 0 d))
               (set! (at vecs (+ (* j d) c)) (at v (+ (* c d) p))))))
-        (tuple sorted_ev vecs)))))
+        (PcaEigen sorted_ev vecs)))))
 
 (defn pca_scores_flat (x (Vec F64)) (n Int) (d Int) (k Int)
                        (meanv (Vec F64)) (loadings (Vec F64)) -> (Vec F64)

@@ -28,7 +28,7 @@
        img_fmt_jpeg)
       (else img_fmt_unknown))))
 
-(defn img_load (path Str) -> (Tuple Int Int (Vec Int))
+(defn img_load (path Str) -> Image
   (let ((fmt (img_detect_format path)))
     (cond
       ((= fmt img_fmt_bmp) (img_load_bmp path))
@@ -45,7 +45,7 @@
           (push! parts (str (chr lc))))))
     (join "" parts)))
 
-(defn img_save (path Str) (img (Tuple Int Int (Vec Int))) -> Unit
+(defn img_save (path Str) (img Image) -> Unit
   (let ((lp (img_str_lower_ascii path)))
     (cond
       ((or (ends_with? lp ".bmp")) (img_save_bmp path img))

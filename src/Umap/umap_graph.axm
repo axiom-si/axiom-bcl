@@ -29,7 +29,7 @@
 ; ---------------------------------------------------------------------
 ; Tensor pairwise distances and deterministic PRNG
 ; ---------------------------------------------------------------------
-(defn umap_dist2 (x (Tuple (Vec Int) (Vec F64))) -> (Tuple (Vec Int) (Vec F64))
+(defn umap_dist2 (x F64Tensor) -> F64Tensor
   (let ((sx (tensor_f64_shape x)))
     (when (not (= (len sx) 2))
       (panic "umap_dist2: x must have rank 2 [n d]"))
@@ -49,7 +49,7 @@
 ; ---------------------------------------------------------------------
 ; Fuzzy simplicial-set graph construction
 ; ---------------------------------------------------------------------
-(defn umap_fuzzy_graph (x (Tuple (Vec Int) (Vec F64))) (n_neighbors Int) -> (Tuple (Vec Int) (Vec F64))
+(defn umap_fuzzy_graph (x F64Tensor) (n_neighbors Int) -> F64Tensor
   (let ((sx (tensor_f64_shape x)))
     (when (not (= (len sx) 2))
       (panic "umap_fuzzy_graph: x must have rank 2 [n d]"))

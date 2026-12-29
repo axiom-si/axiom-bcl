@@ -26,7 +26,7 @@
     (tuple ns (div ns 65536))))
 
 (defn lnn_rand_matrix (rows Int) (cols Int) (limit F64) (state Int)
-  -> (Tuple (Tuple (Vec Int) (Vec F64)) Int)
+  -> (Tuple F64Tensor Int)
   (let ((flat (Vec F64) (vec)))
     (let ((s (loop ((i 0) (st (mod state 2147483648)))
                (if (= i (* rows cols))
@@ -38,7 +38,7 @@
       (tuple (tensor_f64_new [rows cols] flat) s))))
 
 (defn lnn_model_init (in_dim Int) (hidden_dim Int) (out_dim Int) (dt F64) (seed Int)
-  -> (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) F64)
+  -> (Tuple F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64)
   (when (or (<= in_dim 0) (<= hidden_dim 0) (<= out_dim 0))
     (panic "lnn_model_init: dimensions must be positive"))
   (when (or (<= dt 0.0) (> dt 1.0))
@@ -58,29 +58,29 @@
            (tensor_f64_zeros [out_dim])
            dt)))
 
-(defn lnn_win (m (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) F64)) -> (Tuple (Vec Int) (Vec F64))
+(defn lnn_win (m (Tuple F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64)) -> F64Tensor
   (at m 0))
 
-(defn lnn_wrec (m (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) F64)) -> (Tuple (Vec Int) (Vec F64))
+(defn lnn_wrec (m (Tuple F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64)) -> F64Tensor
   (at m 1))
 
-(defn lnn_wgate (m (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) F64)) -> (Tuple (Vec Int) (Vec F64))
+(defn lnn_wgate (m (Tuple F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64)) -> F64Tensor
   (at m 2))
 
-(defn lnn_ugate (m (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) F64)) -> (Tuple (Vec Int) (Vec F64))
+(defn lnn_ugate (m (Tuple F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64)) -> F64Tensor
   (at m 3))
 
-(defn lnn_b (m (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) F64)) -> (Tuple (Vec Int) (Vec F64))
+(defn lnn_b (m (Tuple F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64)) -> F64Tensor
   (at m 4))
 
-(defn lnn_bgate (m (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) F64)) -> (Tuple (Vec Int) (Vec F64))
+(defn lnn_bgate (m (Tuple F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64)) -> F64Tensor
   (at m 5))
 
-(defn lnn_wout (m (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) F64)) -> (Tuple (Vec Int) (Vec F64))
+(defn lnn_wout (m (Tuple F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64)) -> F64Tensor
   (at m 6))
 
-(defn lnn_bout (m (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) F64)) -> (Tuple (Vec Int) (Vec F64))
+(defn lnn_bout (m (Tuple F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64)) -> F64Tensor
   (at m 7))
 
-(defn lnn_dt (m (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) F64)) -> F64
+(defn lnn_dt (m (Tuple F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64)) -> F64
   (at m 8))

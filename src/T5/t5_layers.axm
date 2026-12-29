@@ -15,10 +15,10 @@
                 (let ((b (+ max_exact (toInt (floor (* q (toF64 (- buckets max_exact))))))))
                   (if (>= b buckets) (- buckets 1) (if (< b 0) 0 b)))))))))
 
-(defn t5_attention (q (Tuple (Vec Int) (Vec F64))) (k (Tuple (Vec Int) (Vec F64))) (v (Tuple (Vec Int) (Vec F64)))
-                       (wq (Tuple (Vec Int) (Vec F64))) (wk (Tuple (Vec Int) (Vec F64))) (wv (Tuple (Vec Int) (Vec F64))) (wo (Tuple (Vec Int) (Vec F64)))
-                       (rel_bias (Tuple (Vec Int) (Vec F64))) (heads Int) (buckets Int) (max_distance Int) (causal Bool)
-  -> (Tuple (Vec Int) (Vec F64))
+(defn t5_attention (q F64Tensor) (k F64Tensor) (v F64Tensor)
+                       (wq F64Tensor) (wk F64Tensor) (wv F64Tensor) (wo F64Tensor)
+                       (rel_bias F64Tensor) (heads Int) (buckets Int) (max_distance Int) (causal Bool)
+  -> F64Tensor
   (let ((sq (tensor_f64_shape q)) (sk (tensor_f64_shape k)) (sv (tensor_f64_shape v)) (sb (tensor_f64_shape rel_bias)))
     (when (or (not (= (len sq) 2)) (not (= (len sk) 2)) (not (= (len sv) 2)) (not (= (len sb) 2)))
       (panic "t5_attention: q/k/v/bias must have rank 2"))
@@ -51,13 +51,13 @@
                                 (set! (at combined (+ (* i dim) (+ start c))) (at od (+ (* i dh) c)))))))))))))
             (tensor_f64_matmul (tensor_f64_new [tq dim] combined) wo)))))))
 
-(defn t5_ff (x (Tuple (Vec Int) (Vec F64))) (wi0 (Tuple (Vec Int) (Vec F64))) (wi1 (Tuple (Vec Int) (Vec F64))) (wo (Tuple (Vec Int) (Vec F64)))
-  -> (Tuple (Vec Int) (Vec F64))
+(defn t5_ff (x F64Tensor) (wi0 F64Tensor) (wi1 F64Tensor) (wo F64Tensor)
+  -> F64Tensor
   (let ((a (transformer_gelu (tensor_f64_matmul x wi0)))
         (b (tensor_f64_matmul x wi1)))
     (tensor_f64_matmul (tensor_f64_mul a b) wo)))
 
-(defn t5_encoder_hidden (m (Tuple (Vec (Tuple (Vec Int) (Vec F64))) Int Int Int Int Int Int Int)) (ids (Vec Int)) -> (Tuple (Vec Int) (Vec F64))
+(defn t5_encoder_hidden (m (Tuple (Vec F64Tensor) Int Int Int Int Int Int Int)) (ids (Vec Int)) -> F64Tensor
   (let ((n (len ids)))
     (when (<= n 0) (panic "t5_encoder_hidden: input must contain at least one token"))
     (let ((ps (at m 0)) (dim (at m 2)) (heads (at m 3)) (buckets (at m 6)) (max_dist (at m 7)))

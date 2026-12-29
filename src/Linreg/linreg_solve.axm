@@ -23,6 +23,10 @@
 (use coll [vec len push! slice range])
 (use math [sqrt abs])
 
+(record LinregFitStats ()
+  (r2 F64)
+  (rmse F64))
+
 ; ---------------------------------------------------------------------
 ; Linear system solver (Gaussian elimination with partial pivoting)
 ; ---------------------------------------------------------------------
@@ -70,7 +74,7 @@
 ; ---------------------------------------------------------------------
 ; Goodness of fit
 ; ---------------------------------------------------------------------
-(defn linreg_fit_stats (y (Vec F64)) (fitted (Vec F64)) (n Int) -> (Tuple F64 F64)
+(defn linreg_fit_stats (y (Vec F64)) (fitted (Vec F64)) (n Int) -> LinregFitStats
   (let ((ym (loop ((i 0) (acc 0.0))
               (if (= i n)
                   acc
@@ -89,4 +93,4 @@
         (let ((r2 (if (<= sst 1.0e-15)
                       (if (<= sse 1.0e-15) 1.0 0.0)
                       (- 1.0 (/ sse sst)))))
-          (tuple r2 (sqrt (/ sse (toF64 n)))))))))
+          (LinregFitStats r2 (sqrt (/ sse (toF64 n)))))))))

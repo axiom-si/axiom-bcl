@@ -3,8 +3,8 @@
 (use coll [vec len push! range])
 (use math [sqrt tanh])
 
-(defn bert_embedding (m (Tuple (Vec (Tuple (Vec Int) (Vec F64))) Int Int Int Int Int)) (ids (Vec Int)) (segment_ids (Vec Int))
-  -> (Tuple (Vec Int) (Vec F64))
+(defn bert_embedding (m (Tuple (Vec F64Tensor) Int Int Int Int Int)) (ids (Vec Int)) (segment_ids (Vec Int))
+  -> F64Tensor
   (let ((n (len ids)))
     (when (<= n 0) (panic "bert_embedding: input must contain at least one token"))
     (when (> n (at m 2)) (panic "bert_embedding: input exceeds max_positions"))
@@ -16,21 +16,21 @@
             (seg (transformer_embedding (at ps 2) segment_ids)))
         (tensor_f64_add (tensor_f64_add tok pos) seg)))))
 
-(defn bert_layer_forward (x (Tuple (Vec Int) (Vec F64))) (ps (Vec (Tuple (Vec Int) (Vec F64)))) (base Int) (heads Int)
-  -> (Tuple (Vec Int) (Vec F64))
+(defn bert_layer_forward (x F64Tensor) (ps (Vec F64Tensor)) (base Int) (heads Int)
+  -> F64Tensor
   (let ((attn (transformer_multihead_attention x x x (at ps base) (at ps (+ base 1)) (at ps (+ base 2)) (at ps (+ base 3)) heads)))
     (let ((x1 (transformer_layer_norm (tensor_f64_add x attn) (at ps (+ base 4)) (at ps (+ base 5)) 1.0e-12)))
       (let ((ff (transformer_feed_forward x1 (at ps (+ base 6)) (at ps (+ base 7)) (at ps (+ base 8)) (at ps (+ base 9)) 1)))
         (transformer_layer_norm (tensor_f64_add x1 ff) (at ps (+ base 10)) (at ps (+ base 11)) 1.0e-12)))))
 
-(defn bert_encode (m (Tuple (Vec (Tuple (Vec Int) (Vec F64))) Int Int Int Int Int)) (ids (Vec Int)) (segment_ids (Vec Int))
-  -> (Tuple (Vec Int) (Vec F64))
+(defn bert_encode (m (Tuple (Vec F64Tensor) Int Int Int Int Int)) (ids (Vec Int)) (segment_ids (Vec Int))
+  -> F64Tensor
   (let ((ps (at m 0)) (heads (at m 4)) (x0 (bert_embedding m ids segment_ids)))
     (let ((x1 (bert_layer_forward x0 ps 3 heads)))
       (bert_layer_forward x1 ps 15 heads))))
 
-(defn bert_pooled (m (Tuple (Vec (Tuple (Vec Int) (Vec F64))) Int Int Int Int Int)) (ids (Vec Int)) (segment_ids (Vec Int))
-  -> (Tuple (Vec Int) (Vec F64))
+(defn bert_pooled (m (Tuple (Vec F64Tensor) Int Int Int Int Int)) (ids (Vec Int)) (segment_ids (Vec Int))
+  -> F64Tensor
   (let ((hidden (bert_encode m ids segment_ids)))
     (let ((cls (tensor_f64_reshape (tensor_f64_row hidden 0) [1 (at m 3)])))
       (let ((ps (at m 0)))

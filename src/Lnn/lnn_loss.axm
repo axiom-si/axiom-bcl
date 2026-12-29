@@ -3,7 +3,7 @@
 (use coll [vec len push! range])
 (use math [sqrt abs exp])
 
-(defn lnn_cross_entropy (probs (Tuple (Vec Int) (Vec F64))) (y (Tuple (Vec Int) (Vec F64))) -> F64
+(defn lnn_cross_entropy (probs F64Tensor) (y F64Tensor) -> F64
   (let ((sp (tensor_f64_shape probs)) (sy (tensor_f64_shape y)))
     (when (or (not (= (len sp) 2)) (not (= (len sy) 2))) (panic "lnn_cross_entropy: rank must be 2"))
     (when (or (not (= (at sp 0) (at sy 0))) (not (= (at sp 1) (at sy 1))))
@@ -14,26 +14,26 @@
         (let ((logp (tensor_f64_log (tensor_f64_maximum probs eps))))
           (/ (- (tensor_f64_item (tensor_f64_reduce_sum (tensor_f64_mul y logp)))) (toF64 n)))))))
 
-(defn lnn_loss (m (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) F64))
-                (x (Tuple (Vec Int) (Vec F64))) (y (Tuple (Vec Int) (Vec F64))) -> F64
+(defn lnn_loss (m (Tuple F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64))
+                (x F64Tensor) (y F64Tensor) -> F64
   (lnn_cross_entropy (lnn_predict_proba m x) y))
 
-(defn lnn_argmax_row (probs (Tuple (Vec Int) (Vec F64))) (row Int) (classes Int) -> Int
+(defn lnn_argmax_row (probs F64Tensor) (row Int) (classes Int) -> Int
   (loop ((j 1) (best_j 0) (best_v (tensor_f64_at probs [row 0])))
     (if (= j classes) best_j
         (let ((v (tensor_f64_at probs [row j])))
           (if (> v best_v) (recur (+ j 1) j v) (recur (+ j 1) best_j best_v))))))
 
-(defn lnn_predict (m (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) F64))
-                   (x (Tuple (Vec Int) (Vec F64))) -> (Vec Int)
+(defn lnn_predict (m (Tuple F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64))
+                   (x F64Tensor) -> (Vec Int)
   (let ((probs (lnn_predict_proba m x)))
     (let ((sp (tensor_f64_shape probs)))
       (let ((n (at sp 0)) (classes (at sp 1)) (out (Vec Int) (vec)))
         (for (i (range 0 n)) (push! out (lnn_argmax_row probs i classes)))
         out))))
 
-(defn lnn_accuracy (m (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) F64))
-                     (x (Tuple (Vec Int) (Vec F64))) (labels (Vec Int)) -> F64
+(defn lnn_accuracy (m (Tuple F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64))
+                     (x F64Tensor) (labels (Vec Int)) -> F64
   (let ((pred (lnn_predict m x)) (n (len labels)))
     (when (or (= n 0) (not (= n (len pred)))) (panic "lnn_accuracy: label length mismatch"))
     (/ (toF64 (loop ((i 0) (c 0))

@@ -3,8 +3,8 @@
 ; ---------------------------------------------------------------------
 ; Reductions and softmax
 ; ---------------------------------------------------------------------
-(defn tensor_f16_reduce_sum (a (Tuple (Vec Int) (Vec U16))) -> (Tuple (Vec Int) (Vec U16))
-  (let ((d (at a 1))
+(defn tensor_f16_reduce_sum (a F16Tensor) -> F16Tensor
+  (let ((d (.bits a))
         (n (len d)))
     (if (and (> n 0) (tensor_cuda_selected))
         (tensor_f16_scalar (at (cuda_f16_reduce 0 d) 0))
@@ -14,8 +14,8 @@
                        (recur (+ i 1) (+ acc (toF32 (f16_decode (at d i)))))))))
           (tensor_f16_scalar (f16_encode (toF64 s)))))))
 
-(defn tensor_f16_reduce_prod (a (Tuple (Vec Int) (Vec U16))) -> (Tuple (Vec Int) (Vec U16))
-  (let ((d (at a 1))
+(defn tensor_f16_reduce_prod (a F16Tensor) -> F16Tensor
+  (let ((d (.bits a))
         (n (len d)))
     (if (and (> n 0) (tensor_cuda_selected))
         (tensor_f16_scalar (at (cuda_f16_reduce 1 d) 0))
@@ -25,8 +25,8 @@
                        (recur (+ i 1) (* acc (toF32 (f16_decode (at d i)))))))))
           (tensor_f16_scalar (f16_encode (toF64 s)))))))
 
-(defn tensor_f16_reduce_mean (a (Tuple (Vec Int) (Vec U16))) -> (Tuple (Vec Int) (Vec U16))
-  (let ((d (at a 1))
+(defn tensor_f16_reduce_mean (a F16Tensor) -> F16Tensor
+  (let ((d (.bits a))
         (n (len d)))
     (when (= n 0)
       (panic "tensor_f16_reduce_mean: empty tensor"))
@@ -38,8 +38,8 @@
                        (recur (+ i 1) (+ acc (toF32 (f16_decode (at d i)))))))))
           (tensor_f16_scalar (f16_encode (toF64 (/ s (toF32 n)))))))))
 
-(defn tensor_f16_reduce_max (a (Tuple (Vec Int) (Vec U16))) -> (Tuple (Vec Int) (Vec U16))
-  (let ((d (at a 1))
+(defn tensor_f16_reduce_max (a F16Tensor) -> F16Tensor
+  (let ((d (.bits a))
         (n (len d)))
     (when (= n 0)
       (panic "tensor_f16_reduce_max: empty tensor"))
@@ -52,8 +52,8 @@
                            (recur (+ i 1) (if (> v acc) v acc)))))))
           (tensor_f16_scalar (f16_encode (toF64 best)))))))
 
-(defn tensor_f16_reduce_min (a (Tuple (Vec Int) (Vec U16))) -> (Tuple (Vec Int) (Vec U16))
-  (let ((d (at a 1))
+(defn tensor_f16_reduce_min (a F16Tensor) -> F16Tensor
+  (let ((d (.bits a))
         (n (len d)))
     (when (= n 0)
       (panic "tensor_f16_reduce_min: empty tensor"))
@@ -66,9 +66,9 @@
                            (recur (+ i 1) (if (< v acc) v acc)))))))
           (tensor_f16_scalar (f16_encode (toF64 best)))))))
 
-(defn tensor_f16_axis_sum (a (Tuple (Vec Int) (Vec U16))) (axis Int) (is_mean Bool) -> (Tuple (Vec Int) (Vec U16))
-  (let ((sa (at a 0))
-        (da (at a 1))
+(defn tensor_f16_axis_sum (a F16Tensor) (axis Int) (is_mean Bool) -> F16Tensor
+  (let ((sa (.shape a))
+        (da (.bits a))
         (rank (len sa)))
     (when (= rank 0)
       (panic "tensor_f16: axis reduction requires rank >= 1"))
@@ -91,7 +91,7 @@
           (when (and is_mean (= ksize 0))
             (panic "tensor_f16_mean_axis: cannot reduce an empty axis"))
           (if (and (> ksize 0) (tensor_cuda_selected))
-              (tuple out_shape (cuda_f16_axis (if is_mean 1 0) da outer inner ksize))
+              (F16Tensor out_shape (cuda_f16_axis (if is_mean 1 0) da outer inner ksize))
               (let ((out (Vec U16) (vec)))
                 (for (o (range 0 (* outer inner)))
                   (let ((oi (div o inner))
@@ -103,11 +103,11 @@
                                    (recur (+ k 1)
                                           (+ acc (toF32 (f16_decode (at da (+ (+ base ii) (* k inner)))))))))))
                       (push! out (f16_encode (toF64 (if is_mean (/ s (toF32 ksize)) s)))))))
-                (tuple out_shape out))))))))
+                (F16Tensor out_shape out))))))))
 
-(defn tensor_f16_axis_extreme (a (Tuple (Vec Int) (Vec U16))) (axis Int) (is_max Bool) -> (Tuple (Vec Int) (Vec U16))
-  (let ((sa (at a 0))
-        (da (at a 1))
+(defn tensor_f16_axis_extreme (a F16Tensor) (axis Int) (is_max Bool) -> F16Tensor
+  (let ((sa (.shape a))
+        (da (.bits a))
         (rank (len sa)))
     (when (= rank 0)
       (panic "tensor_f16: axis reduction requires rank >= 1"))
@@ -130,7 +130,7 @@
           (when (= ksize 0)
             (panic "tensor_f16: cannot reduce axis of size 0 with max/min"))
           (if (tensor_cuda_selected)
-              (tuple out_shape (cuda_f16_axis (if is_max 2 3) da outer inner ksize))
+              (F16Tensor out_shape (cuda_f16_axis (if is_max 2 3) da outer inner ksize))
               (let ((out (Vec U16) (vec)))
                 (for (o (range 0 (* outer inner)))
                   (let ((oi (div o inner))
@@ -145,13 +145,13 @@
                                                   (if (> v acc) v acc)
                                                   (if (< v acc) v acc))))))))
                       (push! out (f16_encode (toF64 best))))))
-                (tuple out_shape out))))))))
+                (F16Tensor out_shape out))))))))
 
-(defn tensor_f16_softmax (a (Tuple (Vec Int) (Vec U16))) -> (Tuple (Vec Int) (Vec U16))
-  (let ((sa (at a 0))
-        (da (at a 1))
+(defn tensor_f16_softmax (a F16Tensor) -> F16Tensor
+  (let ((sa (.shape a))
+        (da (.bits a))
         (rank (len sa))
-        (n (len (at a 1))))
+        (n (len (.bits a))))
     (when (= rank 0)
       (panic "tensor_f16_softmax: tensor must have rank >= 1"))
     (when (= n 0)
@@ -161,7 +161,7 @@
       (when (= last 0)
         (panic "tensor_f16_softmax: last dimension must be non-zero"))
       (if (tensor_cuda_selected)
-          (tuple (tensor_shape_copy sa) (cuda_f16_softmax da outer last))
+          (F16Tensor (tensor_shape_copy sa) (cuda_f16_softmax da outer last))
           (let ((out (Vec U16) (vec)))
             (for (o (range 0 outer))
               (let ((base (* o last)))
@@ -178,4 +178,4 @@
                     (for (k (range 0 last))
                       (let ((e (exp (- (toF32 (f16_decode (at da (+ base k)))) m))))
                         (push! out (f16_encode (toF64 (/ e s))))))))))
-            (tuple (tensor_shape_copy sa) out))))))
+            (F16Tensor (tensor_shape_copy sa) out))))))

@@ -22,6 +22,31 @@
 
 (use coll [vec len slice range])
 (use math [sqrt abs])
+
+(record LassoFitStats ()
+  (r2 F64)
+  (rmse F64))
+
+(record LassoResult ()
+  (beta (Vec F64))
+  (intercept F64)
+  (fitted (Vec F64))
+  (r2 F64)
+  (rmse F64)
+  (iterations Int))
+
+(record LassoPathResult ()
+  (betas (Vec (Vec F64)))
+  (intercepts (Vec F64))
+  (iterations (Vec Int)))
+
+(record LassoTensorResult ()
+  (beta F64Tensor)
+  (intercept F64)
+  (fitted F64Tensor)
+  (r2 F64)
+  (rmse F64)
+  (iterations Int))
 (use str [fmt])
 
 (defn lasso_soft_threshold (rho F64) (alpha F64) -> F64
@@ -31,7 +56,7 @@
           (+ rho alpha)
           0.0)))
 
-(defn lasso_fit_stats (y (Vec F64)) (fitted (Vec F64)) (n Int) -> (Tuple F64 F64)
+(defn lasso_fit_stats (y (Vec F64)) (fitted (Vec F64)) (n Int) -> LassoFitStats
   (let ((ym (loop ((i 0) (acc 0.0))
               (if (= i n)
                   acc
@@ -50,7 +75,7 @@
         (let ((r2 (if (<= sst 1.0e-15)
                       (if (<= sse 1.0e-15) 1.0 0.0)
                       (- 1.0 (/ sse sst)))))
-          (tuple r2 (sqrt (/ sse (toF64 n)))))))))
+          (LassoFitStats r2 (sqrt (/ sse (toF64 n)))))))))
 
 (defn lasso_predict (x (Vec F64)) (n Int) (p Int) (beta (Vec F64)) (intercept F64)
       -> (Vec F64)
@@ -73,7 +98,7 @@
 ; Returns (beta, intercept, fitted, r2, rmse, iterations)
 (defn lasso_fit (x (Vec F64)) (y (Vec F64)) (n Int) (p Int) (alpha F64)
                  (max_iters Int) (tol F64)
-      -> (Tuple (Vec F64) F64 (Vec F64) F64 F64 Int)
+      -> LassoResult
   (when (or (< n 1) (< p 1))
     (panic "lasso_fit: n and p must be positive"))
   (when (< alpha 0.0)
@@ -162,12 +187,12 @@
                     (- (at intercept) (* (at beta j) (at xbar j)))))
             (let ((fitted (lasso_predict x n p beta (at intercept))))
               (let ((st (lasso_fit_stats y fitted n)))
-                (tuple beta (at intercept) fitted (at st 0) (at st 1) (at iters_done))))))))))
+                (LassoResult beta (at intercept) fitted (.r2 st) (.rmse st) (at iters_done))))))))))
 
 ; Returns (betas per alpha, intercepts, iterations per alpha)
 (defn lasso_fit_path (x (Vec F64)) (y (Vec F64)) (n Int) (p Int) (alphas (Vec F64))
                       (max_iters Int) (tol F64)
-      -> (Tuple (Vec (Vec F64)) (Vec F64) (Vec Int))
+      -> LassoPathResult
   (when (< (len alphas) 1)
     (panic "lasso_fit_path: alphas must be non-empty"))
   (for (a (range 0 (len alphas)))
@@ -178,17 +203,17 @@
         (iters (Vec Int) (vec)))
     (for (a (range 0 (len alphas)))
       (let ((r (lasso_fit x y n p (at alphas a) max_iters tol)))
-        (push! betas (at r 0))
-        (push! intercepts (at r 1))
-        (push! iters (at r 5))))
-    (tuple betas intercepts iters)))
+        (push! betas (.beta r))
+        (push! intercepts (.intercept r))
+        (push! iters (.iterations r))))
+    (LassoPathResult betas intercepts iters)))
 
 ; ---------------------------------------------------------------------
 ; Tensor public API
 ; ---------------------------------------------------------------------
-(defn lasso_fit_tensor (x (Tuple (Vec Int) (Vec F64))) (y (Tuple (Vec Int) (Vec F64)))
+(defn lasso_fit_tensor (x F64Tensor) (y F64Tensor)
                        (alpha F64) (max_iters Int) (tol F64)
-      -> (Tuple (Tuple (Vec Int) (Vec F64)) F64 (Tuple (Vec Int) (Vec F64)) F64 F64 Int)
+      -> LassoTensorResult
   (let ((sx (tensor_f64_shape x))
         (sy (tensor_f64_shape y)))
     (when (not (= (len sx) 2))
@@ -201,16 +226,11 @@
       (when (not (= n ny))
         (panic (fmt "lasso_fit_tensor: x rows {} does not match y length {}" n ny)))
       (let ((r (lasso_fit (tensor_f64_to_vec x) (tensor_f64_to_vec y) n p alpha max_iters tol)))
-        (tuple (tensor_f64_new [p] (at r 0))
-               (at r 1)
-               (tensor_f64_new [n] (at r 2))
-               (at r 3)
-               (at r 4)
-               (at r 5))))))
+        (LassoTensorResult (tensor_f64_new [p] (.beta r)) (.intercept r) (tensor_f64_new [n] (.fitted r)) (.r2 r) (.rmse r) (.iterations r))))))
 
-(defn lasso_predict_tensor (x (Tuple (Vec Int) (Vec F64))) (beta (Tuple (Vec Int) (Vec F64)))
+(defn lasso_predict_tensor (x F64Tensor) (beta F64Tensor)
                             (intercept F64)
-      -> (Tuple (Vec Int) (Vec F64))
+      -> F64Tensor
   (let ((sx (tensor_f64_shape x))
         (sb (tensor_f64_shape beta)))
     (when (not (= (len sx) 2))

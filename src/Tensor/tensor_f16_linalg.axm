@@ -3,36 +3,36 @@
 ; ---------------------------------------------------------------------
 ; Elementwise operations
 ; ---------------------------------------------------------------------
-(defn tensor_f16_binary (a (Tuple (Vec Int) (Vec U16))) (b (Tuple (Vec Int) (Vec U16))) (op Int) -> (Tuple (Vec Int) (Vec U16))
-  (let ((sa (at a 0))
-        (sb (at b 0))
-        (da (at a 1))
-        (db (at b 1))
+(defn tensor_f16_binary (a F16Tensor) (b F16Tensor) (op Int) -> F16Tensor
+  (let ((sa (.shape a))
+        (sb (.shape b))
+        (da (.bits a))
+        (db (.bits b))
         (os (tensor_broadcast_shape sa sb))
         (osa (tensor_bcast_strides sa os))
         (osb (tensor_bcast_strides sb os))
         (ost (tensor_shape_strides os))
         (n (tensor_shape_size os)))
     (if (and (> n 0) (tensor_cuda_binary_selected (len os)))
-        (tuple os (cuda_f16_binary op da db os osa osb))
+        (F16Tensor os (cuda_f16_binary op da db os osa osb))
         (let ((out (Vec U16) (vec)))
           (loop ((i 0))
             (if (= i n)
-                (tuple os out)
+                (F16Tensor os out)
                 (let ((oa (tensor_flat_offset osa os ost i))
                       (ob (tensor_flat_offset osb os ost i)))
                   (push! out (tensor_f16_bin_apply op (at da oa) (at db ob)))
                   (recur (+ i 1)))))))))
 
-(defn tensor_f16_unary (a (Tuple (Vec Int) (Vec U16))) (op Int) -> (Tuple (Vec Int) (Vec U16))
-  (let ((da (at a 1))
+(defn tensor_f16_unary (a F16Tensor) (op Int) -> F16Tensor
+  (let ((da (.bits a))
         (n (len da)))
     (if (and (> n 0) (tensor_cuda_selected))
-        (tuple (tensor_shape_copy (at a 0)) (cuda_f16_unary op da))
+        (F16Tensor (tensor_shape_copy (.shape a)) (cuda_f16_unary op da))
         (let ((out (Vec U16) (vec)))
           (loop ((i 0))
             (if (= i n)
-                (tuple (tensor_shape_copy (at a 0)) out)
+                (F16Tensor (tensor_shape_copy (.shape a)) out)
                 (let ((v (at da i)))
                   (push! out (tensor_f16_un_apply op v))
                   (recur (+ i 1)))))))))
@@ -40,9 +40,9 @@
 ; ---------------------------------------------------------------------
 ; Linear algebra
 ; ---------------------------------------------------------------------
-(defn tensor_f16_matmul (a (Tuple (Vec Int) (Vec U16))) (b (Tuple (Vec Int) (Vec U16))) -> (Tuple (Vec Int) (Vec U16))
-  (let ((sa (at a 0))
-        (sb (at b 0)))
+(defn tensor_f16_matmul (a F16Tensor) (b F16Tensor) -> F16Tensor
+  (let ((sa (.shape a))
+        (sb (.shape b)))
     (when (not (= (len sa) 2))
       (panic "tensor_f16_matmul: left operand must have rank 2"))
     (when (not (= (len sb) 2))
@@ -53,10 +53,10 @@
           (n (at sb 1)))
       (when (not (= k k2))
         (panic (fmt "tensor_f16_matmul: inner dimensions mismatch ({} vs {})" k k2)))
-      (let ((da (at a 1))
-            (db (at b 1)))
+      (let ((da (.bits a))
+            (db (.bits b)))
         (if (tensor_cuda_selected)
-            (tuple [m n] (cuda_f16_matmul da db m n k))
+            (F16Tensor [m n] (cuda_f16_matmul da db m n k))
             (let ((out (Vec U16) (vec)))
               (for (i (range 0 m))
                 (for (j (range 0 n))
@@ -67,19 +67,19 @@
                                         (+ acc (* (toF32 (f16_decode (at da (+ (* i k) p))))
                                                   (toF32 (f16_decode (at db (+ (* p n) j)))))))))))
                     (push! out (f16_encode (toF64 s))))))
-              (tuple [m n] out)))))))
+              (F16Tensor [m n] out)))))))
 
-(defn tensor_f16_dot (a (Tuple (Vec Int) (Vec U16))) (b (Tuple (Vec Int) (Vec U16))) -> (Tuple (Vec Int) (Vec U16))
-  (let ((sa (at a 0))
-        (sb (at b 0)))
+(defn tensor_f16_dot (a F16Tensor) (b F16Tensor) -> F16Tensor
+  (let ((sa (.shape a))
+        (sb (.shape b)))
     (when (or (not (= (len sa) 1)) (not (= (len sb) 1)))
       (panic "tensor_f16_dot: both operands must be rank 1"))
     (let ((n (at sa 0))
           (m (at sb 0)))
       (when (not (= n m))
         (panic (fmt "tensor_f16_dot: length mismatch ({} vs {})" n m)))
-      (let ((da (at a 1))
-            (db (at b 1)))
+      (let ((da (.bits a))
+            (db (.bits b)))
         (if (and (> n 0) (tensor_cuda_selected))
             (tensor_f16_scalar (at (cuda_f16_dot da db) 0))
             (let ((s (loop ((i 0) (acc 0.0f32))
@@ -90,12 +90,12 @@
                                             (toF32 (f16_decode (at db i))))))))))
               (tensor_f16_scalar (f16_encode (toF64 s)))))))))
 
-(defn tensor_f16_transpose (a (Tuple (Vec Int) (Vec U16))) -> (Tuple (Vec Int) (Vec U16))
-  (let ((sa (at a 0))
-        (da (at a 1))
+(defn tensor_f16_transpose (a F16Tensor) -> F16Tensor
+  (let ((sa (.shape a))
+        (da (.bits a))
         (rank (len sa)))
     (if (<= rank 1)
-        (tuple (tensor_shape_copy sa) (slice da 0 (len da)))
+        (F16Tensor (tensor_shape_copy sa) (slice da 0 (len da)))
         (let ((os (Vec Int) (vec)))
           (for (d (range 0 rank))
             (push! os (at sa (- (- rank 1) d))))
@@ -108,13 +108,13 @@
                   (out (Vec U16) (vec)))
               (loop ((i 0))
                 (if (= i n)
-                    (tuple os out)
+                    (F16Tensor os out)
                     (let ((off (tensor_flat_offset eff os ost i)))
                       (push! out (at da off))
                       (recur (+ i 1)))))))))))
 
-(defn tensor_f16_reshape (a (Tuple (Vec Int) (Vec U16))) (new_shape (Vec Int)) -> (Tuple (Vec Int) (Vec U16))
-  (let ((sa (at a 0))
+(defn tensor_f16_reshape (a F16Tensor) (new_shape (Vec Int)) -> F16Tensor
+  (let ((sa (.shape a))
         (n (tensor_shape_size sa))
         (scan (loop ((d 0) (negs 0) (known 1))
                  (if (= d (len new_shape))
@@ -145,15 +145,15 @@
           (let ((total (tensor_shape_size resolved)))
             (when (not (= total n))
               (panic (fmt "tensor_f16_reshape: cannot reshape {} elements into shape of size {}" n total)))
-            (let ((da (at a 1)))
-              (tuple resolved (slice da 0 (len da))))))))))
+            (let ((da (.bits a)))
+              (F16Tensor resolved (slice da 0 (len da))))))))))
 
 ; ---------------------------------------------------------------------
 ; Indexing, slicing, concatenation, comparisons
 ; ---------------------------------------------------------------------
-(defn tensor_f16_slice (a (Tuple (Vec Int) (Vec U16))) (starts (Vec Int)) (sizes (Vec Int)) -> (Tuple (Vec Int) (Vec U16))
-  (let ((sa (at a 0))
-        (da (at a 1))
+(defn tensor_f16_slice (a F16Tensor) (starts (Vec Int)) (sizes (Vec Int)) -> F16Tensor
+  (let ((sa (.shape a))
+        (da (.bits a))
         (rank (len sa)))
     (when (not (= (len starts) rank))
       (panic "tensor_f16_slice: starts length must equal rank"))
@@ -179,13 +179,13 @@
             (out (Vec U16) (vec)))
         (loop ((i 0))
           (if (= i n)
-              (tuple out_shape out)
+              (F16Tensor out_shape out)
               (let ((off (+ base (tensor_flat_offset eff out_shape ost i))))
                 (push! out (at da off))
                 (recur (+ i 1)))))))))
 
-(defn tensor_f16_row (a (Tuple (Vec Int) (Vec U16))) (row_index Int) -> (Tuple (Vec Int) (Vec U16))
-  (let ((sa (at a 0))
+(defn tensor_f16_row (a F16Tensor) (row_index Int) -> F16Tensor
+  (let ((sa (.shape a))
         (rank (len sa)))
     (when (= rank 0)
       (panic "tensor_f16_row: tensor must have rank >= 1"))
@@ -204,8 +204,8 @@
             (push! new_shape (at sa d)))
           (tensor_f16_reshape (tensor_f16_slice a starts sizes) new_shape))))))
 
-(defn tensor_f16_at (a (Tuple (Vec Int) (Vec U16))) (indices (Vec Int)) -> U16
-  (let ((sa (at a 0))
+(defn tensor_f16_at (a F16Tensor) (indices (Vec Int)) -> U16
+  (let ((sa (.shape a))
         (rank (len sa)))
     (when (not (= (len indices) rank))
       (panic "tensor_f16_at: index rank mismatch"))
@@ -219,13 +219,13 @@
                          (when (or (< idx 0) (>= idx dim))
                            (panic "tensor_f16_at: index out of bounds"))
                          (recur (+ d 1) (+ acc (* idx (at st d))))))))))
-      (at (at a 1) off))))
+      (at (.bits a) off))))
 
-(defn tensor_f16_concat (a (Tuple (Vec Int) (Vec U16))) (b (Tuple (Vec Int) (Vec U16))) (axis Int) -> (Tuple (Vec Int) (Vec U16))
-  (let ((sa (at a 0))
-        (sb (at b 0))
-        (da (at a 1))
-        (db (at b 1))
+(defn tensor_f16_concat (a F16Tensor) (b F16Tensor) (axis Int) -> F16Tensor
+  (let ((sa (.shape a))
+        (sb (.shape b))
+        (da (.bits a))
+        (db (.bits b))
         (rank (len sa)))
     (when (not (= rank (len sb)))
       (panic "tensor_f16_concat: operands must have the same rank"))
@@ -247,7 +247,7 @@
               (out (Vec U16) (vec)))
           (loop ((i 0))
             (if (= i n)
-                (tuple out_shape out)
+                (F16Tensor out_shape out)
                 (let ((ca (mod (div i (at ost ax)) (at out_shape ax)))
                       (base_a (tensor_concat_base stra out_shape ost i ax))
                       (base_b (tensor_concat_base strb out_shape ost i ax)))
@@ -257,12 +257,12 @@
                              (at db (+ base_b (* (- ca a_ax) (at strb ax))))))
                   (recur (+ i 1))))))))))
 
-(defn tensor_f16_all_equal (a (Tuple (Vec Int) (Vec U16))) (b (Tuple (Vec Int) (Vec U16))) -> Bool
-  (if (not (tensor_shape_equal (at a 0) (at b 0)))
+(defn tensor_f16_all_equal (a F16Tensor) (b F16Tensor) -> Bool
+  (if (not (tensor_shape_equal (.shape a) (.shape b)))
       false
-      (let ((da (at a 1))
-            (db (at b 1))
-            (n (len (at a 1))))
+      (let ((da (.bits a))
+            (db (.bits b))
+            (n (len (.bits a))))
         (if (not (= n (len db)))
             false
             (loop ((i 0))
@@ -272,12 +272,12 @@
                       (recur (+ i 1))
                       false)))))))
 
-(defn tensor_f16_all_close (a (Tuple (Vec Int) (Vec U16))) (b (Tuple (Vec Int) (Vec U16))) (rtol F64) (atol F64) -> Bool
-  (if (not (tensor_shape_equal (at a 0) (at b 0)))
+(defn tensor_f16_all_close (a F16Tensor) (b F16Tensor) (rtol F64) (atol F64) -> Bool
+  (if (not (tensor_shape_equal (.shape a) (.shape b)))
       false
-      (let ((da (at a 1))
-            (db (at b 1))
-            (n (len (at a 1))))
+      (let ((da (.bits a))
+            (db (.bits b))
+            (n (len (.bits a))))
         (if (not (= n (len db)))
             false
             (loop ((i 0))

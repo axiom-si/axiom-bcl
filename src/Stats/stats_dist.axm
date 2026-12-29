@@ -3,6 +3,18 @@
 (use coll [len vec map filter slice range])
 (use math [sqrt exp log abs])
 
+(record FTestResult ()
+  (f F64)
+  (p_two_sided F64)
+  (p_upper F64)
+  (df1 F64)
+  (df2 F64))
+
+(record ChiSqResult ()
+  (stat F64)
+  (p F64)
+  (df F64))
+
 (defn stats_f_pvalue_upper (f_stat F64) (df1 F64) (df2 F64) -> F64
   (when (< f_stat 0.0)
     (panic "stats_f_pvalue_upper: F statistic must be non-negative"))
@@ -20,7 +32,7 @@
         (let ((p (* 2.0 m)))
           (if (> p 1.0) 1.0 p))))))
 
-(defn stats_f_test (a (Vec F64)) (b (Vec F64)) -> (Tuple F64 F64 F64 F64 F64)
+(defn stats_f_test (a (Vec F64)) (b (Vec F64)) -> FTestResult
   (let ((n1 (len a))
         (n2 (len b)))
     (when (or (< n1 2) (< n2 2))
@@ -34,7 +46,7 @@
             (df2 (toF64 (- n2 1))))
         (let ((pu (stats_f_pvalue_upper f_stat df1 df2))
               (p2 (stats_f_pvalue_two_sided f_stat df1 df2)))
-          (tuple f_stat p2 pu df1 df2))))))
+          (FTestResult f_stat p2 pu df1 df2))))))
 
 ; ---------------------------------------------------------------------
 ; Chi-square distribution and tests
@@ -46,7 +58,7 @@
     (panic "stats_chisq_pvalue_upper: degrees of freedom must be positive"))
   (stats_gammq (* 0.5 df) (* 0.5 x)))
 
-(defn stats_chisq_gof (observed (Vec F64)) (expected (Vec F64)) -> (Tuple F64 F64 F64)
+(defn stats_chisq_gof (observed (Vec F64)) (expected (Vec F64)) -> ChiSqResult
   (let ((k (len observed)))
     (when (< k 2)
       (panic "stats_chisq_gof: at least 2 categories are required"))
@@ -64,9 +76,9 @@
                         (let ((diff (- o e)))
                           (recur (+ i 1) (+ acc (/ (* diff diff) e)))))))))
       (let ((df (toF64 (- k 1))))
-        (tuple stat (stats_chisq_pvalue_upper stat df) df)))))
+        (ChiSqResult stat (stats_chisq_pvalue_upper stat df) df)))))
 
-(defn stats_chisq_independence (table (Vec (Vec F64))) -> (Tuple F64 F64 F64)
+(defn stats_chisq_independence (table (Vec (Vec F64))) -> ChiSqResult
   (let ((r (len table)))
     (when (< r 2)
       (panic "stats_chisq_independence: at least 2 rows are required"))
@@ -111,4 +123,4 @@
                                                    (recur (+ j 1) (+ a2 (/ (* diff diff) e)))))))))
                                 (recur (+ i 1) acc2)))))))
             (let ((df (toF64 (* (- r 1) (- c 1)))))
-              (tuple stat (stats_chisq_pvalue_upper stat df) df))))))))
+              (ChiSqResult stat (stats_chisq_pvalue_upper stat df) df))))))))

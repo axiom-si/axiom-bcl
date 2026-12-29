@@ -6,7 +6,7 @@
 ; ---------------------------------------------------------------------
 ; Tensor squared distances and assignment
 ; ---------------------------------------------------------------------
-(defn kmeans_dist2 (x (Tuple (Vec Int) (Vec F64))) (centroids (Tuple (Vec Int) (Vec F64))) -> (Tuple (Vec Int) (Vec F64))
+(defn kmeans_dist2 (x F64Tensor) (centroids F64Tensor) -> F64Tensor
   (let ((sx (tensor_f64_shape x))
         (sc (tensor_f64_shape centroids)))
     (when (not (= (len sx) 2))
@@ -26,7 +26,7 @@
         (let ((diff (tensor_f64_sub x3 c3)))
           (tensor_f64_sum_axis (tensor_f64_square diff) 2))))))
 
-(defn kmeans_argmin_row (dists (Tuple (Vec Int) (Vec F64))) (row Int) (k Int) -> Int
+(defn kmeans_argmin_row (dists F64Tensor) (row Int) (k Int) -> Int
   (loop ((j 1) (best_j 0) (best_v (tensor_f64_at dists [row 0])))
     (if (= j k)
         best_j
@@ -35,7 +35,7 @@
               (recur (+ j 1) j v)
               (recur (+ j 1) best_j best_v))))))
 
-(defn kmeans_assign (x (Tuple (Vec Int) (Vec F64))) (centroids (Tuple (Vec Int) (Vec F64))) -> (Vec Int)
+(defn kmeans_assign (x F64Tensor) (centroids F64Tensor) -> (Vec Int)
   (let ((sx (tensor_f64_shape x))
         (sc (tensor_f64_shape centroids)))
     (when (not (= (len sx) 2))
@@ -56,7 +56,7 @@
           (push! labels (kmeans_argmin_row dists i k)))
         labels))))
 
-(defn kmeans_inertia (x (Tuple (Vec Int) (Vec F64))) (centroids (Tuple (Vec Int) (Vec F64))) (labels (Vec Int)) -> F64
+(defn kmeans_inertia (x F64Tensor) (centroids F64Tensor) (labels (Vec Int)) -> F64
   (let ((sx (tensor_f64_shape x))
         (sc (tensor_f64_shape centroids)))
     (when (not (= (len sx) 2))

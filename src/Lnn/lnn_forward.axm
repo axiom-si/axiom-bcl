@@ -6,9 +6,9 @@
 ; ---------------------------------------------------------------------
 ; Forward temporal integration
 ; ---------------------------------------------------------------------
-(defn lnn_forward_cache (m (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) F64))
-                         (x (Tuple (Vec Int) (Vec F64)))
-  -> (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)))
+(defn lnn_forward_cache (m (Tuple F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64))
+                         (x F64Tensor)
+  -> (Tuple F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor)
   (let ((sx (tensor_f64_shape x)) (swi (tensor_f64_shape (lnn_win m))) (swr (tensor_f64_shape (lnn_wrec m)))
         (swg (tensor_f64_shape (lnn_wgate m))) (sug (tensor_f64_shape (lnn_ugate m))) (swo (tensor_f64_shape (lnn_wout m))))
     (when (not (= (len sx) 3))
@@ -62,22 +62,22 @@
                     (let ((probs (tensor_f64_softmax logits)))
                       (tuple x hstate zt gt meanh logits probs))))))))))))
 
-(defn lnn_hidden_states (m (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) F64))
-                         (x (Tuple (Vec Int) (Vec F64))) -> (Tuple (Vec Int) (Vec F64))
+(defn lnn_hidden_states (m (Tuple F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64))
+                         (x F64Tensor) -> F64Tensor
   (at (lnn_forward_cache m x) 1))
 
-(defn lnn_forward_logits (m (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) F64))
-                           (x (Tuple (Vec Int) (Vec F64))) -> (Tuple (Vec Int) (Vec F64))
+(defn lnn_forward_logits (m (Tuple F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64))
+                           (x F64Tensor) -> F64Tensor
   (at (lnn_forward_cache m x) 5))
 
-(defn lnn_predict_proba (m (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) F64))
-                          (x (Tuple (Vec Int) (Vec F64))) -> (Tuple (Vec Int) (Vec F64))
+(defn lnn_predict_proba (m (Tuple F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64))
+                          (x F64Tensor) -> F64Tensor
   (at (lnn_forward_cache m x) 6))
 
 ; ---------------------------------------------------------------------
 ; Labels, loss and prediction
 ; ---------------------------------------------------------------------
-(defn lnn_one_hot (labels (Vec Int)) (classes Int) -> (Tuple (Vec Int) (Vec F64))
+(defn lnn_one_hot (labels (Vec Int)) (classes Int) -> F64Tensor
   (when (< classes 1) (panic "lnn_one_hot: classes must be positive"))
   (let ((n (len labels)) (flat (Vec F64) (vec)))
     (for (i (range 0 n))

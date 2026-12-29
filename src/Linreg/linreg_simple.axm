@@ -3,6 +3,11 @@
 (use coll [vec len push! slice range])
 (use math [sqrt abs])
 
+(record LinregSimpleResult ()
+  (a F64)
+  (b F64)
+  (r2 F64))
+
 ; ---------------------------------------------------------------------
 ; Simple linear regression y = a + b*x
 ; ---------------------------------------------------------------------
@@ -12,7 +17,7 @@
       (set! (at out i) (+ a (* b (at xs i)))))
     out))
 
-(defn linreg_simple_fit (x (Vec F64)) (y (Vec F64)) -> (Tuple F64 F64 F64)
+(defn linreg_simple_fit (x (Vec F64)) (y (Vec F64)) -> LinregSimpleResult
   (let ((n (len x)))
     (when (< n 2)
       (panic "linreg_simple_fit: at least 2 points are required"))
@@ -40,10 +45,10 @@
               (let ((a (- my (* b mx))))
                 (let ((fitted (linreg_simple_predict x a b)))
                   (let ((st (linreg_fit_stats y fitted n)))
-                    (tuple a b (at st 0))))))))))))
+                    (LinregSimpleResult a b (.r2 st))))))))))))
 
-(defn linreg_simple_fit_tensor (x (Tuple (Vec Int) (Vec F64))) (y (Tuple (Vec Int) (Vec F64)))
-      -> (Tuple F64 F64 F64)
+(defn linreg_simple_fit_tensor (x F64Tensor) (y F64Tensor)
+      -> LinregSimpleResult
   (let ((sx (tensor_f64_shape x))
         (sy (tensor_f64_shape y)))
     (when (not (= (len sx) 1))

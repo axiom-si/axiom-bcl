@@ -3,7 +3,7 @@
 (use coll [vec len push! range])
 (use math [sqrt abs])
 
-(defn gnn_cross_entropy (probs (Tuple (Vec Int) (Vec F64))) (y (Tuple (Vec Int) (Vec F64))) (mask (Vec F64)) -> F64
+(defn gnn_cross_entropy (probs F64Tensor) (y F64Tensor) (mask (Vec F64)) -> F64
   (let ((sp (tensor_f64_shape probs)) (sy (tensor_f64_shape y)))
     (when (or (not (= (len sp) 2)) (not (= (len sy) 2))) (panic "gnn_cross_entropy: rank must be 2"))
     (when (or (not (= (at sp 0) (at sy 0))) (not (= (at sp 1) (at sy 1))))
@@ -15,26 +15,26 @@
             (let ((weighted (tensor_f64_mul row_loss (tensor_f64_new [n] mask))))
               (/ (- (tensor_f64_item (tensor_f64_reduce_sum weighted))) msum))))))))
 
-(defn gnn_loss (m (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64))))
-                (adj_norm (Tuple (Vec Int) (Vec F64))) (x (Tuple (Vec Int) (Vec F64))) (y (Tuple (Vec Int) (Vec F64))) (mask (Vec F64)) -> F64
+(defn gnn_loss (m (Tuple F64Tensor F64Tensor F64Tensor F64Tensor))
+                (adj_norm F64Tensor) (x F64Tensor) (y F64Tensor) (mask (Vec F64)) -> F64
   (gnn_cross_entropy (gnn_predict_proba m adj_norm x) y mask))
 
-(defn gnn_argmax_row (probs (Tuple (Vec Int) (Vec F64))) (row Int) (classes Int) -> Int
+(defn gnn_argmax_row (probs F64Tensor) (row Int) (classes Int) -> Int
   (loop ((j 1) (best_j 0) (best_v (tensor_f64_at probs [row 0])))
     (if (= j classes) best_j
         (let ((v (tensor_f64_at probs [row j])))
           (if (> v best_v) (recur (+ j 1) j v) (recur (+ j 1) best_j best_v))))))
 
-(defn gnn_predict (m (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64))))
-                   (adj_norm (Tuple (Vec Int) (Vec F64))) (x (Tuple (Vec Int) (Vec F64))) -> (Vec Int)
+(defn gnn_predict (m (Tuple F64Tensor F64Tensor F64Tensor F64Tensor))
+                   (adj_norm F64Tensor) (x F64Tensor) -> (Vec Int)
   (let ((probs (gnn_predict_proba m adj_norm x)))
     (let ((sp (tensor_f64_shape probs)))
       (let ((n (at sp 0)) (classes (at sp 1)) (out (Vec Int) (vec)))
         (for (i (range 0 n)) (push! out (gnn_argmax_row probs i classes)))
         out))))
 
-(defn gnn_accuracy (m (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64))))
-                     (adj_norm (Tuple (Vec Int) (Vec F64))) (x (Tuple (Vec Int) (Vec F64))) (labels (Vec Int)) (mask (Vec F64)) -> F64
+(defn gnn_accuracy (m (Tuple F64Tensor F64Tensor F64Tensor F64Tensor))
+                     (adj_norm F64Tensor) (x F64Tensor) (labels (Vec Int)) (mask (Vec F64)) -> F64
   (let ((pred (gnn_predict m adj_norm x)) (n (len labels)))
     (when (or (= n 0) (not (= n (len pred)))) (panic "gnn_accuracy: label length mismatch"))
     (let ((msum (gnn_mask_sum mask n)))

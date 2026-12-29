@@ -43,7 +43,7 @@
 ; ---------------------------------------------------------------------
 
 (defn img_huff_build (lens (Vec Int)) (n Int)
-      -> (Tuple (Vec Int) (Vec Int) (Vec Int) (Vec Int) Int)
+      -> HuffTable
   (let ((maxbits (loop ((i 0) (m 0))
                    (if (= i n)
                        m
@@ -79,15 +79,15 @@
                   (let ((at_pos (at next_pos l)))
                     (set! (at symbols at_pos) sym)
                     (set! (at next_pos l) (+ at_pos 1))))))
-            (tuple counts first_code first_index symbols maxbits)))))))
+            (HuffTable counts first_code first_index symbols maxbits)))))))
 
 (defn img_huff_decode (b (Vec Int)) (pos (Ref Int)) (buf (Ref Int)) (cnt (Ref Int))
-                      (table (Tuple (Vec Int) (Vec Int) (Vec Int) (Vec Int) Int)) -> Int
-  (let ((counts (at table 0))
-        (first_code (at table 1))
-        (first_index (at table 2))
-        (symbols (at table 3))
-        (maxbits (at table 4)))
+                      (table HuffTable) -> Int
+  (let ((counts (.counts table))
+        (first_code (.first_code table))
+        (first_index (.first_index table))
+        (symbols (.symbols table))
+        (maxbits (.maxbits table)))
     (when (= maxbits 0)
       (panic "zlib: attempt to decode with an empty Huffman table"))
     (loop ((lenv 1) (code 0))
@@ -103,7 +103,7 @@
                                    (- ncode (at first_code lenv))))
                     (recur (+ lenv 1) ncode)))))))))
 
-(defn img_huff_fixed_lit_table -> (Tuple (Vec Int) (Vec Int) (Vec Int) (Vec Int) Int)
+(defn img_huff_fixed_lit_table -> HuffTable
   (let ((lens (Vec Int) (vec 288 0)))
     (for (i (range 0 144)) (set! (at lens i) 8))
     (for (i (range 144 256)) (set! (at lens i) 9))
@@ -111,7 +111,7 @@
     (for (i (range 280 288)) (set! (at lens i) 8))
     (img_huff_build lens 288)))
 
-(defn img_huff_fixed_dist_table -> (Tuple (Vec Int) (Vec Int) (Vec Int) (Vec Int) Int)
+(defn img_huff_fixed_dist_table -> HuffTable
   (let ((lens (Vec Int) (vec 32 5)))
     (img_huff_build lens 32)))
 
@@ -120,8 +120,7 @@
 ; ---------------------------------------------------------------------
 
 (defn img_inflate_dynamic_tables (zbuf (Vec Int)) (pos (Ref Int)) (buf (Ref Int)) (cnt (Ref Int))
-      -> (Tuple (Tuple (Vec Int) (Vec Int) (Vec Int) (Vec Int) Int)
-                (Tuple (Vec Int) (Vec Int) (Vec Int) (Vec Int) Int))
+      -> HuffTables
   (let ((hlit (+ (img_br_read_bits zbuf pos buf cnt 5) 257))
         (hdist (+ (img_br_read_bits zbuf pos buf cnt 5) 1))
         (hclen (+ (img_br_read_bits zbuf pos buf cnt 4) 4))
@@ -170,13 +169,12 @@
                  (panic "zlib: invalid code length symbol"))))))
       (let ((lit_lens (slice lens 0 hlit))
             (dist_lens (slice lens hlit (+ hlit hdist))))
-        (tuple (img_huff_build lit_lens hlit)
-               (img_huff_build dist_lens hdist))))))
+        (HuffTables (img_huff_build lit_lens hlit) (img_huff_build dist_lens hdist))))))
 
 (defn img_inflate_block_data (zbuf (Vec Int)) (pos (Ref Int)) (buf (Ref Int)) (cnt (Ref Int))
                               (out (Vec Int))
-                              (lit_table (Tuple (Vec Int) (Vec Int) (Vec Int) (Vec Int) Int))
-                              (dist_table (Tuple (Vec Int) (Vec Int) (Vec Int) (Vec Int) Int)) -> Unit
+                              (lit_table HuffTable)
+                              (dist_table HuffTable) -> Unit
   (loop ((done false))
     (if done
         ()
@@ -249,7 +247,7 @@
                                          (img_huff_fixed_dist_table)))
                 ((= btype 2)
                  (let ((tabs (img_inflate_dynamic_tables zbuf pos buf cnt)))
-                   (img_inflate_block_data zbuf pos buf cnt out (at tabs 0) (at tabs 1))))
+                   (img_inflate_block_data zbuf pos buf cnt out (.lit tabs) (.dist tabs))))
                 (else
                  (panic "zlib: invalid deflate block type")))
               (if (= bfinal 1)

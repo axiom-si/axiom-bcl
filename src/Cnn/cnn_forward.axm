@@ -3,7 +3,7 @@
 (use coll [vec len push! range])
 (use math [sqrt abs])
 
-(defn cnn_conv_forward (x (Tuple (Vec Int) (Vec F64))) (w (Tuple (Vec Int) (Vec F64))) (b (Tuple (Vec Int) (Vec F64))) -> (Tuple (Vec Int) (Vec F64))
+(defn cnn_conv_forward (x F64Tensor) (w F64Tensor) (b F64Tensor) -> F64Tensor
   (let ((xs (at x 0)) (ws (at w 0)) (bs (at b 0)))
     (let ((dims (cnn_conv_shape xs ws)))
       (let ((n (at dims 0)) (hc (at dims 1)) (wc (at dims 2)) (co_n (at dims 3))
@@ -40,7 +40,7 @@
         (if (> b2 b1) (if (> b3 b2) i3 i2) (if (> b3 b1) i3 i1))
         (if (> b2 b0) (if (> b3 b2) i3 i2) (if (> b3 b0) i3 i0)))))
 
-(defn cnn_pool2d_forward (a (Tuple (Vec Int) (Vec F64))) -> (Tuple (Vec Int) (Vec F64))
+(defn cnn_pool2d_forward (a F64Tensor) -> F64Tensor
   (let ((sa (at a 0)) (da (at a 1)))
     (when (not (= (len sa) 4))
       (panic "cnn_pool2d_forward: input must have rank 4"))
@@ -62,8 +62,8 @@
                       (push! out (at da (cnn_pool_argmax da i0 i1 i2 i3)))))))))
           (tuple [n hp wp co] out))))))
 
-(defn cnn_forward_cache (model (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)))) (x (Tuple (Vec Int) (Vec F64)))
-  -> (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)))
+(defn cnn_forward_cache (model (Tuple F64Tensor F64Tensor F64Tensor F64Tensor)) (x F64Tensor)
+  -> (Tuple F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor)
   (let ((w (cnn_conv_w model)) (b (cnn_conv_b model)) (wd (cnn_dense_w model)) (bd (cnn_dense_b model)))
     (let ((conv (cnn_conv_forward x w b)))
       (let ((a (tensor_f64_relu conv)))
@@ -79,9 +79,9 @@
                       (let ((probs (tensor_f64_softmax logits)))
                         (tuple x conv a pooled flat probs)))))))))))))
 
-(defn cnn_forward_logits (model (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)))) (x (Tuple (Vec Int) (Vec F64))) -> (Tuple (Vec Int) (Vec F64))
+(defn cnn_forward_logits (model (Tuple F64Tensor F64Tensor F64Tensor F64Tensor)) (x F64Tensor) -> F64Tensor
   (let ((cache (cnn_forward_cache model x)))
     (tensor_f64_add (tensor_f64_matmul (at cache 4) (cnn_dense_w model)) (cnn_dense_b model))))
 
-(defn cnn_predict_proba (model (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)))) (x (Tuple (Vec Int) (Vec F64))) -> (Tuple (Vec Int) (Vec F64))
+(defn cnn_predict_proba (model (Tuple F64Tensor F64Tensor F64Tensor F64Tensor)) (x F64Tensor) -> F64Tensor
   (at (cnn_forward_cache model x) 5))

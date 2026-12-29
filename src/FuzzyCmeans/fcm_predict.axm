@@ -3,7 +3,7 @@
 (use coll [vec len push! slice range])
 (use math [sqrt abs])
 
-(defn fcm_predict_memberships_tensor (x (Tuple (Vec Int) (Vec F64))) (centers (Tuple (Vec Int) (Vec F64))) (m F64) -> (Tuple (Vec Int) (Vec F64))
+(defn fcm_predict_memberships_tensor (x F64Tensor) (centers F64Tensor) (m F64) -> F64Tensor
   (let ((d2 (fcm_dist2 x centers)))
     (fcm_update_memberships d2 m)))
 
@@ -19,7 +19,7 @@
                                            m)))
     (tensor_f64_to_vec u)))
 
-(defn fcm_argmax_row (u (Tuple (Vec Int) (Vec F64))) (row Int) (c Int) -> Int
+(defn fcm_argmax_row (u F64Tensor) (row Int) (c Int) -> Int
   (loop ((j 1) (best_j 0) (best_v (tensor_f64_at u [row 0])))
     (if (= j c)
         best_j

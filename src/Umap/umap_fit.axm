@@ -6,7 +6,7 @@
 ; ---------------------------------------------------------------------
 ; Cross-entropy embedding optimization
 ; ---------------------------------------------------------------------
-(defn umap_fit_tensor (x (Tuple (Vec Int) (Vec F64))) (n_neighbors Int) (max_iters Int) (learning_rate F64) (seed Int) -> (Tuple (Vec F64) F64)
+(defn umap_fit_tensor (x F64Tensor) (n_neighbors Int) (max_iters Int) (learning_rate F64) (seed Int) -> (Tuple (Vec F64) F64)
   (let ((sx (tensor_f64_shape x)))
     (when (not (= (len sx) 2))
       (panic "umap_fit: x must have rank 2 [n d]"))

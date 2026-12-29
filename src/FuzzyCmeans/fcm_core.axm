@@ -2,7 +2,7 @@
 ; AXIOM BCL: Fuzzy C-Means (FCM) clustering built on Axiom.BCL.Tensor.
 ;
 ; Data representation:
-;   X          = F64Tensor (Tuple (Vec Int) (Vec F64)) with shape [n d]
+;   X          = F64Tensor F64Tensor with shape [n d]
 ;   U          = F64Tensor membership matrix with shape [n c], values in [0,1],
 ;                each row sums to 1 (u_ij = membership of point i in cluster j)
 ;   centers    = F64Tensor with shape [c d]
@@ -33,7 +33,7 @@
   (let ((ns (mod (+ (* state 1103515245) 12345) 2147483648)))
     (tuple ns (div ns 65536))))
 
-(defn fcm_init_memberships (n Int) (c Int) (seed Int) -> (Tuple (Vec Int) (Vec F64))
+(defn fcm_init_memberships (n Int) (c Int) (seed Int) -> F64Tensor
   (when (or (< n 1) (< c 1))
     (panic "fcm_init_memberships: n and c must be positive"))
   (let ((raw (Vec F64) (vec)))
@@ -51,12 +51,12 @@
                              (recur (+ j 1) (+ acc (at raw (+ base j))))))))
         (for (j (range 0 c))
           (set! (at raw (+ base j)) (/ (at raw (+ base j)) row_sum)))))
-    (tuple [n c] raw)))
+    (F64Tensor [n c] raw)))
 
 ; ---------------------------------------------------------------------
 ; Tensor building blocks
 ; ---------------------------------------------------------------------
-(defn fcm_dist2 (x (Tuple (Vec Int) (Vec F64))) (centers (Tuple (Vec Int) (Vec F64))) -> (Tuple (Vec Int) (Vec F64))
+(defn fcm_dist2 (x F64Tensor) (centers F64Tensor) -> F64Tensor
   (let ((sx (tensor_f64_shape x))
         (sc (tensor_f64_shape centers)))
     (when (not (= (len sx) 2))
@@ -76,7 +76,7 @@
         (let ((diff (tensor_f64_sub x3 c3)))
           (tensor_f64_sum_axis (tensor_f64_square diff) 2))))))
 
-(defn fcm_update_centers (x (Tuple (Vec Int) (Vec F64))) (u (Tuple (Vec Int) (Vec F64))) (m F64) -> (Tuple (Vec Int) (Vec F64))
+(defn fcm_update_centers (x F64Tensor) (u F64Tensor) (m F64) -> F64Tensor
   (when (<= m 1.0)
     (panic "fcm_update_centers: fuzzifier m must be > 1"))
   (let ((sx (tensor_f64_shape x))
@@ -101,7 +101,7 @@
                   (numer (tensor_f64_matmul (tensor_f64_transpose w) x)))
               (tensor_f64_div numer denom_col))))))))
 
-(defn fcm_update_memberships (dists (Tuple (Vec Int) (Vec F64))) (m F64) -> (Tuple (Vec Int) (Vec F64))
+(defn fcm_update_memberships (dists F64Tensor) (m F64) -> F64Tensor
   (when (<= m 1.0)
     (panic "fcm_update_memberships: fuzzifier m must be > 1"))
   (let ((sd (tensor_f64_shape dists)))
@@ -118,7 +118,7 @@
             (let ((row_col (tensor_f64_reshape row_sum [n 1])))
               (tensor_f64_div w row_col))))))))
 
-(defn fcm_objective (x (Tuple (Vec Int) (Vec F64))) (centers (Tuple (Vec Int) (Vec F64))) (u (Tuple (Vec Int) (Vec F64))) (m F64) -> F64
+(defn fcm_objective (x F64Tensor) (centers F64Tensor) (u F64Tensor) (m F64) -> F64
   (when (<= m 1.0)
     (panic "fcm_objective: fuzzifier m must be > 1"))
   (let ((sx (tensor_f64_shape x))

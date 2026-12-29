@@ -6,7 +6,7 @@
 ; ---------------------------------------------------------------------
 ; Backpropagation
 ; ---------------------------------------------------------------------
-(defn gnn_relu_backward (h (Tuple (Vec Int) (Vec F64))) (dh (Tuple (Vec Int) (Vec F64))) -> (Tuple (Vec Int) (Vec F64))
+(defn gnn_relu_backward (h F64Tensor) (dh F64Tensor) -> F64Tensor
   (let ((sh (tensor_f64_shape h)) (sdh (tensor_f64_shape dh)))
     (when (not (= sh sdh)) (panic "gnn_relu_backward: shape mismatch"))
     (let ((hf (at h 1)) (dhf (at dh 1)) (size (tensor_f64_size h)) (dz (Vec F64) (vec)))
@@ -14,9 +14,9 @@
         (push! dz (if (> (at hf i) 0.0) (at dhf i) 0.0)))
       (tensor_f64_new sh dz))))
 
-(defn gnn_train_step (m (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64))))
-                       (adj_norm (Tuple (Vec Int) (Vec F64))) (x (Tuple (Vec Int) (Vec F64))) (y (Tuple (Vec Int) (Vec F64))) (mask (Vec F64)) (lr F64)
-  -> (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)))
+(defn gnn_train_step (m (Tuple F64Tensor F64Tensor F64Tensor F64Tensor))
+                       (adj_norm F64Tensor) (x F64Tensor) (y F64Tensor) (mask (Vec F64)) (lr F64)
+  -> (Tuple F64Tensor F64Tensor F64Tensor F64Tensor)
   (let ((w1 (gnn_w1 m)) (b1 (gnn_b1 m)) (w2 (gnn_w2 m)) (b2 (gnn_b2 m)))
     (let ((cache (gnn_forward_cache m adj_norm x)))
       (let ((ax (at cache 0)) (h1 (at cache 2)) (ah (at cache 3)) (probs (at cache 5)))
@@ -40,9 +40,9 @@
                                      (tensor_f64_sub w2 (tensor_f64_mul dw2 lrt))
                                      (tensor_f64_sub b2 (tensor_f64_mul db2 lrt))))))))))))))))))
 
-(defn gnn_fit (m (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64))))
-                (adj_norm (Tuple (Vec Int) (Vec F64))) (x (Tuple (Vec Int) (Vec F64))) (y (Tuple (Vec Int) (Vec F64))) (mask (Vec F64)) (epochs Int) (lr F64)
-  -> (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)))
+(defn gnn_fit (m (Tuple F64Tensor F64Tensor F64Tensor F64Tensor))
+                (adj_norm F64Tensor) (x F64Tensor) (y F64Tensor) (mask (Vec F64)) (epochs Int) (lr F64)
+  -> (Tuple F64Tensor F64Tensor F64Tensor F64Tensor)
   (when (< epochs 0) (panic "gnn_fit: epochs must be non-negative"))
   (loop ((e 0) (cur m))
     (if (= e epochs) cur (recur (+ e 1) (gnn_train_step cur adj_norm x y mask lr)))))

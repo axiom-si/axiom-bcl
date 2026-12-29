@@ -2,9 +2,9 @@
 ; AXIOM BCL: K-Means clustering library built on Axiom.BCL.Tensor.
 ;
 ; Data representation:
-;   X          = F64Tensor (Tuple (Vec Int) (Vec F64)) with shape [n d] (row-major)
+;   X          = F64Tensor F64Tensor with shape [n d] (row-major)
 ;   centroids  = F64Tensor with shape [k d]
-;   KMeansResult = (Tuple (Vec Int) (Vec F64) F64 Int)
+;   KMeansResult = KMeansResult
 ;     field 0: labels (Vec Int) length n, cluster index in [0, k)
 ;     field 1: final centroids flat row-major (Vec F64) length k*d
 ;     field 2: inertia = sum_i squared_distance(x_i, centroid[label_i])
@@ -43,14 +43,14 @@
                 (recur (+ i 1))
                 false)))))
 
-(defn kmeans_row_min_dist (dists (Tuple (Vec Int) (Vec F64))) (row Int) (cols Int) -> F64
+(defn kmeans_row_min_dist (dists F64Tensor) (row Int) (cols Int) -> F64
   (loop ((j 1) (best (tensor_f64_at dists [row 0])))
     (if (= j cols)
         best
         (let ((v (tensor_f64_at dists [row j])))
           (recur (+ j 1) (if (< v best) v best))))))
 
-(defn kmeans_min_distances (dists (Tuple (Vec Int) (Vec F64))) (n Int) (cols Int) -> (Vec F64)
+(defn kmeans_min_distances (dists F64Tensor) (n Int) (cols Int) -> (Vec F64)
   (let ((out (Vec F64) (vec)))
     (for (i (range 0 n))
       (push! out (kmeans_row_min_dist dists i cols)))

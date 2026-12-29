@@ -3,9 +3,9 @@
 (use coll [vec len push! slice range])
 (use math [sqrt exp log sin cos abs])
 
-(defn tensor_f32_matmul (a (Tuple (Vec Int) (Vec F32))) (b (Tuple (Vec Int) (Vec F32))) -> (Tuple (Vec Int) (Vec F32))
-  (let ((sa (at a 0))
-        (sb (at b 0)))
+(defn tensor_f32_matmul (a F32Tensor) (b F32Tensor) -> F32Tensor
+  (let ((sa (.shape a))
+        (sb (.shape b)))
     (when (not (= (len sa) 2))
       (panic "tensor_f32_matmul: left operand must have rank 2"))
     (when (not (= (len sb) 2))
@@ -16,10 +16,10 @@
           (n (at sb 1)))
       (when (not (= k k2))
         (panic (fmt "tensor_f32_matmul: inner dimensions mismatch ({} vs {})" k k2)))
-      (let ((da (at a 1))
-            (db (at b 1)))
+      (let ((da (.values a))
+            (db (.values b)))
         (if (tensor_cuda_selected)
-            (tuple [m n] (cuda_f32_matmul da db m n k))
+            (F32Tensor [m n] (cuda_f32_matmul da db m n k))
             (let ((out (Vec F32) (vec)))
               (for (i (range 0 m))
                 (for (j (range 0 n))
@@ -28,19 +28,19 @@
                                  acc
                                  (recur (+ p 1) (+ acc (* (at da (+ (* i k) p)) (at db (+ (* p n) j)))))))))
                     (push! out s))))
-              (tuple [m n] out)))))))
+              (F32Tensor [m n] out)))))))
 
-(defn tensor_f32_dot (a (Tuple (Vec Int) (Vec F32))) (b (Tuple (Vec Int) (Vec F32))) -> (Tuple (Vec Int) (Vec F32))
-  (let ((sa (at a 0))
-        (sb (at b 0)))
+(defn tensor_f32_dot (a F32Tensor) (b F32Tensor) -> F32Tensor
+  (let ((sa (.shape a))
+        (sb (.shape b)))
     (when (or (not (= (len sa) 1)) (not (= (len sb) 1)))
       (panic "tensor_f32_dot: both operands must have rank 1"))
     (let ((n (at sa 0))
           (m (at sb 0)))
       (when (not (= n m))
         (panic (fmt "tensor_f32_dot: length mismatch ({} vs {})" n m)))
-      (let ((da (at a 1))
-            (db (at b 1)))
+      (let ((da (.values a))
+            (db (.values b)))
         (if (and (> n 0) (tensor_cuda_selected))
             (tensor_f32_scalar (at (cuda_f32_dot da db) 0))
             (let ((s (loop ((i 0) (acc 0.0f32))
@@ -49,12 +49,12 @@
                            (recur (+ i 1) (+ acc (* (at da i) (at db i))))))))
               (tensor_f32_scalar s)))))))
 
-(defn tensor_f32_transpose (a (Tuple (Vec Int) (Vec F32))) -> (Tuple (Vec Int) (Vec F32))
-  (let ((sa (at a 0))
-        (da (at a 1))
+(defn tensor_f32_transpose (a F32Tensor) -> F32Tensor
+  (let ((sa (.shape a))
+        (da (.values a))
         (rank (len sa)))
     (if (<= rank 1)
-        (tuple (tensor_shape_copy sa) (slice da 0 (len da)))
+        (F32Tensor (tensor_shape_copy sa) (slice da 0 (len da)))
         (let ((os (Vec Int) (vec)))
           (for (d (range 0 rank))
             (push! os (at sa (- (- rank 1) d))))
@@ -67,13 +67,13 @@
                   (out (Vec F32) (vec)))
               (loop ((i 0))
                 (if (= i n)
-                    (tuple os out)
+                    (F32Tensor os out)
                     (let ((off (tensor_flat_offset eff os ost i)))
                       (push! out (at da off))
                       (recur (+ i 1)))))))))))
 
-(defn tensor_f32_reshape (a (Tuple (Vec Int) (Vec F32))) (new_shape (Vec Int)) -> (Tuple (Vec Int) (Vec F32))
-  (let ((sa (at a 0))
+(defn tensor_f32_reshape (a F32Tensor) (new_shape (Vec Int)) -> F32Tensor
+  (let ((sa (.shape a))
         (n (tensor_shape_size sa))
         (scan (loop ((d 0) (negs 0) (known 1))
                  (if (= d (len new_shape))
@@ -104,15 +104,15 @@
           (let ((total (tensor_shape_size resolved)))
             (when (not (= total n))
               (panic (fmt "tensor_f32_reshape: cannot reshape {} elements into shape of size {}" n total)))
-            (let ((da (at a 1)))
-              (tuple resolved (slice da 0 (len da))))))))))
+            (let ((da (.values a)))
+              (F32Tensor resolved (slice da 0 (len da))))))))))
 
 ; ---------------------------------------------------------------------
 ; FP64 tensor: indexing, concatenation, comparisons, softmax
 ; ---------------------------------------------------------------------
-(defn tensor_f32_slice (a (Tuple (Vec Int) (Vec F32))) (starts (Vec Int)) (sizes (Vec Int)) -> (Tuple (Vec Int) (Vec F32))
-  (let ((sa (at a 0))
-        (da (at a 1))
+(defn tensor_f32_slice (a F32Tensor) (starts (Vec Int)) (sizes (Vec Int)) -> F32Tensor
+  (let ((sa (.shape a))
+        (da (.values a))
         (rank (len sa)))
     (when (not (= (len starts) rank))
       (panic "tensor_f32_slice: starts length must equal rank"))
@@ -138,13 +138,13 @@
             (out (Vec F32) (vec)))
         (loop ((i 0))
           (if (= i n)
-              (tuple out_shape out)
+              (F32Tensor out_shape out)
               (let ((off (+ base (tensor_flat_offset eff out_shape ost i))))
                 (push! out (at da off))
                 (recur (+ i 1)))))))))
 
-(defn tensor_f32_row (a (Tuple (Vec Int) (Vec F32))) (row_index Int) -> (Tuple (Vec Int) (Vec F32))
-  (let ((sa (at a 0))
+(defn tensor_f32_row (a F32Tensor) (row_index Int) -> F32Tensor
+  (let ((sa (.shape a))
         (rank (len sa)))
     (when (= rank 0)
       (panic "tensor_f32_row: tensor must have rank >= 1"))
@@ -163,8 +163,8 @@
             (push! new_shape (at sa d)))
           (tensor_f32_reshape (tensor_f32_slice a starts sizes) new_shape))))))
 
-(defn tensor_f32_at (a (Tuple (Vec Int) (Vec F32))) (indices (Vec Int)) -> F32
-  (let ((sa (at a 0))
+(defn tensor_f32_at (a F32Tensor) (indices (Vec Int)) -> F32
+  (let ((sa (.shape a))
         (rank (len sa)))
     (when (not (= (len indices) rank))
       (panic "tensor_f32_at: index rank mismatch"))
@@ -178,13 +178,13 @@
                          (when (or (< idx 0) (>= idx dim))
                            (panic "tensor_f32_at: index out of bounds"))
                          (recur (+ d 1) (+ acc (* idx (at st d))))))))))
-      (at (at a 1) off))))
+      (at (.values a) off))))
 
-(defn tensor_f32_concat (a (Tuple (Vec Int) (Vec F32))) (b (Tuple (Vec Int) (Vec F32))) (axis Int) -> (Tuple (Vec Int) (Vec F32))
-  (let ((sa (at a 0))
-        (sb (at b 0))
-        (da (at a 1))
-        (db (at b 1))
+(defn tensor_f32_concat (a F32Tensor) (b F32Tensor) (axis Int) -> F32Tensor
+  (let ((sa (.shape a))
+        (sb (.shape b))
+        (da (.values a))
+        (db (.values b))
         (rank (len sa)))
     (when (not (= rank (len sb)))
       (panic "tensor_f32_concat: operands must have the same rank"))
@@ -206,7 +206,7 @@
               (out (Vec F32) (vec)))
           (loop ((i 0))
             (if (= i n)
-                (tuple out_shape out)
+                (F32Tensor out_shape out)
                 (let ((ca (mod (div i (at ost ax)) (at out_shape ax)))
                       (base_a (tensor_concat_base stra out_shape ost i ax))
                       (base_b (tensor_concat_base strb out_shape ost i ax)))
@@ -216,12 +216,12 @@
                              (at db (+ base_b (* (- ca a_ax) (at strb ax))))))
                   (recur (+ i 1))))))))))
 
-(defn tensor_f32_all_equal (a (Tuple (Vec Int) (Vec F32))) (b (Tuple (Vec Int) (Vec F32))) -> Bool
-  (if (not (tensor_shape_equal (at a 0) (at b 0)))
+(defn tensor_f32_all_equal (a F32Tensor) (b F32Tensor) -> Bool
+  (if (not (tensor_shape_equal (.shape a) (.shape b)))
       false
-      (let ((da (at a 1))
-            (db (at b 1))
-            (n (len (at a 1))))
+      (let ((da (.values a))
+            (db (.values b))
+            (n (len (.values a))))
         (if (not (= n (len db)))
             false
             (loop ((i 0))
@@ -231,12 +231,12 @@
                       (recur (+ i 1))
                       false)))))))
 
-(defn tensor_f32_all_close (a (Tuple (Vec Int) (Vec F32))) (b (Tuple (Vec Int) (Vec F32))) (rtol F32) (atol F32) -> Bool
-  (if (not (tensor_shape_equal (at a 0) (at b 0)))
+(defn tensor_f32_all_close (a F32Tensor) (b F32Tensor) (rtol F32) (atol F32) -> Bool
+  (if (not (tensor_shape_equal (.shape a) (.shape b)))
       false
-      (let ((da (at a 1))
-            (db (at b 1))
-            (n (len (at a 1))))
+      (let ((da (.values a))
+            (db (.values b))
+            (n (len (.values a))))
         (if (not (= n (len db)))
             false
             (loop ((i 0))
@@ -248,13 +248,13 @@
                         (recur (+ i 1))
                         false))))))))
 
-(defn tensor_f32_to_f64 (a (Tuple (Vec Int) (Vec F32))) -> (Tuple (Vec Int) (Vec F64))
-  (let ((da (at a 1))
+(defn tensor_f32_to_f64 (a F32Tensor) -> F64Tensor
+  (let ((da (.values a))
         (n (len da))
         (out (Vec F64) (vec)))
     (loop ((i 0))
       (if (= i n)
-          (tuple (tensor_shape_copy (at a 0)) out)
+          (F64Tensor (tensor_shape_copy (.shape a)) out)
           (let ((v (at da i)))
             (push! out (toF64 v))
             (recur (+ i 1)))))))

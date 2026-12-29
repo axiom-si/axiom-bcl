@@ -86,7 +86,7 @@
 ; ---------------------------------------------------------------------
 
 (defn img_jpeg_huff_build (bits (Vec Int)) (syms (Vec Int))
-      -> (Tuple (Vec Int) (Vec Int) (Vec Int) (Vec Int) Int)
+      -> HuffTable
   (let ((counts (Vec Int) (vec 17 0)))
     (for (i (range 0 16))
       (set! (at counts (+ i 1)) (at bits i)))
@@ -106,20 +106,20 @@
                 (set! (at first_index lenv)
                       (+ (at first_index (- lenv 1)) (at counts (- lenv 1))))
                 (recur (+ lenv 1) nc))))
-        (tuple counts first_code first_index syms maxbits)))))
+        (HuffTable counts first_code first_index syms maxbits)))))
 
-(defn img_jpeg_huff_empty -> (Tuple (Vec Int) (Vec Int) (Vec Int) (Vec Int) Int)
+(defn img_jpeg_huff_empty -> HuffTable
   (let ((bits (Vec Int) (vec 16 0))
         (syms (Vec Int) (vec)))
     (img_jpeg_huff_build bits syms)))
 
 (defn img_jpeg_huff_decode (zbuf (Vec Int)) (pos (Ref Int)) (buf (Ref Int)) (cnt (Ref Int))
-                          (table (Tuple (Vec Int) (Vec Int) (Vec Int) (Vec Int) Int)) -> Int
-  (let ((counts (at table 0))
-        (first_code (at table 1))
-        (first_index (at table 2))
-        (syms (at table 3))
-        (maxbits (at table 4)))
+                          (table HuffTable) -> Int
+  (let ((counts (.counts table))
+        (first_code (.first_code table))
+        (first_index (.first_index table))
+        (syms (.symbols table))
+        (maxbits (.maxbits table)))
     (when (= maxbits 0)
       (panic "jpeg: decoding with an empty Huffman table"))
     (loop ((lenv 1) (code 0))
@@ -136,12 +136,12 @@
                     (recur (+ lenv 1) ncode)))))))))
 
 (defn img_jpeg_huff_enc_build (bits (Vec Int)) (syms (Vec Int))
-      -> (Tuple (Vec Int) (Vec Int))
+      -> HuffCode
   (let ((codes (Vec Int) (vec 256 0))
         (lens (Vec Int) (vec 256 0)))
     (loop ((lenv 1) (idx 0) (code 0))
       (if (> lenv 16)
-          (tuple codes lens)
+          (HuffCode codes lens)
           (let ((cnt (at bits (- lenv 1))))
             (let ((after (loop ((k 0) (c code) (ix idx))
                            (if (= k cnt)
@@ -252,6 +252,5 @@
         (set! (at out i) (if (< q 1) 1 (if (> q 255) 255 q)))))
     out))
 
-(defn img_jpeg_debug_tables -> (Tuple (Tuple (Vec Int) (Vec Int)) (Tuple (Vec Int) (Vec Int)))
-  (tuple (img_jpeg_huff_enc_build img_jpeg_dc_luma_bits img_jpeg_dc_luma_syms)
-         (img_jpeg_huff_enc_build img_jpeg_ac_luma_bits img_jpeg_ac_luma_syms)))
+(defn img_jpeg_debug_tables -> HuffCodes
+  (HuffCodes (img_jpeg_huff_enc_build img_jpeg_dc_luma_bits img_jpeg_dc_luma_syms) (img_jpeg_huff_enc_build img_jpeg_ac_luma_bits img_jpeg_ac_luma_syms)))

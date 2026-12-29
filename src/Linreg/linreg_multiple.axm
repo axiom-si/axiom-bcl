@@ -3,6 +3,12 @@
 (use coll [vec len push! slice range])
 (use math [sqrt abs])
 
+(record LinregResult ()
+  (beta (Vec F64))
+  (fitted (Vec F64))
+  (r2 F64)
+  (rmse F64))
+
 ; ---------------------------------------------------------------------
 ; General least squares / multiple regression
 ; ---------------------------------------------------------------------
@@ -41,7 +47,7 @@
     out))
 
 (defn linreg_lstsq (x (Vec F64)) (y (Vec F64)) (n Int) (p Int) (ridge F64)
-      -> (Tuple (Vec F64) (Vec F64) F64 F64)
+      -> LinregResult
   (when (or (< n 1) (< p 1))
     (panic "linreg_lstsq: n and p must be positive"))
   (when (< ridge 0.0)
@@ -71,10 +77,10 @@
     (let ((beta (linreg_solve xtx xty p)))
       (let ((fitted (linreg_predict_design x n p beta)))
         (let ((st (linreg_fit_stats y fitted n)))
-          (tuple beta fitted (at st 0) (at st 1)))))))
+          (LinregResult beta fitted (.r2 st) (.rmse st)))))))
 
 (defn linreg_fit (x (Vec F64)) (y (Vec F64)) (n Int) (p Int) (ridge F64)
-      -> (Tuple (Vec F64) (Vec F64) F64 F64)
+      -> LinregResult
   (when (or (< n 1) (< p 0))
     (panic "linreg_fit: n must be positive and p non-negative"))
   (when (< ridge 0.0)
@@ -111,4 +117,4 @@
       (let ((beta (linreg_solve xtx xty q)))
         (let ((fitted (linreg_predict_design d n q beta)))
           (let ((st (linreg_fit_stats y fitted n)))
-            (tuple beta fitted (at st 0) (at st 1))))))))
+            (LinregResult beta fitted (.r2 st) (.rmse st))))))))

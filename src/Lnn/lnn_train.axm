@@ -6,10 +6,10 @@
 ; ---------------------------------------------------------------------
 ; Full backpropagation through time
 ; ---------------------------------------------------------------------
-(defn lnn_gradients (m (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) F64))
-                     (x (Tuple (Vec Int) (Vec F64))) (y (Tuple (Vec Int) (Vec F64)))
-                     (cache (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64))))
-  -> (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)))
+(defn lnn_gradients (m (Tuple F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64))
+                     (x F64Tensor) (y F64Tensor)
+                     (cache (Tuple F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor))
+  -> (Tuple F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor)
   (let ((sx (tensor_f64_shape x)) (sy (tensor_f64_shape y)) (sp (tensor_f64_shape (at cache 6))))
     (when (or (not (= (len sy) 2)) (not (= (at sy 0) (at sp 0))) (not (= (at sy 1) (at sp 1))))
       (panic "lnn_train_step: target shape must be [batch, classes]"))
@@ -75,9 +75,9 @@
              (tensor_f64_new [hid] db) (tensor_f64_new [hid] dbg)
              (tensor_f64_new [hid out_dim] dWout) (tensor_f64_new [out_dim] dbout)))))
 
-(defn lnn_train_step (m (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) F64))
-                       (x (Tuple (Vec Int) (Vec F64))) (y (Tuple (Vec Int) (Vec F64))) (lr F64)
-  -> (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) F64)
+(defn lnn_train_step (m (Tuple F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64))
+                       (x F64Tensor) (y F64Tensor) (lr F64)
+  -> (Tuple F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64)
   (let ((cache (lnn_forward_cache m x)))
     (let ((g (lnn_gradients m x y cache)))
       (let ((lrt (tensor_f64_scalar lr)))
@@ -91,9 +91,9 @@
                (tensor_f64_sub (lnn_bout m) (tensor_f64_mul (at g 7) lrt))
                (lnn_dt m))))))
 
-(defn lnn_fit (m (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) F64))
-                (x (Tuple (Vec Int) (Vec F64))) (y (Tuple (Vec Int) (Vec F64))) (epochs Int) (lr F64)
-  -> (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) F64)
+(defn lnn_fit (m (Tuple F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64))
+                (x F64Tensor) (y F64Tensor) (epochs Int) (lr F64)
+  -> (Tuple F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64)
   (when (< epochs 0) (panic "lnn_fit: epochs must be non-negative"))
   (loop ((e 0) (cur m))
     (if (= e epochs) cur (recur (+ e 1) (lnn_train_step cur x y lr)))))

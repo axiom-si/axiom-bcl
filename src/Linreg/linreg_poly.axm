@@ -3,10 +3,15 @@
 (use coll [vec len push! slice range])
 (use math [sqrt abs])
 
+(record LinregPolyResult ()
+  (coeffs (Vec F64))
+  (r2 F64)
+  (rmse F64))
+
 ; ---------------------------------------------------------------------
 ; Polynomial least-squares fit (Vandermonde design, coefficients ascending)
 ; ---------------------------------------------------------------------
-(defn linreg_polyfit (x (Vec F64)) (y (Vec F64)) (degree Int) -> (Tuple (Vec F64) F64 F64)
+(defn linreg_polyfit (x (Vec F64)) (y (Vec F64)) (degree Int) -> LinregPolyResult
   (let ((n (len x)))
     (when (< degree 0)
       (panic "linreg_polyfit: degree must be non-negative"))
@@ -25,7 +30,7 @@
                   (set! (at d (+ (* i q) j)) pw)
                   (recur (+ j 1) (* pw xi)))))))
       (let ((res (linreg_lstsq d y n q 0.0)))
-        (tuple (at res 0) (at res 2) (at res 3))))))
+        (LinregPolyResult (.beta res) (.r2 res) (.rmse res))))))
 
 (defn linreg_polyval (x (Vec F64)) (coeffs (Vec F64)) -> (Vec F64)
   (let ((q (len coeffs)))

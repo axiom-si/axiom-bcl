@@ -8,76 +8,76 @@
 ; ---------------------------------------------------------------------
 ; Dimension / variable queries
 ; ---------------------------------------------------------------------
-(defn nc_dim_raw_len (dims (Vec (Tuple Str Int))) (dimid Int) -> Int
+(defn nc_dim_raw_len (dims (Vec NcDim)) (dimid Int) -> Int
   (if (or (< dimid 0) (>= dimid (len dims)))
       (panic (fmt "netcdf: invalid dimension id {}" dimid))
-      (at (at dims dimid) 1)))
+      (.length (at dims dimid))))
 
-(defn nc_dim_len_resolved (dims (Vec (Tuple Str Int))) (numrecs Int) (dimid Int) -> Int
+(defn nc_dim_len_resolved (dims (Vec NcDim)) (numrecs Int) (dimid Int) -> Int
   (let ((raw (nc_dim_raw_len dims dimid)))
     (if (= raw 0) numrecs raw)))
 
-(defn nc_find_unlimited_dim (dims (Vec (Tuple Str Int))) -> Int
+(defn nc_find_unlimited_dim (dims (Vec NcDim)) -> Int
   (loop ((i 0))
     (if (>= i (len dims))
         -1
-        (if (= (at (at dims i) 1) 0)
+        (if (= (.length (at dims i)) 0)
             i
             (recur (+ i 1))))))
 
-(defn nc_find_rowdim (dims (Vec (Tuple Str Int))) (vars (Vec (Tuple Str (Vec Int) Int Int Int))) -> Int
+(defn nc_find_rowdim (dims (Vec NcDim)) (vars (Vec NcVar)) -> Int
   (let ((unl (nc_find_unlimited_dim dims)))
     (if (>= unl 0)
         unl
         (loop ((i 0))
           (if (>= i (len vars))
               (panic "netcdf: file contains no dimensioned variables")
-              (let ((dimids (at (at vars i) 1)))
+              (let ((dimids (.dimids (at vars i))))
                 (if (> (len dimids) 0)
                     (at dimids 0)
                     (recur (+ i 1)))))))))
 
-(defn nc_var_is_record (dims (Vec (Tuple Str Int))) (v (Tuple Str (Vec Int) Int Int Int)) -> Bool
-  (let ((dimids (at v 1)))
+(defn nc_var_is_record (dims (Vec NcDim)) (v NcVar) -> Bool
+  (let ((dimids (.dimids v)))
     (if (= (len dimids) 0)
         false
         (= (nc_dim_raw_len dims (at dimids 0)) 0))))
 
-(defn nc_record_stride (dims (Vec (Tuple Str Int))) (vars (Vec (Tuple Str (Vec Int) Int Int Int))) -> Int
+(defn nc_record_stride (dims (Vec NcDim)) (vars (Vec NcVar)) -> Int
   (loop ((i 0) (acc 0))
     (if (>= i (len vars))
         acc
         (if (nc_var_is_record dims (at vars i))
-            (recur (+ i 1) (+ acc (at (at vars i) 3)))
+            (recur (+ i 1) (+ acc (.vsize (at vars i))))
             (recur (+ i 1) acc)))))
 
-(defn nc_var_rest_count (dims (Vec (Tuple Str Int))) (numrecs Int) (v (Tuple Str (Vec Int) Int Int Int)) -> Int
-  (let ((dimids (at v 1)))
+(defn nc_var_rest_count (dims (Vec NcDim)) (numrecs Int) (v NcVar) -> Int
+  (let ((dimids (.dimids v)))
     (loop ((i 1) (acc 1))
       (if (>= i (len dimids))
           acc
           (recur (+ i 1) (* acc (nc_dim_len_resolved dims numrecs (at dimids i))))))))
 
-(defn nc_var_total_count (dims (Vec (Tuple Str Int))) (numrecs Int) (v (Tuple Str (Vec Int) Int Int Int)) -> Int
+(defn nc_var_total_count (dims (Vec NcDim)) (numrecs Int) (v NcVar) -> Int
   (if (nc_var_is_record dims v)
       (* numrecs (nc_var_rest_count dims numrecs v))
-      (let ((dimids (at v 1)))
+      (let ((dimids (.dimids v)))
         (loop ((i 0) (acc 1))
           (if (>= i (len dimids))
               acc
               (recur (+ i 1) (* acc (nc_dim_len_resolved dims numrecs (at dimids i)))))))))
 
-(defn nc_var_outer_len (dims (Vec (Tuple Str Int))) (numrecs Int) (v (Tuple Str (Vec Int) Int Int Int)) -> Int
-  (let ((dimids (at v 1)))
+(defn nc_var_outer_len (dims (Vec NcDim)) (numrecs Int) (v NcVar) -> Int
+  (let ((dimids (.dimids v)))
     (if (= (len dimids) 0)
         1
         (nc_dim_len_resolved dims numrecs (at dimids 0)))))
 
-(defn nc_var_offset (dims (Vec (Tuple Str Int))) (numrecs Int) (recstride Int)
-                    (v (Tuple Str (Vec Int) Int Int Int)) (index Int) -> Int
-  (let ((begin (at v 4))
-        (tp (at v 2))
-        (dimids (at v 1))
+(defn nc_var_offset (dims (Vec NcDim)) (numrecs Int) (recstride Int)
+                    (v NcVar) (index Int) -> Int
+  (let ((begin (.begin v))
+        (tp (.type v))
+        (dimids (.dimids v))
         (esz (nc_type_size tp)))
     (if (= (len dimids) 0)
         begin
@@ -88,15 +88,15 @@
                 (+ begin (* rec recstride) (* within esz))))
             (+ begin (* index esz))))))
 
-(defn nc_find_var (vars (Vec (Tuple Str (Vec Int) Int Int Int))) (name Str) -> Int
+(defn nc_find_var (vars (Vec NcVar)) (name Str) -> Int
   (loop ((i 0))
     (if (>= i (len vars))
         -1
-        (if (= (at (at vars i) 0) name)
+        (if (= (.name (at vars i)) name)
             i
             (recur (+ i 1))))))
 
-(defn nc_require_var (vars (Vec (Tuple Str (Vec Int) Int Int Int))) (name Str) -> (Tuple Str (Vec Int) Int Int Int)
+(defn nc_require_var (vars (Vec NcVar)) (name Str) -> NcVar
   (let ((idx (nc_find_var vars name)))
     (if (< idx 0)
         (panic (fmt "netcdf: variable '{}' does not exist" name))
@@ -151,10 +151,10 @@
 ; ---------------------------------------------------------------------
 ; Variable value readers (internal)
 ; ---------------------------------------------------------------------
-(defn nc_var_values_f64 (b (Vec Int)) (dims (Vec (Tuple Str Int))) (numrecs Int)
-                        (vars (Vec (Tuple Str (Vec Int) Int Int Int))) (recstride Int) (name Str) -> (Vec F64)
+(defn nc_var_values_f64 (b (Vec Int)) (dims (Vec NcDim)) (numrecs Int)
+                        (vars (Vec NcVar)) (recstride Int) (name Str) -> (Vec F64)
   (let ((v (nc_require_var vars name))
-        (tp (at v 2)))
+        (tp (.type v)))
     (when (= tp nc_type_char)
       (panic (fmt "netcdf: variable '{}' is NC_CHAR, not numeric" name)))
     (let ((count (nc_var_total_count dims numrecs v))
@@ -163,10 +163,10 @@
         (push! out (nc_elem_f64 b (nc_var_offset dims numrecs recstride v i) tp)))
       out)))
 
-(defn nc_var_values_int (b (Vec Int)) (dims (Vec (Tuple Str Int))) (numrecs Int)
-                        (vars (Vec (Tuple Str (Vec Int) Int Int Int))) (recstride Int) (name Str) -> (Vec Int)
+(defn nc_var_values_int (b (Vec Int)) (dims (Vec NcDim)) (numrecs Int)
+                        (vars (Vec NcVar)) (recstride Int) (name Str) -> (Vec Int)
   (let ((v (nc_require_var vars name))
-        (tp (at v 2)))
+        (tp (.type v)))
     (when (= tp nc_type_char)
       (panic (fmt "netcdf: variable '{}' is NC_CHAR, not numeric" name)))
     (let ((count (nc_var_total_count dims numrecs v))
@@ -175,11 +175,11 @@
         (push! out (nc_elem_int b (nc_var_offset dims numrecs recstride v i) tp)))
       out)))
 
-(defn nc_var_values_str (b (Vec Int)) (dims (Vec (Tuple Str Int))) (numrecs Int)
-                        (vars (Vec (Tuple Str (Vec Int) Int Int Int))) (recstride Int) (name Str) -> (Vec Str)
+(defn nc_var_values_str (b (Vec Int)) (dims (Vec NcDim)) (numrecs Int)
+                        (vars (Vec NcVar)) (recstride Int) (name Str) -> (Vec Str)
   (let ((v (nc_require_var vars name))
-        (tp (at v 2))
-        (dimids (at v 1)))
+        (tp (.type v))
+        (dimids (.dimids v)))
     (if (= tp nc_type_char)
         (let ((nd (len dimids))
               (rest (nc_var_rest_count dims numrecs v))

@@ -9,8 +9,8 @@
 (use coll [vec len push! range])
 (use math [sqrt exp log sin cos abs])
 
-(defn transformer_layer_norm (x (Tuple (Vec Int) (Vec F64))) (gamma (Tuple (Vec Int) (Vec F64))) (beta (Tuple (Vec Int) (Vec F64))) (eps F64)
-  -> (Tuple (Vec Int) (Vec F64))
+(defn transformer_layer_norm (x F64Tensor) (gamma F64Tensor) (beta F64Tensor) (eps F64)
+  -> F64Tensor
   (let ((sx (tensor_f64_shape x)))
     (when (not (= (len sx) 2))
       (panic "transformer_layer_norm: input must have rank 2 [tokens, dim]"))
@@ -26,8 +26,8 @@
               (let ((norm (tensor_f64_mul centered inv)))
                 (tensor_f64_add (tensor_f64_mul norm gamma) beta)))))))))
 
-(defn transformer_rms_norm (x (Tuple (Vec Int) (Vec F64))) (gamma (Tuple (Vec Int) (Vec F64))) (eps F64)
-  -> (Tuple (Vec Int) (Vec F64))
+(defn transformer_rms_norm (x F64Tensor) (gamma F64Tensor) (eps F64)
+  -> F64Tensor
   (let ((sx (tensor_f64_shape x)))
     (when (not (= (len sx) 2))
       (panic "transformer_rms_norm: input must have rank 2 [tokens, dim]"))
@@ -38,7 +38,7 @@
         (let ((rms (tensor_f64_sqrt (tensor_f64_add ms (tensor_f64_full [tokens 1] eps)))))
           (tensor_f64_mul (tensor_f64_div x rms) gamma))))))
 
-(defn transformer_gelu (x (Tuple (Vec Int) (Vec F64))) -> (Tuple (Vec Int) (Vec F64))
+(defn transformer_gelu (x F64Tensor) -> F64Tensor
   (let ((half (tensor_f64_scalar 0.5))
         (one (tensor_f64_full (tensor_f64_shape x) 1.0))
         (c (tensor_f64_scalar 0.7978845608028654)))
@@ -46,7 +46,7 @@
       (let ((inner (tensor_f64_mul c (tensor_f64_add x (tensor_f64_mul (tensor_f64_scalar 0.044715) x3)))))
         (tensor_f64_mul (tensor_f64_mul half x) (tensor_f64_add one (tensor_f64_tanh inner)))))))
 
-(defn transformer_sinusoidal_positions (seq_len Int) (dim Int) -> (Tuple (Vec Int) (Vec F64))
+(defn transformer_sinusoidal_positions (seq_len Int) (dim Int) -> F64Tensor
   (when (or (<= seq_len 0) (<= dim 0) (not (= (mod dim 2) 0)))
     (panic "transformer_sinusoidal_positions: seq_len and even dim must be positive"))
   (let ((out (Vec F64) (vec (* seq_len dim) 0.0)))
@@ -57,7 +57,7 @@
           (set! (at out (+ (* pos dim) (+ (* 2 i) 1))) (cos angle)))))
     (tensor_f64_new [seq_len dim] out)))
 
-(defn transformer_embedding (weights (Tuple (Vec Int) (Vec F64))) (ids (Vec Int)) -> (Tuple (Vec Int) (Vec F64))
+(defn transformer_embedding (weights F64Tensor) (ids (Vec Int)) -> F64Tensor
   (let ((sw (tensor_f64_shape weights)))
     (when (not (= (len sw) 2))
       (panic "transformer_embedding: embedding table must have rank 2 [vocab, dim]"))
@@ -73,5 +73,5 @@
               (push! out (at wf (+ (* id dim) d))))))
         (tensor_f64_new [tokens dim] out)))))
 
-(defn transformer_scale_embedding (x (Tuple (Vec Int) (Vec F64))) (scale F64) -> (Tuple (Vec Int) (Vec F64))
+(defn transformer_scale_embedding (x F64Tensor) (scale F64) -> F64Tensor
   (tensor_f64_mul x (tensor_f64_scalar scale)))

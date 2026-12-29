@@ -11,7 +11,7 @@
 (defn img_bmp_stride (width Int) (bpp Int) -> Int
   (* 4 (div (+ (* width bpp) 31) 32)))
 
-(defn img_decode_bmp (b (Vec Int)) -> (Tuple Int Int (Vec Int))
+(defn img_decode_bmp (b (Vec Int)) -> Image
   (when (< (len b) 54)
     (panic "bmp: file is too small"))
   (when (or (!= (bytes_get_u8 b 0) 66) (!= (bytes_get_u8 b 1) 77))
@@ -63,13 +63,13 @@
                             (set! (at pixels dst) (bytes_get_u8 b (+ poff 2))))))))))
           (img_from_pixels w h pixels))))))
 
-(defn img_load_bmp (path Str) -> (Tuple Int Int (Vec Int))
+(defn img_load_bmp (path Str) -> Image
   (img_decode_bmp (read_binary path)))
 
-(defn img_bmp_bytes (img (Tuple Int Int (Vec Int))) -> (Vec Int)
+(defn img_bmp_bytes (img Image) -> (Vec Int)
   (let ((w (img_width img))
         (h (img_height img))
-        (pixels (at img 2)))
+        (pixels (.pixels img)))
     (let ((stride (img_bmp_stride w 24))
           (data_size (* stride h))
           (out (Vec Int) (vec)))
@@ -100,5 +100,5 @@
             (bytes_push_u8! out 0))))
       out)))
 
-(defn img_save_bmp (path Str) (img (Tuple Int Int (Vec Int))) -> Unit
+(defn img_save_bmp (path Str) (img Image) -> Unit
   (write_binary path (img_bmp_bytes img)))

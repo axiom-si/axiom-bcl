@@ -3,10 +3,16 @@
 (use coll [vec len push! slice range])
 (use math [sqrt abs])
 
+(record FcmResult ()
+  (memberships (Vec F64))
+  (centers (Vec F64))
+  (objective F64)
+  (iterations Int))
+
 ; ---------------------------------------------------------------------
 ; Fit / prediction / labels
 ; ---------------------------------------------------------------------
-(defn fcm_fit_tensor (x (Tuple (Vec Int) (Vec F64))) (c Int) (m F64) (max_iters Int) (eps F64) (seed Int) -> (Tuple (Vec F64) (Vec F64) F64 Int)
+(defn fcm_fit_tensor (x F64Tensor) (c Int) (m F64) (max_iters Int) (eps F64) (seed Int) -> FcmResult
   (let ((sx (tensor_f64_shape x)))
     (when (not (= (len sx) 2))
       (panic "fcm_fit_tensor: x must have rank 2 [n d]"))
@@ -39,12 +45,9 @@
                 (iters (at fin 1)))
             (let ((centers (fcm_update_centers x u_final m)))
               (let ((obj (fcm_objective x centers u_final m)))
-                (tuple (tensor_f64_to_vec u_final)
-                       (tensor_f64_to_vec centers)
-                       obj
-                       iters)))))))))
+                (FcmResult (tensor_f64_to_vec u_final) (tensor_f64_to_vec centers) obj iters)))))))))
 
-(defn fcm_fit (x (Vec F64)) (n Int) (d Int) (c Int) (m F64) (max_iters Int) (eps F64) (seed Int) -> (Tuple (Vec F64) (Vec F64) F64 Int)
+(defn fcm_fit (x (Vec F64)) (n Int) (d Int) (c Int) (m F64) (max_iters Int) (eps F64) (seed Int) -> FcmResult
   (when (or (< n 1) (< d 1))
     (panic "fcm_fit: n and d must be positive"))
   (when (not (= (len x) (* n d)))

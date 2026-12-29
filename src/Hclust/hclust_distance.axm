@@ -2,7 +2,7 @@
 ; AXIOM BCL: Agglomerative hierarchical clustering (dendrogram) built on Axiom.BCL.Tensor.
 ;
 ; Data representation:
-;   X          = F64Tensor (Tuple (Vec Int) (Vec F64)) with shape [n d]
+;   X          = F64Tensor F64Tensor with shape [n d]
 ;   linkage    = flat (Vec F64) row-major [(n-1) x 4]; each merge row is
 ;                (left_child_id, right_child_id, merge_distance, cluster_size)
 ;                where leaves are node ids 0..n-1 and merge r creates node id n+r
@@ -28,10 +28,15 @@
 (use coll [vec len push! slice range])
 (use math [sqrt abs])
 
+(record Hclosest ()
+  (d2 F64)
+  (a Int)
+  (b Int))
+
 ; ---------------------------------------------------------------------
 ; Tensor pairwise squared distances and deterministic closest-pair scan
 ; ---------------------------------------------------------------------
-(defn hclust_dist2 (x (Tuple (Vec Int) (Vec F64))) -> (Tuple (Vec Int) (Vec F64))
+(defn hclust_dist2 (x F64Tensor) -> F64Tensor
   (let ((sx (tensor_f64_shape x)))
     (when (not (= (len sx) 2))
       (panic "hclust_dist2: x must have rank 2 [n d]"))
@@ -48,11 +53,11 @@
   (when (or (< method 0) (> method 3))
     (panic "hclust: method must be 0=single, 1=complete, 2=average or 3=ward")))
 
-(defn hclust_find_closest (mat (Vec F64)) (active (Vec Int)) (m Int) -> (Tuple F64 Int Int)
+(defn hclust_find_closest (mat (Vec F64)) (active (Vec Int)) (m Int) -> Hclosest
   (let ((len_a (len active)))
     (loop ((i 0) (j 1) (best_d2 1.0e300) (best_a -1) (best_b -1))
       (if (= i (- len_a 1))
-          (tuple best_d2 best_a best_b)
+          (Hclosest best_d2 best_a best_b)
           (if (>= j len_a)
               (recur (+ i 1) (+ i 2) best_d2 best_a best_b)
               (let ((a (at active i))

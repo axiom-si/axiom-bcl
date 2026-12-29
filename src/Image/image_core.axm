@@ -1,7 +1,7 @@
 ; AXIOM BCL: Image core representation and pixel helpers.
 ;
 ; Canonical image value:
-;   Image = (Tuple Int Int (Vec Int))
+;   Image = Image
 ;     field 0: width  (> 0)
 ;     field 1: height (> 0)
 ;     field 2: RGB pixels, row-major top-to-bottom, 3 bytes per pixel
@@ -15,6 +15,35 @@
 (use io [read_binary write_binary file_exists?])
 
 (def img_fmt_unknown Int 0)
+
+(record Image ()
+  (width Int)
+  (height Int)
+  (pixels (Vec Int)))
+
+(record Rgb ()
+  (r Int)
+  (g Int)
+  (b Int))
+
+(record HuffTable ()
+  (counts (Vec Int))
+  (first_code (Vec Int))
+  (first_index (Vec Int))
+  (symbols (Vec Int))
+  (maxbits Int))
+
+(record HuffCode ()
+  (codes (Vec Int))
+  (lens (Vec Int)))
+
+(record HuffTables ()
+  (lit HuffTable)
+  (dist HuffTable))
+
+(record HuffCodes ()
+  (dc HuffCode)
+  (ac HuffCode))
 (def img_fmt_bmp Int 1)
 (def img_fmt_png Int 2)
 (def img_fmt_jpeg Int 3)
@@ -24,13 +53,13 @@
     (panic (fmt "image: {} value {} is outside byte range 0..255" what v)))
   v)
 
-(defn img_new (width Int) (height Int) -> (Tuple Int Int (Vec Int))
+(defn img_new (width Int) (height Int) -> Image
   (when (or (< width 1) (< height 1))
     (panic "image: width and height must be positive"))
   (let ((pixels (Vec Int) (vec (* width height 3) 0)))
-    (tuple width height pixels)))
+    (Image width height pixels)))
 
-(defn img_from_pixels (width Int) (height Int) (pixels (Vec Int)) -> (Tuple Int Int (Vec Int))
+(defn img_from_pixels (width Int) (height Int) (pixels (Vec Int)) -> Image
   (when (or (< width 1) (< height 1))
     (panic "image: width and height must be positive"))
   (when (not (= (len pixels) (* width height 3)))
@@ -38,45 +67,45 @@
   (let ((out (Vec Int) (vec (* width height 3) 0)))
     (for (i (range 0 (len pixels)))
       (set! (at out i) (img_require_u8 (at pixels i) "pixel")))
-    (tuple width height out)))
+    (Image width height out)))
 
-(defn img_width (img (Tuple Int Int (Vec Int))) -> Int
-  (at img 0))
+(defn img_width (img Image) -> Int
+  (.width img))
 
-(defn img_height (img (Tuple Int Int (Vec Int))) -> Int
-  (at img 1))
+(defn img_height (img Image) -> Int
+  (.height img))
 
-(defn img_pixels (img (Tuple Int Int (Vec Int))) -> (Vec Int)
-  (let ((p (at img 2)))
+(defn img_pixels (img Image) -> (Vec Int)
+  (let ((p (.pixels img)))
     (slice p 0 (len p))))
 
-(defn img_copy (img (Tuple Int Int (Vec Int))) -> (Tuple Int Int (Vec Int))
-  (img_from_pixels (img_width img) (img_height img) (at img 2)))
+(defn img_copy (img Image) -> Image
+  (img_from_pixels (img_width img) (img_height img) (.pixels img)))
 
-(defn img_get_pixel (img (Tuple Int Int (Vec Int))) (x Int) (y Int) -> (Tuple Int Int Int)
+(defn img_get_pixel (img Image) (x Int) (y Int) -> Rgb
   (let ((w (img_width img))
         (h (img_height img)))
     (when (or (< x 0) (>= x w) (< y 0) (>= y h))
       (panic (fmt "image: pixel ({}, {}) out of bounds ({}x{})" x y w h)))
-    (let ((p (at img 2))
+    (let ((p (.pixels img))
           (base (* (+ (* y w) x) 3)))
-      (tuple (at p base) (at p (+ base 1)) (at p (+ base 2))))))
+      (Rgb (at p base) (at p (+ base 1)) (at p (+ base 2))))))
 
-(defn img_set_pixel (img (Tuple Int Int (Vec Int))) (x Int) (y Int) (r Int) (g Int) (b Int) -> Unit
+(defn img_set_pixel (img Image) (x Int) (y Int) (r Int) (g Int) (b Int) -> Unit
   (let ((w (img_width img))
         (h (img_height img)))
     (when (or (< x 0) (>= x w) (< y 0) (>= y h))
       (panic (fmt "image: pixel ({}, {}) out of bounds ({}x{})" x y w h)))
-    (let ((p (at img 2))
+    (let ((p (.pixels img))
           (base (* (+ (* y w) x) 3)))
       (set! (at p base) (img_require_u8 r "red"))
       (set! (at p (+ base 1)) (img_require_u8 g "green"))
       (set! (at p (+ base 2)) (img_require_u8 b "blue")))))
 
-(defn img_fill (img (Tuple Int Int (Vec Int))) (r Int) (g Int) (b Int) -> Unit
+(defn img_fill (img Image) (r Int) (g Int) (b Int) -> Unit
   (let ((rv (img_require_u8 r "red"))
         (gv (img_require_u8 g "green"))
         (bv (img_require_u8 b "blue"))
-        (p (at img 2)))
+        (p (.pixels img)))
     (for (i (range 0 (len p)))
       (set! (at p i) (if (= (mod i 3) 0) rv (if (= (mod i 3) 1) gv bv))))))

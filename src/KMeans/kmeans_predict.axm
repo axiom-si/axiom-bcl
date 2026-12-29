@@ -3,7 +3,7 @@
 (use coll [vec len push! slice range])
 (use math [sqrt abs])
 
-(defn kmeans_predict_tensor (x (Tuple (Vec Int) (Vec F64))) (centroids (Tuple (Vec Int) (Vec F64))) -> (Vec Int)
+(defn kmeans_predict_tensor (x F64Tensor) (centroids F64Tensor) -> (Vec Int)
   (let ((sx (tensor_f64_shape x))
         (sc (tensor_f64_shape centroids)))
     (when (not (= (len sx) 2))

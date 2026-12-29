@@ -131,12 +131,12 @@
   (bytes_push_u8! out 63)
   (bytes_push_u8! out 0))
 
-(defn img_jpeg_bytes_quality (img (Tuple Int Int (Vec Int))) (quality Int) -> (Vec Int)
+(defn img_jpeg_bytes_quality (img Image) (quality Int) -> (Vec Int)
   (when (or (< quality 1) (> quality 100))
     (panic "jpeg: quality must be in [1, 100]"))
   (let ((w (img_width img))
         (h (img_height img))
-        (pixels (at img 2)))
+        (pixels (.pixels img)))
     (let ((yp (Vec Int) (vec (* w h) 0))
           (cbp (Vec Int) (vec (* w h) 0))
           (crp (Vec Int) (vec (* w h) 0)))
@@ -183,25 +183,25 @@
               (let ((sy (img_jpeg_extract_block yp w h bx by)))
                 (let ((zz (img_jpeg_quantize_block sy ct ql)))
                   (img_jpeg_encode_block! out cur nbits zz prev_y
-                                          (at dc_luma_enc 0) (at dc_luma_enc 1)
-                                          (at ac_luma_enc 0) (at ac_luma_enc 1))))
+                                          (.codes dc_luma_enc) (.lens dc_luma_enc)
+                                          (.codes ac_luma_enc) (.lens ac_luma_enc))))
               (let ((sb (img_jpeg_extract_block cbp w h bx by)))
                 (let ((zz (img_jpeg_quantize_block sb ct qc)))
                   (img_jpeg_encode_block! out cur nbits zz prev_cb
-                                          (at dc_chroma_enc 0) (at dc_chroma_enc 1)
-                                          (at ac_chroma_enc 0) (at ac_chroma_enc 1))))
+                                          (.codes dc_chroma_enc) (.lens dc_chroma_enc)
+                                          (.codes ac_chroma_enc) (.lens ac_chroma_enc))))
               (let ((sr (img_jpeg_extract_block crp w h bx by)))
                 (let ((zz (img_jpeg_quantize_block sr ct qc)))
                   (img_jpeg_encode_block! out cur nbits zz prev_cr
-                                          (at dc_chroma_enc 0) (at dc_chroma_enc 1)
-                                          (at ac_chroma_enc 0) (at ac_chroma_enc 1)))))))
+                                          (.codes dc_chroma_enc) (.lens dc_chroma_enc)
+                                          (.codes ac_chroma_enc) (.lens ac_chroma_enc)))))))
         (img_jpeg_bw_flush! out cur nbits)
         (bytes_push_u8! out 255)
         (bytes_push_u8! out 217)
         out))))
 
-(defn img_save_jpeg_quality (path Str) (img (Tuple Int Int (Vec Int))) (quality Int) -> Unit
+(defn img_save_jpeg_quality (path Str) (img Image) (quality Int) -> Unit
   (write_binary path (img_jpeg_bytes_quality img quality)))
 
-(defn img_save_jpeg (path Str) (img (Tuple Int Int (Vec Int))) -> Unit
+(defn img_save_jpeg (path Str) (img Image) -> Unit
   (img_save_jpeg_quality path img 90))

@@ -20,7 +20,7 @@
     (tuple ns (div ns 65536))))
 
 (defn snn_model_init (in_dim Int) (hidden_dim Int) (out_dim Int) (beta F64) (threshold F64) (seed Int)
-  -> (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) F64 F64)
+  -> (Tuple F64Tensor F64Tensor F64Tensor F64Tensor F64 F64)
   (when (or (<= in_dim 0) (<= hidden_dim 0) (<= out_dim 0))
     (panic "snn_model_init: dimensions must be positive"))
   (when (or (< beta 0.0) (>= beta 1.0))
@@ -49,22 +49,22 @@
                (tensor_f64_zeros [out_dim])
                beta threshold)))))
 
-(defn snn_w1 (m (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) F64 F64)) -> (Tuple (Vec Int) (Vec F64))
+(defn snn_w1 (m (Tuple F64Tensor F64Tensor F64Tensor F64Tensor F64 F64)) -> F64Tensor
   (at m 0))
 
-(defn snn_b1 (m (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) F64 F64)) -> (Tuple (Vec Int) (Vec F64))
+(defn snn_b1 (m (Tuple F64Tensor F64Tensor F64Tensor F64Tensor F64 F64)) -> F64Tensor
   (at m 1))
 
-(defn snn_w2 (m (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) F64 F64)) -> (Tuple (Vec Int) (Vec F64))
+(defn snn_w2 (m (Tuple F64Tensor F64Tensor F64Tensor F64Tensor F64 F64)) -> F64Tensor
   (at m 2))
 
-(defn snn_b2 (m (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) F64 F64)) -> (Tuple (Vec Int) (Vec F64))
+(defn snn_b2 (m (Tuple F64Tensor F64Tensor F64Tensor F64Tensor F64 F64)) -> F64Tensor
   (at m 3))
 
-(defn snn_beta (m (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) F64 F64)) -> F64
+(defn snn_beta (m (Tuple F64Tensor F64Tensor F64Tensor F64Tensor F64 F64)) -> F64
   (at m 4))
 
-(defn snn_threshold (m (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) F64 F64)) -> F64
+(defn snn_threshold (m (Tuple F64Tensor F64Tensor F64Tensor F64Tensor F64 F64)) -> F64
   (at m 5))
 
 (defn snn_surrogate (u F64) -> F64

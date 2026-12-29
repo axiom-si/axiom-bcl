@@ -20,7 +20,7 @@
     (tuple ns (div ns 65536))))
 
 (defn t5_rand_matrix (rows Int) (cols Int) (limit F64) (state Int)
-  -> (Tuple (Tuple (Vec Int) (Vec F64)) Int)
+  -> (Tuple F64Tensor Int)
   (let ((flat (Vec F64) (vec)))
     (let ((s (loop ((i 0) (st (mod state 2147483648)))
                (if (= i (* rows cols)) st
@@ -30,13 +30,13 @@
                        (recur (+ i 1) (at nxt 0))))))))
       (tuple (tensor_f64_new [rows cols] flat) s))))
 
-(defn t5_add_rand (ps (Vec (Tuple (Vec Int) (Vec F64)))) (rows Int) (cols Int) (limit F64) (state (Ref Int)) -> Unit
+(defn t5_add_rand (ps (Vec F64Tensor)) (rows Int) (cols Int) (limit F64) (state (Ref Int)) -> Unit
   (let ((r (t5_rand_matrix rows cols limit (at state))))
     (push! ps (at r 0))
     (set! (at state) (at r 1))))
 
 (defn t5_model_init (vocab_size Int) (d_model Int) (d_ff Int) (heads Int) (max_len Int) (num_buckets Int) (max_distance Int) (seed Int)
-  -> (Tuple (Vec (Tuple (Vec Int) (Vec F64))) Int Int Int Int Int Int Int)
+  -> (Tuple (Vec F64Tensor) Int Int Int Int Int Int Int)
   (when (or (<= vocab_size 0) (<= d_model 0) (<= d_ff 0) (<= heads 0) (<= max_len 0) (<= num_buckets 1) (<= max_distance 1))
     (panic "t5_model_init: dimensions must be positive (num_buckets/max_distance > 1)"))
   (when (not (= (mod d_model heads) 0))
@@ -45,7 +45,7 @@
         (la (sqrt (/ 6.0 (toF64 (+ d_model d_model)))))
         (lf (sqrt (/ 6.0 (toF64 (+ d_model d_ff)))))
         (lb (sqrt (/ 6.0 (toF64 (+ heads num_buckets)))))
-        (ps (Vec (Tuple (Vec Int) (Vec F64))) (vec))
+        (ps (Vec F64Tensor) (vec))
         (state (Ref Int) (ref seed)))
     (t5_add_rand ps vocab_size d_model le state)
     (for (k (range 0 4)) (t5_add_rand ps d_model d_model la state))
@@ -68,17 +68,17 @@
     (push! ps (tensor_f64_ones [d_model]))
     (tuple ps vocab_size d_model heads d_ff max_len num_buckets max_distance)))
 
-(defn t5_vocab_size (m (Tuple (Vec (Tuple (Vec Int) (Vec F64))) Int Int Int Int Int Int Int)) -> Int
+(defn t5_vocab_size (m (Tuple (Vec F64Tensor) Int Int Int Int Int Int Int)) -> Int
   (at m 1))
 
-(defn t5_d_model (m (Tuple (Vec (Tuple (Vec Int) (Vec F64))) Int Int Int Int Int Int Int)) -> Int
+(defn t5_d_model (m (Tuple (Vec F64Tensor) Int Int Int Int Int Int Int)) -> Int
   (at m 2))
 
-(defn t5_heads (m (Tuple (Vec (Tuple (Vec Int) (Vec F64))) Int Int Int Int Int Int Int)) -> Int
+(defn t5_heads (m (Tuple (Vec F64Tensor) Int Int Int Int Int Int Int)) -> Int
   (at m 3))
 
-(defn t5_d_ff (m (Tuple (Vec (Tuple (Vec Int) (Vec F64))) Int Int Int Int Int Int Int)) -> Int
+(defn t5_d_ff (m (Tuple (Vec F64Tensor) Int Int Int Int Int Int Int)) -> Int
   (at m 4))
 
-(defn t5_max_len (m (Tuple (Vec (Tuple (Vec Int) (Vec F64))) Int Int Int Int Int Int Int)) -> Int
+(defn t5_max_len (m (Tuple (Vec F64Tensor) Int Int Int Int Int Int Int)) -> Int
   (at m 5))

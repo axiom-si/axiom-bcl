@@ -8,6 +8,19 @@
 
 (use coll [vec len push! range])
 (use math [sqrt abs exp])
+
+(record SvrDualResult ()
+  (beta (Vec F64))
+  (f (Vec F64))
+  (sweeps Int))
+
+(record SvrModel ()
+  (svx (Vec F64))
+  (svb (Vec F64))
+  (bias F64)
+  (kernel Int)
+  (gamma F64)
+  (sweeps Int))
 (use str [fmt])
 
 (defn svr_obj_delta (t F64) (bi F64) (bj F64) (ddiff F64) (eta F64) (eps F64) -> F64
@@ -64,7 +77,7 @@
 
 ; Returns (beta, f = K*beta, sweeps).
 (defn svr_fit_dual (kmat (Vec F64)) (y (Vec F64)) (n Int) (c F64) (eps F64)
-                    (max_iters Int) (tol F64) -> (Tuple (Vec F64) (Vec F64) Int)
+                    (max_iters Int) (tol F64) -> SvrDualResult
   (let ((beta (Vec F64) (vec n 0.0))
         (f (Vec F64) (vec n 0.0))
         (done (ref false))
@@ -91,7 +104,7 @@
           (set! (at sweeps) (+ it 1))
           (when (< (at max_change) tol)
             (set! (at done) true)))))
-    (tuple beta f (at sweeps))))
+    (SvrDualResult beta f (at sweeps))))
 
 (defn svr_compute_bias (y (Vec F64)) (beta (Vec F64)) (f (Vec F64)) (n Int)
                        (c F64) (eps F64) -> F64
@@ -131,7 +144,7 @@
 
 (defn svr_build_model (x (Vec F64)) (n Int) (p Int) (beta (Vec F64)) (bias F64)
                        (kernel Int) (gamma F64) (sweeps Int)
-      -> (Tuple (Vec F64) (Vec F64) F64 Int F64 Int)
+      -> SvrModel
   (let ((svx (Vec F64) (vec))
         (svb (Vec F64) (vec)))
     (for (i (range 0 n))
@@ -140,11 +153,11 @@
           (for (d (range 0 p))
             (push! svx (at x (+ (* i p) d))))
           (push! svb bi))))
-    (tuple svx svb bias kernel gamma sweeps)))
+    (SvrModel svx svb bias kernel gamma sweeps)))
 
 (defn svr_fit (x (Vec F64)) (y (Vec F64)) (n Int) (p Int) (kernel Int) (gamma F64)
                (c F64) (eps F64) (max_iters Int) (tol F64)
-      -> (Tuple (Vec F64) (Vec F64) F64 Int F64 Int)
+      -> SvrModel
   (when (or (< n 1) (< p 1))
     (panic "svr_fit: n and p must be positive"))
   (when (<= c 0.0)
@@ -162,24 +175,24 @@
   (svm_validate_kernel kernel gamma)
   (let ((kmat (svm_kernel_matrix x n p kernel gamma)))
     (let ((dual (svr_fit_dual kmat y n c eps max_iters tol)))
-      (let ((beta (at dual 0))
-            (f (at dual 1))
-            (sweeps (at dual 2)))
+      (let ((beta (.beta dual))
+            (f (.f dual))
+            (sweeps (.sweeps dual)))
         (let ((bias (svr_compute_bias y beta f n c eps)))
           (svr_build_model x n p beta bias kernel gamma sweeps))))))
 
 (defn svr_predict (x (Vec F64)) (n Int) (p Int)
-                   (model (Tuple (Vec F64) (Vec F64) F64 Int F64 Int))
+                   (model SvrModel)
       -> (Vec F64)
   (when (or (< n 1) (< p 1))
     (panic "svr_predict: n and p must be positive"))
   (when (not (= (len x) (* n p)))
     (panic (fmt "svr_predict: x length {} does not match n*p {}" (len x) (* n p))))
-  (let ((svx (at model 0))
-        (svb (at model 1))
-        (bias (at model 2))
-        (kernel (at model 3))
-        (gamma (at model 4)))
+  (let ((svx (.svx model))
+        (svb (.svb model))
+        (bias (.bias model))
+        (kernel (.kernel model))
+        (gamma (.gamma model)))
     (svm_validate_kernel kernel gamma)
     (let ((m (len svb)))
       (when (not (= (len svx) (* m p)))
@@ -198,9 +211,9 @@
 ; ---------------------------------------------------------------------
 ; Tensor public API (SVR)
 ; ---------------------------------------------------------------------
-(defn svr_fit_tensor (x (Tuple (Vec Int) (Vec F64))) (y (Tuple (Vec Int) (Vec F64)))
+(defn svr_fit_tensor (x F64Tensor) (y F64Tensor)
                       (kernel Int) (gamma F64) (c F64) (eps F64) (max_iters Int) (tol F64)
-      -> (Tuple (Vec F64) (Vec F64) F64 Int F64 Int)
+      -> SvrModel
   (let ((sx (tensor_f64_shape x))
         (sy (tensor_f64_shape y)))
     (when (not (= (len sx) 2))
@@ -215,9 +228,9 @@
       (svr_fit (tensor_f64_to_vec x) (tensor_f64_to_vec y) n p kernel gamma
                c eps max_iters tol))))
 
-(defn svr_predict_tensor (x (Tuple (Vec Int) (Vec F64)))
-                         (model (Tuple (Vec F64) (Vec F64) F64 Int F64 Int))
-      -> (Tuple (Vec Int) (Vec F64))
+(defn svr_predict_tensor (x F64Tensor)
+                         (model SvrModel)
+      -> F64Tensor
   (let ((sx (tensor_f64_shape x)))
     (when (not (= (len sx) 2))
       (panic "svr_predict_tensor: x must have rank 2 [n p]"))

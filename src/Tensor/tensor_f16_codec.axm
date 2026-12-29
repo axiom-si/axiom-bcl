@@ -1,7 +1,7 @@
 ; AXIOM BCL: Tensor - tensor_f16_codec (split from tensor_f16.axm)
 ; AXIOM BCL: FP16 tensor layer.
 ;
-; F16Tensor = (Tuple (Vec Int) (Vec U16)) stores IEEE 754 binary16 bit
+; F16Tensor = F16Tensor stores IEEE 754 binary16 bit
 ; patterns. CPU arithmetic uses F32 intermediates and rounds each externally
 ; visible result to binary16 (nearest-even); CUDA kernels follow the same rule.
 
@@ -11,7 +11,7 @@
 
 ; AXIOM BCL: FP16 tensor layer.
 ;
-; F16Tensor = (Tuple (Vec Int) (Vec U16)) stores IEEE 754 binary16 bit
+; F16Tensor = F16Tensor stores IEEE 754 binary16 bit
 ; patterns. CPU arithmetic uses F32 intermediates and rounds each externally
 ; visible result to binary16 (nearest-even); CUDA kernels follow the same rule.
 

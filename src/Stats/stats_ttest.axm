@@ -3,6 +3,11 @@
 (use coll [len vec map filter slice range])
 (use math [sqrt exp log abs])
 
+(record TTestResult ()
+  (t F64)
+  (p F64)
+  (df F64))
+
 ; ---------------------------------------------------------------------
 ; Student's t distribution p-values
 ; ---------------------------------------------------------------------
@@ -21,7 +26,7 @@
 ; ---------------------------------------------------------------------
 ; t-tests (return (Tuple t_statistic p_value_two_sided df))
 ; ---------------------------------------------------------------------
-(defn stats_t_test_one_sample (xs (Vec F64)) (mu0 F64) -> (Tuple F64 F64 F64)
+(defn stats_t_test_one_sample (xs (Vec F64)) (mu0 F64) -> TTestResult
   (let ((n (len xs)))
     (when (< n 2)
       (panic "stats_t_test_one_sample: at least 2 values are required"))
@@ -30,9 +35,9 @@
           (df (toF64 (- n 1)))
           (se (sqrt (/ v (toF64 n)))))
       (let ((t_val (/ (- m mu0) se)))
-        (tuple t_val (stats_t_pvalue_two_sided t_val df) df)))))
+        (TTestResult t_val (stats_t_pvalue_two_sided t_val df) df)))))
 
-(defn stats_t_test_student (a (Vec F64)) (b (Vec F64)) -> (Tuple F64 F64 F64)
+(defn stats_t_test_student (a (Vec F64)) (b (Vec F64)) -> TTestResult
   (let ((n1 (len a))
         (n2 (len b)))
     (when (or (< n1 2) (< n2 2))
@@ -48,9 +53,9 @@
           (let ((se (sqrt (* sp2 (+ (/ 1.0 (toF64 n1)) (/ 1.0 (toF64 n2)))))))
             (let ((t_val (/ (- m1 m2) se))
                   (df (toF64 df_int)))
-              (tuple t_val (stats_t_pvalue_two_sided t_val df) df))))))))
+              (TTestResult t_val (stats_t_pvalue_two_sided t_val df) df))))))))
 
-(defn stats_t_test_welch (a (Vec F64)) (b (Vec F64)) -> (Tuple F64 F64 F64)
+(defn stats_t_test_welch (a (Vec F64)) (b (Vec F64)) -> TTestResult
   (let ((n1 (len a))
         (n2 (len b)))
     (when (or (< n1 2) (< n2 2))
@@ -66,14 +71,14 @@
                 (df (/ (* se2 se2)
                        (+ (/ (* s1 s1) (toF64 (- n1 1)))
                           (/ (* s2 s2) (toF64 (- n2 1)))))))
-            (tuple t_val (stats_t_pvalue_two_sided t_val df) df)))))))
+            (TTestResult t_val (stats_t_pvalue_two_sided t_val df) df)))))))
 
-(defn stats_t_test_ind (a (Vec F64)) (b (Vec F64)) (equal_var Bool) -> (Tuple F64 F64 F64)
+(defn stats_t_test_ind (a (Vec F64)) (b (Vec F64)) (equal_var Bool) -> TTestResult
   (if equal_var
       (stats_t_test_student a b)
       (stats_t_test_welch a b)))
 
-(defn stats_t_test_paired (a (Vec F64)) (b (Vec F64)) -> (Tuple F64 F64 F64)
+(defn stats_t_test_paired (a (Vec F64)) (b (Vec F64)) -> TTestResult
   (let ((n (len a)))
     (when (< n 2)
       (panic "stats_t_test_paired: at least 2 paired observations are required"))

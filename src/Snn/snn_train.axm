@@ -6,9 +6,9 @@
 ; ---------------------------------------------------------------------
 ; Surrogate-gradient BPTT
 ; ---------------------------------------------------------------------
-(defn snn_train_step (m (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) F64 F64))
-                       (x (Tuple (Vec Int) (Vec F64))) (y (Tuple (Vec Int) (Vec F64))) (lr F64)
-  -> (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) F64 F64)
+(defn snn_train_step (m (Tuple F64Tensor F64Tensor F64Tensor F64Tensor F64 F64))
+                       (x F64Tensor) (y F64Tensor) (lr F64)
+  -> (Tuple F64Tensor F64Tensor F64Tensor F64Tensor F64 F64)
   (let ((sx (tensor_f64_shape x)) (sy (tensor_f64_shape y)))
     (let ((cache (snn_forward_cache m x)))
       (let ((probs (at cache 0)) (s1t (at cache 2)) (u1t (at cache 4)) (u2t (at cache 5)))
@@ -69,9 +69,9 @@
                            (tensor_f64_sub (snn_b2 m) (tensor_f64_mul db2 lrt))
                            beta theta)))))))))))
 
-(defn snn_fit (m (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) F64 F64))
-                (x (Tuple (Vec Int) (Vec F64))) (y (Tuple (Vec Int) (Vec F64))) (epochs Int) (lr F64)
-  -> (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) F64 F64)
+(defn snn_fit (m (Tuple F64Tensor F64Tensor F64Tensor F64Tensor F64 F64))
+                (x F64Tensor) (y F64Tensor) (epochs Int) (lr F64)
+  -> (Tuple F64Tensor F64Tensor F64Tensor F64Tensor F64 F64)
   (when (< epochs 0) (panic "snn_fit: epochs must be non-negative"))
   (loop ((e 0) (cur m))
     (if (= e epochs) cur (recur (+ e 1) (snn_train_step cur x y lr)))))

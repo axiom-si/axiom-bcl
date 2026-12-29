@@ -6,7 +6,7 @@
 ; ---------------------------------------------------------------------
 ; Backpropagation
 ; ---------------------------------------------------------------------
-(defn cnn_unpool2d (a (Tuple (Vec Int) (Vec F64))) (dpool (Tuple (Vec Int) (Vec F64))) -> (Tuple (Vec Int) (Vec F64))
+(defn cnn_unpool2d (a F64Tensor) (dpool F64Tensor) -> F64Tensor
   (let ((sa (at a 0)) (sd (at dpool 0)))
     (when (or (not (= (len sa) 4)) (not (= (len sd) 4)))
       (panic "cnn_unpool2d: inputs must have rank 4"))
@@ -31,7 +31,7 @@
                       (set! (at da ai) (+ (at da ai) (at dp pi))))))))))
         (tensor_f64_new sa da)))))
 
-(defn cnn_relu_backward (a (Tuple (Vec Int) (Vec F64))) (da (Tuple (Vec Int) (Vec F64))) -> (Tuple (Vec Int) (Vec F64))
+(defn cnn_relu_backward (a F64Tensor) (da F64Tensor) -> F64Tensor
   (let ((sa (at a 0)) (sda (tensor_f64_shape da)) (af (at a 1)) (daf (at da 1)))
     (when (not (= sa sda))
       (panic "cnn_relu_backward: shape mismatch"))
@@ -40,7 +40,7 @@
         (push! dz (if (> (at af i) 0.0) (at daf i) 0.0)))
       (tensor_f64_new sa dz))))
 
-(defn cnn_conv_backward (x (Tuple (Vec Int) (Vec F64))) (w (Tuple (Vec Int) (Vec F64))) (dz (Tuple (Vec Int) (Vec F64))) -> (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)))
+(defn cnn_conv_backward (x F64Tensor) (w F64Tensor) (dz F64Tensor) -> (Tuple F64Tensor F64Tensor)
   (let ((sx (at x 0)) (sw (at w 0)) (sz (at dz 0)) (xf (at x 1)) (dzf (at dz 1)))
     (when (or (not (= (len sx) 4)) (not (= (len sw) 4)) (not (= (len sz) 4)))
       (panic "cnn_conv_backward: inputs must have rank 4"))
@@ -71,8 +71,8 @@
                           (set! (at dw wi2) (+ (at dw wi2) (* (at xf xi) (at dzf zi)))))))))))))
         (tuple (tensor_f64_new sw dw) (tensor_f64_new [co] db))))))
 
-(defn cnn_train_step (model (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)))) (x (Tuple (Vec Int) (Vec F64))) (y (Tuple (Vec Int) (Vec F64))) (lr F64)
-  -> (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)))
+(defn cnn_train_step (model (Tuple F64Tensor F64Tensor F64Tensor F64Tensor)) (x F64Tensor) (y F64Tensor) (lr F64)
+  -> (Tuple F64Tensor F64Tensor F64Tensor F64Tensor)
   (let ((w (cnn_conv_w model)) (b (cnn_conv_b model)) (wd (cnn_dense_w model)) (bd (cnn_dense_b model)))
     (let ((cache (cnn_forward_cache model x)))
       (let ((a (at cache 2)) (pooled (at cache 3)) (flat (at cache 4)) (probs (at cache 5))
@@ -94,8 +94,8 @@
                                (tensor_f64_sub wd (tensor_f64_mul dwd lrt))
                                (tensor_f64_sub bd (tensor_f64_mul dbd lrt)))))))))))))))
 
-(defn cnn_fit (model (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)))) (x (Tuple (Vec Int) (Vec F64))) (y (Tuple (Vec Int) (Vec F64))) (epochs Int) (lr F64)
-  -> (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)))
+(defn cnn_fit (model (Tuple F64Tensor F64Tensor F64Tensor F64Tensor)) (x F64Tensor) (y F64Tensor) (epochs Int) (lr F64)
+  -> (Tuple F64Tensor F64Tensor F64Tensor F64Tensor)
   (when (< epochs 0) (panic "cnn_fit: epochs must be non-negative"))
   (loop ((e 0) (m model))
     (if (= e epochs) m (recur (+ e 1) (cnn_train_step m x y lr)))))

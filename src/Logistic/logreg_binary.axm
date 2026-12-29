@@ -3,6 +3,20 @@
 
 (use coll [vec len push! range])
 (use math [sqrt abs exp log])
+
+(record LogRegBinaryResult ()
+  (coef (Vec F64))
+  (intercept F64)
+  (probs (Vec F64))
+  (loss F64)
+  (iterations Int))
+
+(record LogRegBinaryTensorResult ()
+  (coef F64Tensor)
+  (intercept F64)
+  (probs F64Tensor)
+  (loss F64)
+  (iterations Int))
 (use str [fmt])
 
 (defn logreg_predict_proba (x (Vec F64)) (n Int) (p Int) (coef (Vec F64)) (intercept F64)
@@ -76,7 +90,7 @@
 ; Returns (coef, intercept, proba, log_loss, iterations)
 (defn logreg_fit (x (Vec F64)) (labels (Vec Int)) (n Int) (p Int) (l2 F64)
                  (max_iters Int) (tol F64)
-      -> (Tuple (Vec F64) F64 (Vec F64) F64 Int)
+      -> LogRegBinaryResult
   (when (or (< n 1) (< p 1))
     (panic "logreg_fit: n and p must be positive"))
   (when (< l2 0.0)
@@ -188,14 +202,14 @@
             (set! (at intercept) (- (at intercept) (* (at coef j) (at xbar j)))))
           (let ((probs (logreg_predict_proba x n p coef (at intercept))))
             (let ((loss (logreg_log_loss labels probs n)))
-              (tuple coef (at intercept) probs loss (at iters_done)))))))))
+              (LogRegBinaryResult coef (at intercept) probs loss (at iters_done)))))))))
 
 ; ---------------------------------------------------------------------
 ; Tensor public API (binary)
 ; ---------------------------------------------------------------------
-(defn logreg_fit_tensor (x (Tuple (Vec Int) (Vec F64))) (labels (Vec Int)) (l2 F64)
+(defn logreg_fit_tensor (x F64Tensor) (labels (Vec Int)) (l2 F64)
                         (max_iters Int) (tol F64)
-      -> (Tuple (Tuple (Vec Int) (Vec F64)) F64 (Tuple (Vec Int) (Vec F64)) F64 Int)
+      -> LogRegBinaryTensorResult
   (let ((sx (tensor_f64_shape x)))
     (when (not (= (len sx) 2))
       (panic "logreg_fit_tensor: x must have rank 2 [n p]"))
@@ -204,15 +218,11 @@
       (when (not (= (len labels) n))
         (panic (fmt "logreg_fit_tensor: labels length {} does not match x rows {}" (len labels) n)))
       (let ((r (logreg_fit (tensor_f64_to_vec x) labels n p l2 max_iters tol)))
-        (tuple (tensor_f64_new [p] (at r 0))
-               (at r 1)
-               (tensor_f64_new [n] (at r 2))
-               (at r 3)
-               (at r 4))))))
+        (LogRegBinaryTensorResult (tensor_f64_new [p] (.coef r)) (.intercept r) (tensor_f64_new [n] (.probs r)) (.loss r) (.iterations r))))))
 
-(defn logreg_predict_proba_tensor (x (Tuple (Vec Int) (Vec F64)))
-                                  (coef (Tuple (Vec Int) (Vec F64))) (intercept F64)
-      -> (Tuple (Vec Int) (Vec F64))
+(defn logreg_predict_proba_tensor (x F64Tensor)
+                                  (coef F64Tensor) (intercept F64)
+      -> F64Tensor
   (let ((sx (tensor_f64_shape x))
         (sc (tensor_f64_shape coef)))
     (when (not (= (len sx) 2))
@@ -228,7 +238,7 @@
                       (logreg_predict_proba (tensor_f64_to_vec x) n p
                                             (tensor_f64_to_vec coef) intercept)))))
 
-(defn logreg_predict_tensor (x (Tuple (Vec Int) (Vec F64))) (coef (Tuple (Vec Int) (Vec F64)))
+(defn logreg_predict_tensor (x F64Tensor) (coef F64Tensor)
                             (intercept F64) (threshold F64) -> (Vec Int)
   (let ((sx (tensor_f64_shape x))
         (sc (tensor_f64_shape coef)))

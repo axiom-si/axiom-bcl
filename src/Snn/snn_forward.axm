@@ -6,8 +6,8 @@
 ; ---------------------------------------------------------------------
 ; Forward temporal simulation
 ; ---------------------------------------------------------------------
-(defn snn_lif_forward (cur (Tuple (Vec Int) (Vec F64))) (n Int) (timesteps Int) (width Int) (beta F64) (theta F64)
-  -> (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)))
+(defn snn_lif_forward (cur F64Tensor) (n Int) (timesteps Int) (width Int) (beta F64) (theta F64)
+  -> (Tuple F64Tensor F64Tensor)
   (let ((cf (at cur 1)) (us (Vec F64) (vec)) (ss (Vec F64) (vec)))
     (for (nn (range 0 n))
       (let ((vstate (Vec F64) (vec width 0.0)))
@@ -21,9 +21,9 @@
                 (set! (at vstate f) (- u (* theta spk)))))))))
     (tuple (tensor_f64_new [n timesteps width] us) (tensor_f64_new [n timesteps width] ss))))
 
-(defn snn_forward_cache (m (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) F64 F64))
-                         (x (Tuple (Vec Int) (Vec F64)))
-  -> (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)))
+(defn snn_forward_cache (m (Tuple F64Tensor F64Tensor F64Tensor F64Tensor F64 F64))
+                         (x F64Tensor)
+  -> (Tuple F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor)
   (let ((sx (tensor_f64_shape x)) (sw1 (tensor_f64_shape (snn_w1 m))) (sw2 (tensor_f64_shape (snn_w2 m))))
     (when (not (= (len sx) 3))
       (panic "snn_forward: input spikes must have rank 3 [batch, timesteps, in_dim]"))
@@ -56,22 +56,22 @@
                             (let ((probs (tensor_f64_softmax rates)))
                               (tuple probs rates s1t s2t u1t u2t))))))))))))))))
 
-(defn snn_output_spikes (m (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) F64 F64))
-                          (x (Tuple (Vec Int) (Vec F64))) -> (Tuple (Vec Int) (Vec F64))
+(defn snn_output_spikes (m (Tuple F64Tensor F64Tensor F64Tensor F64Tensor F64 F64))
+                          (x F64Tensor) -> F64Tensor
   (at (snn_forward_cache m x) 3))
 
-(defn snn_output_rates (m (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) F64 F64))
-                         (x (Tuple (Vec Int) (Vec F64))) -> (Tuple (Vec Int) (Vec F64))
+(defn snn_output_rates (m (Tuple F64Tensor F64Tensor F64Tensor F64Tensor F64 F64))
+                         (x F64Tensor) -> F64Tensor
   (at (snn_forward_cache m x) 1))
 
-(defn snn_predict_proba (m (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) F64 F64))
-                          (x (Tuple (Vec Int) (Vec F64))) -> (Tuple (Vec Int) (Vec F64))
+(defn snn_predict_proba (m (Tuple F64Tensor F64Tensor F64Tensor F64Tensor F64 F64))
+                          (x F64Tensor) -> F64Tensor
   (at (snn_forward_cache m x) 0))
 
 ; ---------------------------------------------------------------------
 ; Labels, loss, prediction
 ; ---------------------------------------------------------------------
-(defn snn_one_hot (labels (Vec Int)) (classes Int) -> (Tuple (Vec Int) (Vec F64))
+(defn snn_one_hot (labels (Vec Int)) (classes Int) -> F64Tensor
   (when (< classes 1) (panic "snn_one_hot: classes must be positive"))
   (let ((n (len labels)) (flat (Vec F64) (vec)))
     (for (i (range 0 n))

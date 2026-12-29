@@ -8,7 +8,7 @@
 ; ---------------------------------------------------------------------
 (defn stats_t_test_df_groups (df DataFrame)
                              (value_col Int) (group_col Int)
-                             (group_a Str) (group_b Str) (equal_var Bool) -> (Tuple F64 F64 F64)
+                             (group_a Str) (group_b Str) (equal_var Bool) -> TTestResult
   (let ((sub_a (df_filter df (fn (row) (= (at row group_col) group_a))))
         (sub_b (df_filter df (fn (row) (= (at row group_col) group_b)))))
     (let ((va (df_col_f64 sub_a value_col))
@@ -18,5 +18,5 @@
           (stats_t_test_welch va vb)))))
 
 (defn stats_t_test_csv_groups (path Str) (value_col Int) (group_col Int)
-                              (group_a Str) (group_b Str) (equal_var Bool) -> (Tuple F64 F64 F64)
+                              (group_a Str) (group_b Str) (equal_var Bool) -> TTestResult
   (stats_t_test_df_groups (df_from_csv path) value_col group_col group_a group_b equal_var))

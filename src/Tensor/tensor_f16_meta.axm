@@ -3,68 +3,68 @@
 ; ---------------------------------------------------------------------
 ; Metadata and conversions
 ; ---------------------------------------------------------------------
-(defn tensor_f16_shape (a (Tuple (Vec Int) (Vec U16))) -> (Vec Int)
-  (tensor_shape_copy (at a 0)))
+(defn tensor_f16_shape (a F16Tensor) -> (Vec Int)
+  (tensor_shape_copy (.shape a)))
 
-(defn tensor_f16_ndim (a (Tuple (Vec Int) (Vec U16))) -> Int
-  (len (at a 0)))
+(defn tensor_f16_ndim (a F16Tensor) -> Int
+  (len (.shape a)))
 
-(defn tensor_f16_size (a (Tuple (Vec Int) (Vec U16))) -> Int
-  (len (at a 1)))
+(defn tensor_f16_size (a F16Tensor) -> Int
+  (len (.bits a)))
 
-(defn tensor_f16_dtype (a (Tuple (Vec Int) (Vec U16))) -> Str
+(defn tensor_f16_dtype (a F16Tensor) -> Str
   "F16")
 
-(defn tensor_f16_to_vec (a (Tuple (Vec Int) (Vec U16))) -> (Vec U16)
-  (let ((d (at a 1)))
+(defn tensor_f16_to_vec (a F16Tensor) -> (Vec U16)
+  (let ((d (.bits a)))
     (slice d 0 (len d))))
 
-(defn tensor_f16_item (a (Tuple (Vec Int) (Vec U16))) -> U16
-  (let ((d (at a 1)))
+(defn tensor_f16_item (a F16Tensor) -> U16
+  (let ((d (.bits a)))
     (when (not (= (len d) 1))
       (panic "tensor_f16_item: tensor must contain exactly one element"))
     (at d 0)))
 
-(defn tensor_f16_to_f64 (a (Tuple (Vec Int) (Vec U16))) -> (Tuple (Vec Int) (Vec F64))
-  (let ((da (at a 1))
+(defn tensor_f16_to_f64 (a F16Tensor) -> F64Tensor
+  (let ((da (.bits a))
         (n (len da))
         (out (Vec F64) (vec)))
     (loop ((i 0))
       (if (= i n)
-          (tuple (tensor_shape_copy (at a 0)) out)
+          (F64Tensor (tensor_shape_copy (.shape a)) out)
           (let ((v (at da i)))
             (push! out (f16_decode v))
             (recur (+ i 1)))))))
 
-(defn tensor_f64_to_f16 (a (Tuple (Vec Int) (Vec F64))) -> (Tuple (Vec Int) (Vec U16))
-  (let ((da (at a 1))
+(defn tensor_f64_to_f16 (a F64Tensor) -> F16Tensor
+  (let ((da (.values a))
         (n (len da))
         (out (Vec U16) (vec)))
     (loop ((i 0))
       (if (= i n)
-          (tuple (tensor_shape_copy (at a 0)) out)
+          (F16Tensor (tensor_shape_copy (.shape a)) out)
           (let ((v (at da i)))
             (push! out (f16_encode v))
             (recur (+ i 1)))))))
 
-(defn tensor_f16_to_f32 (a (Tuple (Vec Int) (Vec U16))) -> (Tuple (Vec Int) (Vec F32))
-  (let ((da (at a 1))
+(defn tensor_f16_to_f32 (a F16Tensor) -> F32Tensor
+  (let ((da (.bits a))
         (n (len da))
         (out (Vec F32) (vec)))
     (loop ((i 0))
       (if (= i n)
-          (tuple (tensor_shape_copy (at a 0)) out)
+          (F32Tensor (tensor_shape_copy (.shape a)) out)
           (let ((v (at da i)))
             (push! out (toF32 (f16_decode v)))
             (recur (+ i 1)))))))
 
-(defn tensor_f32_to_f16 (a (Tuple (Vec Int) (Vec F32))) -> (Tuple (Vec Int) (Vec U16))
-  (let ((da (at a 1))
+(defn tensor_f32_to_f16 (a F32Tensor) -> F16Tensor
+  (let ((da (.values a))
         (n (len da))
         (out (Vec U16) (vec)))
     (loop ((i 0))
       (if (= i n)
-          (tuple (tensor_shape_copy (at a 0)) out)
+          (F16Tensor (tensor_shape_copy (.shape a)) out)
           (let ((v (at da i)))
             (push! out (f16_encode (toF64 v)))
             (recur (+ i 1)))))))

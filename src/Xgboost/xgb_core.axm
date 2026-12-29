@@ -25,6 +25,22 @@
 (use math [sqrt abs exp log])
 (use str [fmt])
 
+(record XgbPart ()
+  (left (Vec Int))
+  (right (Vec Int)))
+
+(record XgbSplitResult ()
+  (found Bool)
+  (feature Int)
+  (threshold F64))
+
+(record XgbTree ()
+  (feature (Vec Int))
+  (threshold (Vec F64))
+  (left (Vec Int))
+  (right (Vec Int))
+  (values (Vec F64)))
+
 (defn xgb_rng_next (state Int) -> (Tuple Int Int)
   (let ((ns (mod (+ (* state 1103515245) 12345) 2147483648)))
     (tuple ns (div ns 65536))))
@@ -77,7 +93,7 @@
     idx))
 
 (defn xgb_partition (x (Vec F64)) (p Int) (feature Int) (thr F64) (idxs (Vec Int))
-      -> (Tuple (Vec Int) (Vec Int))
+      -> XgbPart
   (let ((li (Vec Int) (vec))
         (ri (Vec Int) (vec)))
     (for (q (range 0 (len idxs)))
@@ -85,7 +101,7 @@
         (if (<= (at x (+ (* row p) feature)) thr)
             (push! li row)
             (push! ri row))))
-    (tuple li ri)))
+    (XgbPart li ri)))
 
 (defn xgb_push_job (st_node (Vec Int)) (st_idx (Vec (Vec Int))) (st_depth (Vec Int))
                    (node Int) (idxs (Vec Int)) (depth Int) -> Unit
@@ -109,7 +125,7 @@
 (defn xgb_best_split (x (Vec F64)) (g (Vec F64)) (h (Vec F64)) (p Int)
                       (idxs (Vec Int)) (feat_list (Vec Int)) (lam F64)
                       (gamma F64) (min_child_weight F64)
-      -> (Tuple Bool Int F64)
+      -> XgbSplitResult
   (let ((m (len idxs)))
     (let ((gsum (loop ((q 0) (acc 0.0))
                 (if (= q m)
@@ -151,13 +167,13 @@
                               (set! (at best_gain) gain)
                               (set! (at best_f) f)
                               (set! (at best_thr) (+ fv (* 0.5 (- vn fv))))))))))))))
-          (tuple (> (at best_gain) 1.0e-12) (at best_f) (at best_thr)))))))
+          (XgbSplitResult (> (at best_gain) 1.0e-12) (at best_f) (at best_thr)))))))
 
 ; Returns tree tuple (feature, threshold, left, right, weight).
 (defn xgb_build_tree (x (Vec F64)) (g (Vec F64)) (h (Vec F64)) (p Int)
                       (root_idxs (Vec Int)) (feat_list (Vec Int)) (max_depth Int)
                       (lam F64) (gamma F64) (min_child_weight F64) (lr F64)
-      -> (Tuple (Vec Int) (Vec F64) (Vec Int) (Vec Int) (Vec F64))
+      -> XgbTree
   (let ((feats (Vec Int) (vec))
         (thrs (Vec F64) (vec))
         (lefts (Vec Int) (vec))
@@ -188,9 +204,9 @@
                                 (recur (+ q 1) (+ acc (at h (at idxs q))))))))
                   (if (and (< depth max_depth) (>= m 2))
                       (let ((sp (xgb_best_split x g h p idxs feat_list lam gamma min_child_weight)))
-                        (if (at sp 0)
-                            (let ((bf (at sp 1))
-                                  (bt (at sp 2)))
+                        (if (.found sp)
+                            (let ((bf (.feature sp))
+                                  (bt (.threshold sp)))
                               (set! (at feats node_i) bf)
                               (set! (at thrs node_i) bt)
                               (let ((part (xgb_partition x p bf bt idxs)))
@@ -198,11 +214,11 @@
                                       (rn (xgb_append_node feats thrs lefts rights wts)))
                                   (set! (at lefts node_i) ln)
                                   (set! (at rights node_i) rn)
-                                  (xgb_push_job st_node st_idx st_depth rn (at part 1) (+ depth 1))
-                                  (xgb_push_job st_node st_idx st_depth ln (at part 0) (+ depth 1)))))
+                                  (xgb_push_job st_node st_idx st_depth rn (.right part) (+ depth 1))
+                                  (xgb_push_job st_node st_idx st_depth ln (.left part) (+ depth 1)))))
                             (set! (at wts node_i) (xgb_leaf_weight gsum hsum lam lr))))
                       (set! (at wts node_i) (xgb_leaf_weight gsum hsum lam lr))))))))
-        (tuple feats thrs lefts rights wts)))))
+        (XgbTree feats thrs lefts rights wts)))))
 
 (defn xgb_leaf_index (feats (Vec Int)) (thrs (Vec F64)) (lefts (Vec Int))
                      (rights (Vec Int)) (x (Vec F64)) (row Int) (p Int) -> Int

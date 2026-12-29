@@ -6,9 +6,9 @@
 ; ---------------------------------------------------------------------
 ; Forward pass cache
 ; ---------------------------------------------------------------------
-(defn gnn_forward_cache (m (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64))))
-                         (adj_norm (Tuple (Vec Int) (Vec F64))) (x (Tuple (Vec Int) (Vec F64)))
-  -> (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)))
+(defn gnn_forward_cache (m (Tuple F64Tensor F64Tensor F64Tensor F64Tensor))
+                         (adj_norm F64Tensor) (x F64Tensor)
+  -> (Tuple F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor)
   (let ((sa (tensor_f64_shape adj_norm)) (sx (tensor_f64_shape x))
         (sw1 (tensor_f64_shape (gnn_w1 m))) (sw2 (tensor_f64_shape (gnn_w2 m))))
     (when (or (not (= (len sa) 2)) (not (= (at sa 0) (at sa 1))))
@@ -30,18 +30,18 @@
               (let ((probs (tensor_f64_softmax logits)))
                 (tuple ax z1 h1 ah logits probs)))))))))
 
-(defn gnn_forward_logits (m (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64))))
-                           (adj_norm (Tuple (Vec Int) (Vec F64))) (x (Tuple (Vec Int) (Vec F64))) -> (Tuple (Vec Int) (Vec F64))
+(defn gnn_forward_logits (m (Tuple F64Tensor F64Tensor F64Tensor F64Tensor))
+                           (adj_norm F64Tensor) (x F64Tensor) -> F64Tensor
   (at (gnn_forward_cache m adj_norm x) 4))
 
-(defn gnn_predict_proba (m (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64))))
-                          (adj_norm (Tuple (Vec Int) (Vec F64))) (x (Tuple (Vec Int) (Vec F64))) -> (Tuple (Vec Int) (Vec F64))
+(defn gnn_predict_proba (m (Tuple F64Tensor F64Tensor F64Tensor F64Tensor))
+                          (adj_norm F64Tensor) (x F64Tensor) -> F64Tensor
   (at (gnn_forward_cache m adj_norm x) 5))
 
 ; ---------------------------------------------------------------------
 ; Labels, masked cross-entropy and accuracy
 ; ---------------------------------------------------------------------
-(defn gnn_one_hot (labels (Vec Int)) (classes Int) -> (Tuple (Vec Int) (Vec F64))
+(defn gnn_one_hot (labels (Vec Int)) (classes Int) -> F64Tensor
   (when (< classes 1) (panic "gnn_one_hot: classes must be positive"))
   (let ((n (len labels)) (flat (Vec F64) (vec)))
     (for (i (range 0 n))

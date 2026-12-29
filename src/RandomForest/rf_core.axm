@@ -2,7 +2,7 @@
 ; AXIOM BCL: Random forest library built on Axiom.BCL.Tensor.
 ;
 ; Tree representation:
-;   Tree = (Tuple (Vec Int) (Vec F64) (Vec Int) (Vec Int) (Vec F64) Int)
+;   Tree = RfTree
 ;   = (feature, threshold, left, right, values, classes)
 ;   Nodes are stored in arrays; feature[node] < 0 marks a leaf.
 ;   - Classification (classes > 0): values[node*classes + c] is the leaf class
@@ -28,6 +28,23 @@
 (use coll [vec len push! sort_by_key slice range])
 (use math [sqrt abs])
 (use str [fmt])
+
+(record RfSplitResult ()
+  (found Bool)
+  (feature Int)
+  (threshold F64))
+
+(record RfPart ()
+  (left (Vec Int))
+  (right (Vec Int)))
+
+(record RfTree ()
+  (feature (Vec Int))
+  (threshold (Vec F64))
+  (left (Vec Int))
+  (right (Vec Int))
+  (values (Vec F64))
+  (classes Int))
 
 (defn rf_rng_next (state Int) -> (Tuple Int Int)
   (let ((ns (mod (+ (* state 1103515245) 12345) 2147483648)))
@@ -102,7 +119,7 @@
 
 (defn rf_best_split_classifier (x (Vec F64)) (labels (Vec Int)) (p Int) (classes Int)
                                 (idxs (Vec Int)) (feat_list (Vec Int)) (min_leaf Int)
-      -> (Tuple Bool Int F64)
+      -> RfSplitResult
   (let ((m (len idxs)))
     (let ((node_counts (rf_class_counts labels idxs classes)))
       (let ((node_gini (rf_gini node_counts m classes)))
@@ -134,7 +151,7 @@
                                 (set! (at best_score) sc)
                                 (set! (at best_f) f)
                                 (set! (at best_thr) (+ fv (* 0.5 (- vn fv)))))))))))))))
-          (tuple (>= (at best_f) 0) (at best_f) (at best_thr)))))))
+          (RfSplitResult (>= (at best_f) 0) (at best_f) (at best_thr)))))))
 
 ; ---------------------------------------------------------------------
 ; Regression split helpers
@@ -147,7 +164,7 @@
 ; Returns (found, best_feature, best_threshold).
 (defn rf_best_split_regressor (x (Vec F64)) (y (Vec F64)) (p Int) (idxs (Vec Int))
                                (feat_list (Vec Int)) (min_leaf Int)
-      -> (Tuple Bool Int F64)
+      -> RfSplitResult
   (let ((m (len idxs)))
     (let ((total_sum (loop ((q 0) (acc 0.0))
                       (if (= q m)
@@ -187,7 +204,7 @@
                                 (set! (at best_score) sc)
                                 (set! (at best_f) f)
                                 (set! (at best_thr) (+ fv (* 0.5 (- vn fv)))))))))))))))
-          (tuple (>= (at best_f) 0) (at best_f) (at best_thr)))))))
+          (RfSplitResult (>= (at best_f) 0) (at best_f) (at best_thr)))))))
 
 ; ---------------------------------------------------------------------
 ; Tree builders (iterative depth-first stacks)
@@ -199,7 +216,7 @@
           (/ (toF64 (at counts c)) (toF64 m)))))
 
 (defn rf_partition (x (Vec F64)) (p Int) (feature Int) (thr F64) (idxs (Vec Int))
-      -> (Tuple (Vec Int) (Vec Int))
+      -> RfPart
   (let ((li (Vec Int) (vec))
         (ri (Vec Int) (vec)))
     (for (q (range 0 (len idxs)))
@@ -207,7 +224,7 @@
         (if (<= (at x (+ (* row p) feature)) thr)
             (push! li row)
             (push! ri row))))
-    (tuple li ri)))
+    (RfPart li ri)))
 
 (defn rf_push_job (st_node (Vec Int)) (st_idx (Vec (Vec Int))) (st_depth (Vec Int))
                   (node Int) (idxs (Vec Int)) (depth Int) -> Unit
@@ -218,7 +235,7 @@
 (defn rf_build_tree_classifier (x (Vec F64)) (labels (Vec Int)) (p Int) (classes Int)
                                 (max_depth Int) (min_leaf Int) (mtry Int)
                                 (root_idxs (Vec Int)) (rng (Ref Int))
-      -> (Tuple (Vec Int) (Vec F64) (Vec Int) (Vec Int) (Vec F64) Int)
+      -> RfTree
   (let ((feats (Vec Int) (vec))
         (thrs (Vec F64) (vec))
         (lefts (Vec Int) (vec))
@@ -243,9 +260,9 @@
                   (if (and (< depth max_depth) (>= m (* 2 min_leaf)))
                       (let ((fl (rf_pick_features p mtry rng)))
                         (let ((sp (rf_best_split_classifier x labels p classes idxs fl min_leaf)))
-                          (if (at sp 0)
-                              (let ((bf (at sp 1))
-                                    (bt (at sp 2)))
+                          (if (.found sp)
+                              (let ((bf (.feature sp))
+                                    (bt (.threshold sp)))
                                 (set! (at feats node_i) bf)
                                 (set! (at thrs node_i) bt)
                                 (let ((part (rf_partition x p bf bt idxs)))
@@ -253,16 +270,16 @@
                                         (rn (rf_append_node feats thrs lefts rights vals classes)))
                                     (set! (at lefts node_i) ln)
                                     (set! (at rights node_i) rn)
-                                    (rf_push_job st_node st_idx st_depth rn (at part 1) (+ depth 1))
-                                    (rf_push_job st_node st_idx st_depth ln (at part 0) (+ depth 1)))))
+                                    (rf_push_job st_node st_idx st_depth rn (.right part) (+ depth 1))
+                                    (rf_push_job st_node st_idx st_depth ln (.left part) (+ depth 1)))))
                               (rf_set_leaf_probs vals node_i counts m classes))))
                       (rf_set_leaf_probs vals node_i counts m classes)))))))
-        (tuple feats thrs lefts rights vals classes)))))
+        (RfTree feats thrs lefts rights vals classes)))))
 
 (defn rf_build_tree_regressor (x (Vec F64)) (y (Vec F64)) (p Int) (max_depth Int)
                                (min_leaf Int) (mtry Int) (root_idxs (Vec Int))
                                (rng (Ref Int))
-      -> (Tuple (Vec Int) (Vec F64) (Vec Int) (Vec Int) (Vec F64) Int)
+      -> RfTree
   (let ((feats (Vec Int) (vec))
         (thrs (Vec F64) (vec))
         (lefts (Vec Int) (vec))
@@ -290,9 +307,9 @@
                   (if (and (< depth max_depth) (>= m (* 2 min_leaf)))
                       (let ((fl (rf_pick_features p mtry rng)))
                         (let ((sp (rf_best_split_regressor x y p idxs fl min_leaf)))
-                          (if (at sp 0)
-                              (let ((bf (at sp 1))
-                                    (bt (at sp 2)))
+                          (if (.found sp)
+                              (let ((bf (.feature sp))
+                                    (bt (.threshold sp)))
                                 (set! (at feats node_i) bf)
                                 (set! (at thrs node_i) bt)
                                 (let ((part (rf_partition x p bf bt idxs)))
@@ -300,11 +317,11 @@
                                         (rn (rf_append_node feats thrs lefts rights vals 0)))
                                     (set! (at lefts node_i) ln)
                                     (set! (at rights node_i) rn)
-                                    (rf_push_job st_node st_idx st_depth rn (at part 1) (+ depth 1))
-                                    (rf_push_job st_node st_idx st_depth ln (at part 0) (+ depth 1)))))
+                                    (rf_push_job st_node st_idx st_depth rn (.right part) (+ depth 1))
+                                    (rf_push_job st_node st_idx st_depth ln (.left part) (+ depth 1)))))
                               (set! (at vals node_i) node_mean))))
                       (set! (at vals node_i) node_mean)))))))
-        (tuple feats thrs lefts rights vals 0)))))
+        (RfTree feats thrs lefts rights vals 0)))))
 
 ; ---------------------------------------------------------------------
 ; Prediction helpers

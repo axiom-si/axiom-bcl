@@ -3,6 +3,25 @@
 
 (use coll [vec len range])
 (use math [sqrt abs exp log])
+
+(record LogRegGrad ()
+  (loss F64)
+  (grad_w (Vec F64))
+  (grad_b (Vec F64)))
+
+(record LogRegMultiResult ()
+  (weights (Vec F64))
+  (bias (Vec F64))
+  (probs (Vec F64))
+  (loss F64)
+  (iterations Int))
+
+(record LogRegMultiTensorResult ()
+  (weights F64Tensor)
+  (bias F64Tensor)
+  (probs F64Tensor)
+  (loss F64)
+  (iterations Int))
 (use str [fmt])
 
 (defn logreg_predict_proba_multiclass (x (Vec F64)) (n Int) (p Int) (classes Int)
@@ -145,7 +164,7 @@
 ; Internal: returns (loss, grad_w, grad_b).
 (defn logreg_softmax_grad (zmat (Vec F64)) (labels (Vec Int)) (n Int) (p Int)
                            (classes Int) (w (Vec F64)) (bs (Vec F64)) (l2 F64)
-      -> (Tuple F64 (Vec F64) (Vec F64))
+      -> LogRegGrad
   (let ((gw (Vec F64) (vec (* classes p) 0.0))
         (gb (Vec F64) (vec classes 0.0)))
     (let ((nll (loop ((i 0) (acc 0.0))
@@ -175,12 +194,12 @@
         (for (k (range 0 (* classes p)))
           (set! (at gw k) (+ (at gw k) (* l2 (at w k)))))
         (let ((loss (+ (/ nll (toF64 n)) (* 0.5 l2 pen))))
-          (tuple loss gw gb))))))
+          (LogRegGrad loss gw gb))))))
 
 ; Returns (weights, bias, proba, log_loss, iterations)
 (defn logreg_fit_multiclass (x (Vec F64)) (labels (Vec Int)) (n Int) (p Int) (classes Int)
                              (l2 F64) (max_iters Int) (tol F64)
-      -> (Tuple (Vec F64) (Vec F64) (Vec F64) F64 Int)
+      -> LogRegMultiResult
   (when (or (< n 1) (< p 1) (< classes 2))
     (panic "logreg_fit_multiclass: requires n >= 1, p >= 1, classes >= 2"))
   (when (< l2 0.0)
@@ -225,9 +244,9 @@
         (for (it (range 0 max_iters))
           (when (not (at done))
             (let ((ev (logreg_softmax_grad zmat labels n p classes w bs l2)))
-              (let ((cur_loss (at ev 0))
-                    (gw (at ev 1))
-                    (gb (at ev 2)))
+              (let ((cur_loss (.loss ev))
+                    (gw (.grad_w ev))
+                    (gb (.grad_b ev)))
                 (let ((step (ref 1.0))
                       (accepted (ref false))
                       (cand_w (Vec F64) (vec (* classes p) 0.0))
@@ -279,15 +298,14 @@
                     (- (at braw c) (* (at wraw (+ (* c p) j)) (at xbar j))))))
           (let ((probs (logreg_predict_proba_multiclass x n p classes wraw braw)))
             (let ((loss (logreg_log_loss_multiclass labels probs n classes)))
-              (tuple wraw braw probs loss (at iters_done)))))))))
+              (LogRegMultiResult wraw braw probs loss (at iters_done)))))))))
 
 ; ---------------------------------------------------------------------
 ; Tensor public API (multiclass)
 ; ---------------------------------------------------------------------
-(defn logreg_fit_multiclass_tensor (x (Tuple (Vec Int) (Vec F64))) (labels (Vec Int))
+(defn logreg_fit_multiclass_tensor (x F64Tensor) (labels (Vec Int))
                                     (classes Int) (l2 F64) (max_iters Int) (tol F64)
-      -> (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64))
-                (Tuple (Vec Int) (Vec F64)) F64 Int)
+      -> LogRegMultiTensorResult
   (let ((sx (tensor_f64_shape x)))
     (when (not (= (len sx) 2))
       (panic "logreg_fit_multiclass_tensor: x must have rank 2 [n p]"))
@@ -298,16 +316,12 @@
                     (len labels) n)))
       (let ((r (logreg_fit_multiclass (tensor_f64_to_vec x) labels n p classes
                                       l2 max_iters tol)))
-        (tuple (tensor_f64_new [classes p] (at r 0))
-               (tensor_f64_new [classes] (at r 1))
-               (tensor_f64_new [n classes] (at r 2))
-               (at r 3)
-               (at r 4))))))
+        (LogRegMultiTensorResult (tensor_f64_new [classes p] (.weights r)) (tensor_f64_new [classes] (.bias r)) (tensor_f64_new [n classes] (.probs r)) (.loss r) (.iterations r))))))
 
-(defn logreg_predict_proba_multiclass_tensor (x (Tuple (Vec Int) (Vec F64))) (classes Int)
-                                             (weights (Tuple (Vec Int) (Vec F64)))
-                                             (bias (Tuple (Vec Int) (Vec F64)))
-      -> (Tuple (Vec Int) (Vec F64))
+(defn logreg_predict_proba_multiclass_tensor (x F64Tensor) (classes Int)
+                                             (weights F64Tensor)
+                                             (bias F64Tensor)
+      -> F64Tensor
   (let ((sx (tensor_f64_shape x))
         (sw (tensor_f64_shape weights))
         (sb (tensor_f64_shape bias)))
@@ -336,9 +350,9 @@
                                                        (tensor_f64_to_vec weights)
                                                        (tensor_f64_to_vec bias))))))
 
-(defn logreg_predict_multiclass_tensor (x (Tuple (Vec Int) (Vec F64))) (classes Int)
-                                        (weights (Tuple (Vec Int) (Vec F64)))
-                                        (bias (Tuple (Vec Int) (Vec F64))) -> (Vec Int)
+(defn logreg_predict_multiclass_tensor (x F64Tensor) (classes Int)
+                                        (weights F64Tensor)
+                                        (bias F64Tensor) -> (Vec Int)
   (let ((probs (logreg_predict_proba_multiclass_tensor x classes weights bias))
         (sx (tensor_f64_shape x)))
     (let ((n (at sx 0)))

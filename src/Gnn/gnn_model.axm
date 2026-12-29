@@ -23,7 +23,7 @@
     (tuple ns (div ns 65536))))
 
 (defn gnn_model_init (in_features Int) (hidden Int) (classes Int) (seed Int)
-  -> (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)))
+  -> (Tuple F64Tensor F64Tensor F64Tensor F64Tensor)
   (when (or (<= in_features 0) (<= hidden 0) (<= classes 0))
     (panic "gnn_model_init: dimensions must be positive"))
   (let ((lim1 (sqrt (/ 6.0 (toF64 (+ in_features hidden)))))
@@ -49,22 +49,22 @@
                (tensor_f64_new [hidden classes] w2f)
                (tensor_f64_zeros [classes]))))))
 
-(defn gnn_w1 (m (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)))) -> (Tuple (Vec Int) (Vec F64))
+(defn gnn_w1 (m (Tuple F64Tensor F64Tensor F64Tensor F64Tensor)) -> F64Tensor
   (at m 0))
 
-(defn gnn_b1 (m (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)))) -> (Tuple (Vec Int) (Vec F64))
+(defn gnn_b1 (m (Tuple F64Tensor F64Tensor F64Tensor F64Tensor)) -> F64Tensor
   (at m 1))
 
-(defn gnn_w2 (m (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)))) -> (Tuple (Vec Int) (Vec F64))
+(defn gnn_w2 (m (Tuple F64Tensor F64Tensor F64Tensor F64Tensor)) -> F64Tensor
   (at m 2))
 
-(defn gnn_b2 (m (Tuple (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)) (Tuple (Vec Int) (Vec F64)))) -> (Tuple (Vec Int) (Vec F64))
+(defn gnn_b2 (m (Tuple F64Tensor F64Tensor F64Tensor F64Tensor)) -> F64Tensor
   (at m 3))
 
 ; ---------------------------------------------------------------------
 ; Symmetric adjacency normalization: D^-1/2 (A + I) D^-1/2
 ; ---------------------------------------------------------------------
-(defn gnn_normalize_adjacency (adj (Tuple (Vec Int) (Vec F64))) -> (Tuple (Vec Int) (Vec F64))
+(defn gnn_normalize_adjacency (adj F64Tensor) -> F64Tensor
   (let ((s (tensor_f64_shape adj)))
     (when (or (not (= (len s) 2)) (not (= (at s 0) (at s 1))))
       (panic "gnn_normalize_adjacency: adjacency must be square rank 2"))

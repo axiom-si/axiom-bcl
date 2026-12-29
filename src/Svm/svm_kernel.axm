@@ -28,6 +28,31 @@
 (use math [sqrt abs exp])
 (use str [fmt])
 
+(record SvmStep ()
+  (changed Bool)
+  (bias F64))
+
+(record SvmAlphaResult ()
+  (alpha (Vec F64))
+  (bias F64)
+  (sweeps Int))
+
+(record SvmBinaryModel ()
+  (svx (Vec F64))
+  (sva (Vec F64))
+  (svy (Vec Int))
+  (bias F64)
+  (kernel Int)
+  (gamma F64))
+
+(record SvmMultiModel ()
+  (svxs (Vec (Vec F64)))
+  (alphas (Vec (Vec F64)))
+  (svys (Vec (Vec Int)))
+  (biases (Vec F64))
+  (kernel Int)
+  (gamma F64))
+
 (defn svm_rng_next (state Int) -> (Tuple Int Int)
   (let ((ns (mod (+ (* state 1103515245) 12345) 2147483648)))
     (tuple ns (div ns 65536))))

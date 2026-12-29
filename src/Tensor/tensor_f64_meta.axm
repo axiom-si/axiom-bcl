@@ -6,24 +6,24 @@
 ; ---------------------------------------------------------------------
 ; FP64 tensor: metadata, linear algebra
 ; ---------------------------------------------------------------------
-(defn tensor_f64_shape (a (Tuple (Vec Int) (Vec F64))) -> (Vec Int)
-  (tensor_shape_copy (at a 0)))
+(defn tensor_f64_shape (a F64Tensor) -> (Vec Int)
+  (tensor_shape_copy (.shape a)))
 
-(defn tensor_f64_ndim (a (Tuple (Vec Int) (Vec F64))) -> Int
-  (len (at a 0)))
+(defn tensor_f64_ndim (a F64Tensor) -> Int
+  (len (.shape a)))
 
-(defn tensor_f64_size (a (Tuple (Vec Int) (Vec F64))) -> Int
-  (len (at a 1)))
+(defn tensor_f64_size (a F64Tensor) -> Int
+  (len (.values a)))
 
-(defn tensor_f64_dtype (a (Tuple (Vec Int) (Vec F64))) -> Str
+(defn tensor_f64_dtype (a F64Tensor) -> Str
   "F64")
 
-(defn tensor_f64_to_vec (a (Tuple (Vec Int) (Vec F64))) -> (Vec F64)
-  (let ((d (at a 1)))
+(defn tensor_f64_to_vec (a F64Tensor) -> (Vec F64)
+  (let ((d (.values a)))
     (slice d 0 (len d))))
 
-(defn tensor_f64_item (a (Tuple (Vec Int) (Vec F64))) -> F64
-  (let ((d (at a 1)))
+(defn tensor_f64_item (a F64Tensor) -> F64
+  (let ((d (.values a)))
     (when (not (= (len d) 1))
       (panic "tensor_f64_item: tensor must contain exactly one element"))
     (at d 0)))

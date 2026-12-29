@@ -3,7 +3,18 @@
 (use coll [vec len push! slice range])
 (use math [sqrt abs])
 
-(defn kmeans_update_centroids (x (Tuple (Vec Int) (Vec F64))) (labels (Vec Int)) (k Int) (old_centroids (Tuple (Vec Int) (Vec F64))) -> (Tuple (Vec Int) (Vec F64))
+(record KMeansResult ()
+  (labels (Vec Int))
+  (centroids (Vec F64))
+  (inertia F64)
+  (iterations Int))
+
+(record KMeansState ()
+  (centroids F64Tensor)
+  (labels (Vec Int))
+  (iterations Int))
+
+(defn kmeans_update_centroids (x F64Tensor) (labels (Vec Int)) (k Int) (old_centroids F64Tensor) -> F64Tensor
   (let ((sx (tensor_f64_shape x))
         (so (tensor_f64_shape old_centroids)))
     (when (not (= (len sx) 2))
@@ -45,7 +56,7 @@
                               (push! new_flat (at row t))))))))))))
         (tensor_f64_new [k d] new_flat)))))
 
-(defn kmeans_kmeanspp_init (x (Tuple (Vec Int) (Vec F64))) (k Int) (seed Int) -> (Tuple (Vec Int) (Vec F64))
+(defn kmeans_kmeanspp_init (x F64Tensor) (k Int) (seed Int) -> F64Tensor
   (let ((sx (tensor_f64_shape x)))
     (when (not (= (len sx) 2))
       (panic "kmeans_kmeanspp_init: x must have rank 2 [n d]"))
@@ -84,7 +95,7 @@
                             (recur (+ c 1) ns))))))))))))
 ))
 
-(defn kmeans_fit_tensor (x (Tuple (Vec Int) (Vec F64))) (k Int) (max_iters Int) (seed Int) -> (Tuple (Vec Int) (Vec F64) F64 Int)
+(defn kmeans_fit_tensor (x F64Tensor) (k Int) (max_iters Int) (seed Int) -> KMeansResult
   (let ((sx (tensor_f64_shape x)))
     (when (not (= (len sx) 2))
       (panic "kmeans_fit_tensor: x must have rank 2 [n d]"))
@@ -99,23 +110,23 @@
       (let ((c0 (kmeans_kmeanspp_init x k seed)))
         (let ((finish (loop ((iter 0) (centroids c0) (prev (Vec Int) (vec)))
                         (if (= iter max_iters)
-                            (tuple centroids prev iter)
+                            (KMeansState centroids prev iter)
                             (let ((labels (kmeans_assign x centroids)))
                               (let ((same (if (= iter 0)
                                               false
                                               (kmeans_labels_equal labels prev))))
                                 (if same
-                                    (tuple centroids labels iter)
+                                    (KMeansState centroids labels iter)
                                     (recur (+ iter 1)
                                            (kmeans_update_centroids x labels k centroids)
                                            labels))))))))
-          (let ((fcent (at finish 0))
-                (iters (at finish 2)))
+          (let ((fcent (.centroids finish))
+                (iters (.iterations finish)))
             (let ((flabels (kmeans_assign x fcent)))
               (let ((inertia (kmeans_inertia x fcent flabels)))
-                (tuple flabels (tensor_f64_to_vec fcent) inertia iters)))))))))
+                (KMeansResult flabels (tensor_f64_to_vec fcent) inertia iters)))))))))
 
-(defn kmeans_fit (x (Vec F64)) (n Int) (d Int) (k Int) (max_iters Int) (seed Int) -> (Tuple (Vec Int) (Vec F64) F64 Int)
+(defn kmeans_fit (x (Vec F64)) (n Int) (d Int) (k Int) (max_iters Int) (seed Int) -> KMeansResult
   (when (or (< n 1) (< d 1))
     (panic "kmeans_fit: n and d must be positive"))
   (when (not (= (len x) (* n d)))

@@ -36,7 +36,7 @@
     (panic (fmt "nmf: input length {} does not match m*n {}" (len v) (* m n)))))
 
 (defn nmf_init_flat (v (Vec F64)) (m Int) (n Int) (k Int) (seed Int)
-      -> (Tuple (Vec F64) (Vec F64))
+      -> NmfInit
   (let ((sumv (loop ((i 0) (acc 0.0))
                  (if (= i (len v))
                      acc
@@ -54,7 +54,7 @@
                               (recur (+ i 1) (at r 0)))))))
               (loop ((i 0) (s st))
                 (if (= i (* k n))
-                    (tuple w h)
+                    (NmfInit w h)
                     (let ((r (nmf_rng_next s)))
                       (set! (at h i) (* scale (+ 0.5 (* 0.5 (/ (toF64 (at r 1)) 32768.0)))))
                       (recur (+ i 1) (at r 0))))))))))))

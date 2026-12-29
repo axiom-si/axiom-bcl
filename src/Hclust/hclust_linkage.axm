@@ -3,7 +3,7 @@
 (use coll [vec len push! slice range])
 (use math [sqrt abs])
 
-(defn hclust_linkage_flat (x (Tuple (Vec Int) (Vec F64))) (method Int) -> (Vec F64)
+(defn hclust_linkage_flat (x F64Tensor) (method Int) -> (Vec F64)
   (hclust_check_method method)
   (let ((sx (tensor_f64_shape x)))
     (when (not (= (len sx) 2))
@@ -31,9 +31,9 @@
                 (if (= iter (- n 1))
                     links
                     (let ((best (hclust_find_closest mat active m)))
-                      (let ((d2best (at best 0))
-                            (a0 (at best 1))
-                            (b0 (at best 2)))
+                      (let ((d2best (.d2 best))
+                            (a0 (.a best))
+                            (b0 (.b best)))
                         (let ((a (if (< a0 b0) a0 b0))
                               (b (if (< a0 b0) b0 a0)))
                           (let ((sa (at sizes a))
@@ -62,7 +62,7 @@
                               (push! new_active new_id)
                               (recur (+ iter 1) new_active (+ next_id 1)))))))))))))))
 
-(defn hclust_linkage_tensor (x (Tuple (Vec Int) (Vec F64))) (method Int) -> (Tuple (Vec Int) (Vec F64))
+(defn hclust_linkage_tensor (x F64Tensor) (method Int) -> F64Tensor
   (hclust_check_method method)
   (let ((sx (tensor_f64_shape x)))
     (when (not (= (len sx) 2))
