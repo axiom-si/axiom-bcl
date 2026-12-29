@@ -42,7 +42,7 @@ File I/O used by the BCL is provided by the standard library (`read_file`, `writ
 
 ### `src/DataFrame` — `Axiom.BCL.DataFrame`
 R-like tabular DataFrame built on `Axiom.BCL.Csv` (references `../Csv/Csv.axproj`).
-A DataFrame value is represented as `(Tuple (Vec Str) (Vec (Vec Str)))`:
+A DataFrame value is represented as `DataFrame`:
 `field 0` = ordered column names (header), `field 1` = data rows (row-major text cells).
 All manipulation operations return new independent DataFrames (input is not mutated).
 
@@ -1003,12 +1003,12 @@ Audit tests use `test/Valid/TransformersNlpAudit` and the bundled data files.
 
 ### `src/Json` — `Axiom.BCL.Json`
 RFC 8259 JSON parsing, serialization, DOM queries and document generation written in pure AXIOM.
-A parsed document is a flat node table `(Vec (Tuple Str Str Str Int))` of `(kind text key parent)`,
+A parsed document is a flat node table `(Vec JsonNode)` where `JsonNode` is the record `(kind Str, text Str, key Str, parent Int)` with root index 0,
 with root index 0; children follow their parent in source order and object member names are stored in `key`.
 Used by `Axiom.BCL.DebugAudit` for structured JSON reports.
 
 Public AXIOM API:
-- `json_parse(text) -> (Vec (Tuple Str Str Str Int))`, `json_stringify(nodes) -> Str`, `json_pretty(nodes) -> Str`
+- `json_parse(text) -> (Vec JsonNode)`, `json_stringify(nodes) -> Str`, `json_pretty(nodes) -> Str`
 - `json_node_count(nodes)`, `json_kind(nodes, i)`, `json_text(nodes, i)`, `json_key(nodes, i)`, `json_parent(nodes, i)`
 - `json_child_count(nodes, parent)`, `json_child_at(nodes, parent, k) -> (Opt Int)`, `json_get(nodes, parent, key) -> (Opt Int)`
 - `json_value_str(nodes, i) -> (Opt Str)`, `json_value_int(nodes, i) -> (Opt Int)`,
@@ -1049,7 +1049,7 @@ See [`skill/debug-audit.md`](skill/debug-audit.md) for the complete usage guide.
 
 ### `src/Xml` — `Axiom.BCL.Xml`
 XML parsing, DOM queries, entity decoding and serialization written in pure AXIOM.
-A parsed document is a flat node table `(Vec (Tuple Str Str Str Str Int))` of `(kind name text attrs parent)`;
+A parsed document is a flat node table `(Vec XmlNode)` of `(kind name text attrs parent)`;
 root index 0 is a document node, attributes are stored as a space-separated encoded `key="value"` string.
 Supported: elements, self-closing tags, attributes (single/double quoted), comments, CDATA,
 processing instructions (skipped), predefined and numeric character entities.
@@ -1067,7 +1067,7 @@ axc build bcl/src/Xml/Xml.axproj
 
 ### `src/Svg` — `Axiom.BCL.Svg`
 SVG file parsing, querying and generation built on `Axiom.BCL.Xml` (`references: ["../Xml/Xml.axproj"]`).
-SVG documents are XML DOM node tables `(Vec (Tuple Str Str Str Str Int))`; parsing validates the `<svg>` root,
+SVG documents are XML DOM node tables `(Vec XmlNode)`; parsing validates the `<svg>` root,
 width/height/viewBox are parsed (including `px` suffix), and shape/text/group builders append SVG elements
 using escaped attributes.
 
@@ -1133,7 +1133,7 @@ axc build bcl/src/Html/Html.axproj
 
 ### `src/Yaml` — `Axiom.BCL.Yaml`
 Indentation-based YAML parsing and block-style generation written in pure AXIOM (references `../Json/Json.axproj`).
-Uses the same flat node table as `Axiom.BCL.Json`: `(Vec (Tuple Str Str Str Int))` = `(kind text key parent)`,
+Uses its record `YamlNode(kind Str, text Str, key Str, parent Int)` in a flat node table `(Vec YamlNode)`,
 root index 0; supports block mappings, block sequences, compact `- key: value` items, quoted/plain scalars,
 null/bool/number/string typing, comments, and JSON-subset flow collections (`[1, 2]`, `{k: v}`).
 

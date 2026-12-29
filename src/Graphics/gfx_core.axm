@@ -10,14 +10,34 @@
 ; the current transform to each drawn element. Coordinates are in SVG user
 ; units (pixels by default).
 ;
-; Pen   = (Tuple Str F64 Str) = (color, width, dasharray)
-; Font  = (Tuple Str F64 Int) = (family, size, style)
+; Pen   = Pen = (color, width, dasharray)
+; Font  = Font = (family, size, style)
 ;   style: 0 normal, 1 bold, 2 italic, 3 bold italic
 ; Brush is a CSS/SVG color string (e.g. "#2563EB", "red", gfx_rgb(...)).
 
 (use coll [vec len push! range])
 (use str [chars join fmt])
 (use math [abs])
+
+(record Graphics ()
+  (nodes (Vec XmlNode))
+  (width F64)
+  (height F64)
+  (tx (Ref F64))
+  (ty (Ref F64))
+  (rotate (Ref F64))
+  (scale_x (Ref F64))
+  (scale_y (Ref F64)))
+
+(record Pen ()
+  (color Str)
+  (width F64)
+  (dash Str))
+
+(record Font ()
+  (family Str)
+  (size F64)
+  (style Int))
 
 ; ---------------------------------------------------------------------
 ; Colors, pens and fonts
@@ -34,116 +54,107 @@
     (panic "gfx_rgba: alpha must be in [0, 1]"))
   (fmt "rgba({},{},{},{})" r g b (svg_number a)))
 
-(defn gfx_pen (color Str) (width F64) -> (Tuple Str F64 Str)
+(defn gfx_pen (color Str) (width F64) -> Pen
   (when (= color "")
     (panic "gfx_pen: color must be non-empty"))
   (when (<= width 0.0)
     (panic "gfx_pen: width must be positive"))
-  (tuple color width ""))
+  (Pen color width ""))
 
-(defn gfx_pen_dash (color Str) (width F64) (dasharray Str) -> (Tuple Str F64 Str)
+(defn gfx_pen_dash (color Str) (width F64) (dasharray Str) -> Pen
   (when (= color "")
     (panic "gfx_pen_dash: color must be non-empty"))
   (when (<= width 0.0)
     (panic "gfx_pen_dash: width must be positive"))
   (when (= dasharray "")
     (panic "gfx_pen_dash: dasharray must be non-empty"))
-  (tuple color width dasharray))
+  (Pen color width dasharray))
 
-(defn gfx_font_style (family Str) (size F64) (style Int) -> (Tuple Str F64 Int)
+(defn gfx_font_style (family Str) (size F64) (style Int) -> Font
   (when (= family "")
     (panic "gfx_font_style: family must be non-empty"))
   (when (<= size 0.0)
     (panic "gfx_font_style: size must be positive"))
   (when (or (< style 0) (> style 3))
     (panic "gfx_font_style: style must be 0, 1, 2 or 3"))
-  (tuple family size style))
+  (Font family size style))
 
-(defn gfx_font (family Str) (size F64) (bold Bool) (italic Bool) -> (Tuple Str F64 Int)
+(defn gfx_font (family Str) (size F64) (bold Bool) (italic Bool) -> Font
   (let ((style (+ (if bold 1 0) (if italic 2 0))))
     (gfx_font_style family size style)))
 
-(defn gfx_font_default (size F64) -> (Tuple Str F64 Int)
+(defn gfx_font_default (size F64) -> Font
   (gfx_font_style "sans-serif" size 0))
 
 ; ---------------------------------------------------------------------
 ; Graphics object creation and metadata
 ; ---------------------------------------------------------------------
 (defn gfx_new (width F64) (height F64)
-      -> (Tuple (Vec XmlNode) F64 F64
-                (Ref F64) (Ref F64) (Ref F64) (Ref F64) (Ref F64))
+      -> Graphics
   (when (or (<= width 0.0) (<= height 0.0))
     (panic "gfx_new: width and height must be positive"))
-  (tuple (svg_new width height) width height
+  (Graphics (svg_new width height) width height
          (ref 0.0) (ref 0.0) (ref 0.0) (ref 1.0) (ref 1.0)))
 
-(defn gfx_width (g (Tuple (Vec XmlNode) F64 F64
-                          (Ref F64) (Ref F64) (Ref F64) (Ref F64) (Ref F64)))
+(defn gfx_width (g Graphics)
       -> F64
-  (at g 1))
+  (.width g))
 
-(defn gfx_height (g (Tuple (Vec XmlNode) F64 F64
-                           (Ref F64) (Ref F64) (Ref F64) (Ref F64) (Ref F64)))
+(defn gfx_height (g Graphics)
       -> F64
-  (at g 2))
+  (.height g))
 
-(defn gfx_nodes (g (Tuple (Vec XmlNode) F64 F64
-                          (Ref F64) (Ref F64) (Ref F64) (Ref F64) (Ref F64)))
+(defn gfx_nodes (g Graphics)
       -> (Vec XmlNode)
-  (at g 0))
+  (.nodes g))
 
 ; ---------------------------------------------------------------------
 ; Transforms
 ; ---------------------------------------------------------------------
 (defn gfx_reset_transform
-      (g (Tuple (Vec XmlNode) F64 F64
-                (Ref F64) (Ref F64) (Ref F64) (Ref F64) (Ref F64))) -> Unit
-  (let ((rtx (at g 3)))
+      (g Graphics) -> Unit
+  (let ((rtx (.tx g)))
     (set! (at rtx) 0.0))
-  (let ((rty (at g 4)))
+  (let ((rty (.ty g)))
     (set! (at rty) 0.0))
-  (let ((rrot (at g 5)))
+  (let ((rrot (.rotate g)))
     (set! (at rrot) 0.0))
-  (let ((rsx (at g 6)))
+  (let ((rsx (.scale_x g)))
     (set! (at rsx) 1.0))
-  (let ((rsy (at g 7)))
+  (let ((rsy (.scale_y g)))
     (set! (at rsy) 1.0)))
 
 (defn gfx_translate_transform
-      (g (Tuple (Vec XmlNode) F64 F64
-                (Ref F64) (Ref F64) (Ref F64) (Ref F64) (Ref F64)))
+      (g Graphics)
       (dx F64) (dy F64) -> Unit
-  (let ((rx (at g 3))
-        (ry (at g 4)))
+  (let ((rx (.tx g))
+        (ry (.ty g)))
     (set! (at rx) (+ (at rx) dx))
     (set! (at ry) (+ (at ry) dy))))
 
 (defn gfx_rotate_transform
-      (g (Tuple (Vec XmlNode) F64 F64
-                (Ref F64) (Ref F64) (Ref F64) (Ref F64) (Ref F64)))
+      (g Graphics)
       (degrees F64) -> Unit
-  (let ((rr (at g 5)))
+  (let ((rr (.rotate g)))
     (set! (at rr) (+ (at rr) degrees))))
 
 (defn gfx_scale_transform
-      (g (Tuple (Vec XmlNode) F64 F64
-                (Ref F64) (Ref F64) (Ref F64) (Ref F64) (Ref F64)))
+      (g Graphics)
       (sx F64) (sy F64) -> Unit
   (when (or (= sx 0.0) (= sy 0.0))
     (panic "gfx_scale_transform: scale factors must be non-zero"))
-  (let ((rsx (at g 6))
-        (rsy (at g 7)))
+  (let ((rsx (.scale_x g))
+        (rsy (.scale_y g)))
     (set! (at rsx) (* (at rsx) sx))
     (set! (at rsy) (* (at rsy) sy))))
 
 (defn gfx_transform_value
-      (g (Tuple (Vec XmlNode) F64 F64
-                (Ref F64) (Ref F64) (Ref F64) (Ref F64) (Ref F64))) -> Str
-  (let ((rtx (at g 3))
-        (rty (at g 4))
-        (rrot (at g 5))
-        (rsx (at g 6))
-        (rsy (at g 7)))
+      (g Graphics) -> Str
+  (let ((rtx (.tx g))
+        (rty (.ty g))
+        (rrot (.rotate g))
+        (rsx (.scale_x g))
+        (rsy (.scale_y g)))
     (let ((tx (at rtx))
           (ty (at rty))
           (rot (at rrot))
@@ -162,8 +173,7 @@
 
 ; Append a drawing element to the SVG root with current transform included.
 (defn gfx_append_draw
-      (g (Tuple (Vec XmlNode) F64 F64
-                (Ref F64) (Ref F64) (Ref F64) (Ref F64) (Ref F64)))
+      (g Graphics)
       (tagName Str) (keys (Vec Str)) (values (Vec Str)) -> Int
   (let ((tk (Vec Str) (vec))
         (tv (Vec Str) (vec)))
@@ -174,20 +184,20 @@
       (when (!= tr "")
         (push! tk "transform")
         (push! tv tr)))
-    (let ((nodes (at g 0)))
+    (let ((nodes (.nodes g)))
       (svg_append_element nodes (svg_root nodes) tagName (svg_attrs_join tk tv)))))
 
-(defn gfx_pen_attrs (pen (Tuple Str F64 Str)) (keys (Vec Str)) (values (Vec Str)) -> Unit
-  (push! keys "stroke") (push! values (at pen 0))
-  (push! keys "stroke-width") (push! values (svg_number (at pen 1)))
-  (let ((dash (at pen 2)))
+(defn gfx_pen_attrs (pen Pen) (keys (Vec Str)) (values (Vec Str)) -> Unit
+  (push! keys "stroke") (push! values (.color pen))
+  (push! keys "stroke-width") (push! values (svg_number (.width pen)))
+  (let ((dash (.dash pen)))
     (when (!= dash "")
       (push! keys "stroke-dasharray") (push! values dash))))
 
-(defn gfx_font_attrs (font (Tuple Str F64 Int)) (keys (Vec Str)) (values (Vec Str)) -> Unit
-  (push! keys "font-family") (push! values (at font 0))
-  (push! keys "font-size") (push! values (svg_number (at font 1)))
-  (let ((style (at font 2)))
+(defn gfx_font_attrs (font Font) (keys (Vec Str)) (values (Vec Str)) -> Unit
+  (push! keys "font-family") (push! values (.family font))
+  (push! keys "font-size") (push! values (svg_number (.size font)))
+  (let ((style (.style font)))
     (when (or (= style 1) (= style 3))
       (push! keys "font-weight") (push! values "bold"))
     (when (or (= style 2) (= style 3))
@@ -205,20 +215,18 @@
 ; Clearing and absolute drawing commands
 ; ---------------------------------------------------------------------
 (defn gfx_clear
-      (g (Tuple (Vec XmlNode) F64 F64
-                (Ref F64) (Ref F64) (Ref F64) (Ref F64) (Ref F64)))
+      (g Graphics)
       (color Str) -> Unit
   (when (= color "")
     (panic "gfx_clear: color must be non-empty"))
-  (let ((nodes (at g 0)))
-    (let ((idx (svg_add_rect nodes (svg_root nodes) 0.0 0.0 (at g 1) (at g 2)
+  (let ((nodes (.nodes g)))
+    (let ((idx (svg_add_rect nodes (svg_root nodes) 0.0 0.0 (.width g) (.height g)
                              color "none" 0.0)))
       ())))
 
 (defn gfx_draw_line
-      (g (Tuple (Vec XmlNode) F64 F64
-                (Ref F64) (Ref F64) (Ref F64) (Ref F64) (Ref F64)))
-      (pen (Tuple Str F64 Str)) (x1 F64) (y1 F64) (x2 F64) (y2 F64) -> Unit
+      (g Graphics)
+      (pen Pen) (x1 F64) (y1 F64) (x2 F64) (y2 F64) -> Unit
   (let ((keys (Vec Str) (vec))
         (vals (Vec Str) (vec)))
     (push! keys "x1") (push! vals (svg_number x1))
@@ -230,9 +238,8 @@
     (let ((idx (gfx_append_draw g "line" keys vals))) ())))
 
 (defn gfx_draw_lines
-      (g (Tuple (Vec XmlNode) F64 F64
-                (Ref F64) (Ref F64) (Ref F64) (Ref F64) (Ref F64)))
-      (pen (Tuple Str F64 Str)) (points (Vec F64)) -> Unit
+      (g Graphics)
+      (pen Pen) (points (Vec F64)) -> Unit
   (let ((keys (Vec Str) (vec))
         (vals (Vec Str) (vec)))
     (push! keys "points") (push! vals (gfx_points_string points))
@@ -243,9 +250,8 @@
     (let ((idx (gfx_append_draw g "polyline" keys vals))) ())))
 
 (defn gfx_draw_polygon
-      (g (Tuple (Vec XmlNode) F64 F64
-                (Ref F64) (Ref F64) (Ref F64) (Ref F64) (Ref F64)))
-      (pen (Tuple Str F64 Str)) (points (Vec F64)) -> Unit
+      (g Graphics)
+      (pen Pen) (points (Vec F64)) -> Unit
   (let ((keys (Vec Str) (vec))
         (vals (Vec Str) (vec)))
     (push! keys "points") (push! vals (gfx_points_string points))
@@ -255,8 +261,7 @@
     (let ((idx (gfx_append_draw g "polygon" keys vals))) ())))
 
 (defn gfx_fill_polygon
-      (g (Tuple (Vec XmlNode) F64 F64
-                (Ref F64) (Ref F64) (Ref F64) (Ref F64) (Ref F64)))
+      (g Graphics)
       (brush Str) (points (Vec F64)) -> Unit
   (when (= brush "")
     (panic "gfx_fill_polygon: brush must be non-empty"))
@@ -268,9 +273,8 @@
     (let ((idx (gfx_append_draw g "polygon" keys vals))) ())))
 
 (defn gfx_draw_rectangle
-      (g (Tuple (Vec XmlNode) F64 F64
-                (Ref F64) (Ref F64) (Ref F64) (Ref F64) (Ref F64)))
-      (pen (Tuple Str F64 Str)) (x F64) (y F64) (width F64) (height F64) -> Unit
+      (g Graphics)
+      (pen Pen) (x F64) (y F64) (width F64) (height F64) -> Unit
   (when (or (< width 0.0) (< height 0.0))
     (panic "gfx_draw_rectangle: width and height must be non-negative"))
   (let ((keys (Vec Str) (vec))
@@ -284,8 +288,7 @@
     (let ((idx (gfx_append_draw g "rect" keys vals))) ())))
 
 (defn gfx_fill_rectangle
-      (g (Tuple (Vec XmlNode) F64 F64
-                (Ref F64) (Ref F64) (Ref F64) (Ref F64) (Ref F64)))
+      (g Graphics)
       (brush Str) (x F64) (y F64) (width F64) (height F64) -> Unit
   (when (= brush "")
     (panic "gfx_fill_rectangle: brush must be non-empty"))
@@ -302,9 +305,8 @@
     (let ((idx (gfx_append_draw g "rect" keys vals))) ())))
 
 (defn gfx_draw_ellipse
-      (g (Tuple (Vec XmlNode) F64 F64
-                (Ref F64) (Ref F64) (Ref F64) (Ref F64) (Ref F64)))
-      (pen (Tuple Str F64 Str)) (x F64) (y F64) (width F64) (height F64) -> Unit
+      (g Graphics)
+      (pen Pen) (x F64) (y F64) (width F64) (height F64) -> Unit
   (when (or (< width 0.0) (< height 0.0))
     (panic "gfx_draw_ellipse: width and height must be non-negative"))
   (let ((keys (Vec Str) (vec))
@@ -318,8 +320,7 @@
     (let ((idx (gfx_append_draw g "ellipse" keys vals))) ())))
 
 (defn gfx_fill_ellipse
-      (g (Tuple (Vec XmlNode) F64 F64
-                (Ref F64) (Ref F64) (Ref F64) (Ref F64) (Ref F64)))
+      (g Graphics)
       (brush Str) (x F64) (y F64) (width F64) (height F64) -> Unit
   (when (= brush "")
     (panic "gfx_fill_ellipse: brush must be non-empty"))
@@ -336,9 +337,8 @@
     (let ((idx (gfx_append_draw g "ellipse" keys vals))) ())))
 
 (defn gfx_draw_circle
-      (g (Tuple (Vec XmlNode) F64 F64
-                (Ref F64) (Ref F64) (Ref F64) (Ref F64) (Ref F64)))
-      (pen (Tuple Str F64 Str)) (cx F64) (cy F64) (r F64) -> Unit
+      (g Graphics)
+      (pen Pen) (cx F64) (cy F64) (r F64) -> Unit
   (when (< r 0.0)
     (panic "gfx_draw_circle: radius must be non-negative"))
   (let ((keys (Vec Str) (vec))
@@ -351,8 +351,7 @@
     (let ((idx (gfx_append_draw g "circle" keys vals))) ())))
 
 (defn gfx_fill_circle
-      (g (Tuple (Vec XmlNode) F64 F64
-                (Ref F64) (Ref F64) (Ref F64) (Ref F64) (Ref F64)))
+      (g Graphics)
       (brush Str) (cx F64) (cy F64) (r F64) -> Unit
   (when (= brush "")
     (panic "gfx_fill_circle: brush must be non-empty"))
@@ -368,9 +367,8 @@
     (let ((idx (gfx_append_draw g "circle" keys vals))) ())))
 
 (defn gfx_draw_path
-      (g (Tuple (Vec XmlNode) F64 F64
-                (Ref F64) (Ref F64) (Ref F64) (Ref F64) (Ref F64)))
-      (pen (Tuple Str F64 Str)) (d Str) -> Unit
+      (g Graphics)
+      (pen Pen) (d Str) -> Unit
   (when (= d "")
     (panic "gfx_draw_path: path data must be non-empty"))
   (let ((keys (Vec Str) (vec))
@@ -383,8 +381,7 @@
     (let ((idx (gfx_append_draw g "path" keys vals))) ())))
 
 (defn gfx_fill_path
-      (g (Tuple (Vec XmlNode) F64 F64
-                (Ref F64) (Ref F64) (Ref F64) (Ref F64) (Ref F64)))
+      (g Graphics)
       (brush Str) (d Str) -> Unit
   (when (= brush "")
     (panic "gfx_fill_path: brush must be non-empty"))
@@ -401,10 +398,9 @@
 ; Text
 ; ---------------------------------------------------------------------
 (defn gfx_draw_string
-      (g (Tuple (Vec XmlNode) F64 F64
-                (Ref F64) (Ref F64) (Ref F64) (Ref F64) (Ref F64)))
+      (g Graphics)
       (text Str)
-      (font (Tuple Str F64 Int)) (brush Str) (x F64) (y F64) -> Unit
+      (font Font) (brush Str) (x F64) (y F64) -> Unit
   (when (= brush "")
     (panic "gfx_draw_string: brush must be non-empty"))
   (let ((keys (Vec Str) (vec))
@@ -414,14 +410,13 @@
     (push! keys "fill") (push! vals brush)
     (gfx_font_attrs font keys vals)
     (let ((elem (gfx_append_draw g "text" keys vals)))
-      (let ((nodes (at g 0)))
+      (let ((nodes (.nodes g)))
         (let ((tid (svg_append_text nodes elem text))) ())))))
 
 (defn gfx_draw_string_centered
-      (g (Tuple (Vec XmlNode) F64 F64
-                (Ref F64) (Ref F64) (Ref F64) (Ref F64) (Ref F64)))
+      (g Graphics)
       (text Str)
-      (font (Tuple Str F64 Int)) (brush Str) (cx F64) (cy F64) -> Unit
+      (font Font) (brush Str) (cx F64) (cy F64) -> Unit
   (when (= brush "")
     (panic "gfx_draw_string_centered: brush must be non-empty"))
   (let ((keys (Vec Str) (vec))
@@ -433,14 +428,13 @@
     (push! keys "dominant-baseline") (push! vals "middle")
     (gfx_font_attrs font keys vals)
     (let ((elem (gfx_append_draw g "text" keys vals)))
-      (let ((nodes (at g 0)))
+      (let ((nodes (.nodes g)))
         (let ((tid (svg_append_text nodes elem text))) ())))))
 
 (defn gfx_measure_string
-      (g (Tuple (Vec XmlNode) F64 F64
-                (Ref F64) (Ref F64) (Ref F64) (Ref F64) (Ref F64)))
-      (text Str) (font (Tuple Str F64 Int)) -> (Tuple F64 F64)
-  (let ((fsize (at font 1))
+      (g Graphics)
+      (text Str) (font Font) -> (Tuple F64 F64)
+  (let ((fsize (.size font))
         (nchars (len (chars text))))
     (tuple (* (toF64 nchars) fsize 0.6) (* fsize 1.2))))
 
@@ -448,12 +442,10 @@
 ; SVG output
 ; ---------------------------------------------------------------------
 (defn gfx_to_svg
-      (g (Tuple (Vec XmlNode) F64 F64
-                (Ref F64) (Ref F64) (Ref F64) (Ref F64) (Ref F64))) -> Str
-  (svg_serialize (at g 0)))
+      (g Graphics) -> Str
+  (svg_serialize (.nodes g)))
 
 (defn gfx_write_file
       (path Str)
-      (g (Tuple (Vec XmlNode) F64 F64
-                (Ref F64) (Ref F64) (Ref F64) (Ref F64) (Ref F64))) -> Unit
-  (svg_write_file path (at g 0)))
+      (g Graphics) -> Unit
+  (svg_write_file path (.nodes g)))
