@@ -14,7 +14,7 @@
         (let ((logp (tensor_f64_log (tensor_f64_maximum probs eps))))
           (/ (- (tensor_f64_item (tensor_f64_reduce_sum (tensor_f64_mul y logp)))) (toF64 n)))))))
 
-(defn snn_loss (m (Tuple F64Tensor F64Tensor F64Tensor F64Tensor F64 F64))
+(defn snn_loss (m SnnModel)
                 (x F64Tensor) (y F64Tensor) -> F64
   (snn_cross_entropy (snn_predict_proba m x) y))
 
@@ -24,7 +24,7 @@
         (let ((v (tensor_f64_at probs [row j])))
           (if (> v best_v) (recur (+ j 1) j v) (recur (+ j 1) best_j best_v))))))
 
-(defn snn_predict (m (Tuple F64Tensor F64Tensor F64Tensor F64Tensor F64 F64))
+(defn snn_predict (m SnnModel)
                    (x F64Tensor) -> (Vec Int)
   (let ((probs (snn_predict_proba m x)))
     (let ((sp (tensor_f64_shape probs)))
@@ -32,7 +32,7 @@
         (for (i (range 0 n)) (push! out (snn_argmax_row probs i classes)))
         out))))
 
-(defn snn_accuracy (m (Tuple F64Tensor F64Tensor F64Tensor F64Tensor F64 F64))
+(defn snn_accuracy (m SnnModel)
                      (x F64Tensor) (labels (Vec Int)) -> F64
   (let ((pred (snn_predict m x)) (n (len labels)))
     (when (or (= n 0) (not (= n (len pred)))) (panic "snn_accuracy: label length mismatch"))

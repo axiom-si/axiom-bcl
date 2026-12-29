@@ -12,6 +12,26 @@
 (use coll [vec len push! range])
 (use math [sqrt abs])
 
+(record SnnModel ()
+  (w1 F64Tensor)
+  (b1 F64Tensor)
+  (w2 F64Tensor)
+  (b2 F64Tensor)
+  (beta F64)
+  (threshold F64))
+
+(record SnnLifResult ()
+  (u F64Tensor)
+  (s F64Tensor))
+
+(record SnnCache ()
+  (probs F64Tensor)
+  (rates F64Tensor)
+  (s1t F64Tensor)
+  (s2t F64Tensor)
+  (u1t F64Tensor)
+  (u2t F64Tensor))
+
 ; ---------------------------------------------------------------------
 ; PRNG, model representation and accessors
 ; ---------------------------------------------------------------------
@@ -20,7 +40,7 @@
     (tuple ns (div ns 65536))))
 
 (defn snn_model_init (in_dim Int) (hidden_dim Int) (out_dim Int) (beta F64) (threshold F64) (seed Int)
-  -> (Tuple F64Tensor F64Tensor F64Tensor F64Tensor F64 F64)
+  -> SnnModel
   (when (or (<= in_dim 0) (<= hidden_dim 0) (<= out_dim 0))
     (panic "snn_model_init: dimensions must be positive"))
   (when (or (< beta 0.0) (>= beta 1.0))
@@ -43,29 +63,25 @@
                         (let ((u (- (* (/ (toF64 (at nxt 1)) 32768.0) 2.0) 1.0)))
                           (push! w2f (* lim2 u))
                           (recur (+ i 1) (at nxt 0))))))))
-        (tuple (tensor_f64_new [in_dim hidden_dim] w1f)
-               (tensor_f64_zeros [hidden_dim])
-               (tensor_f64_new [hidden_dim out_dim] w2f)
-               (tensor_f64_zeros [out_dim])
-               beta threshold)))))
+        (SnnModel (tensor_f64_new [in_dim hidden_dim] w1f) (tensor_f64_zeros [hidden_dim]) (tensor_f64_new [hidden_dim out_dim] w2f) (tensor_f64_zeros [out_dim]) beta threshold)))))
 
-(defn snn_w1 (m (Tuple F64Tensor F64Tensor F64Tensor F64Tensor F64 F64)) -> F64Tensor
-  (at m 0))
+(defn snn_w1 (m SnnModel) -> F64Tensor
+  (.w1 m))
 
-(defn snn_b1 (m (Tuple F64Tensor F64Tensor F64Tensor F64Tensor F64 F64)) -> F64Tensor
-  (at m 1))
+(defn snn_b1 (m SnnModel) -> F64Tensor
+  (.b1 m))
 
-(defn snn_w2 (m (Tuple F64Tensor F64Tensor F64Tensor F64Tensor F64 F64)) -> F64Tensor
-  (at m 2))
+(defn snn_w2 (m SnnModel) -> F64Tensor
+  (.w2 m))
 
-(defn snn_b2 (m (Tuple F64Tensor F64Tensor F64Tensor F64Tensor F64 F64)) -> F64Tensor
-  (at m 3))
+(defn snn_b2 (m SnnModel) -> F64Tensor
+  (.b2 m))
 
-(defn snn_beta (m (Tuple F64Tensor F64Tensor F64Tensor F64Tensor F64 F64)) -> F64
-  (at m 4))
+(defn snn_beta (m SnnModel) -> F64
+  (.beta m))
 
-(defn snn_threshold (m (Tuple F64Tensor F64Tensor F64Tensor F64Tensor F64 F64)) -> F64
-  (at m 5))
+(defn snn_threshold (m SnnModel) -> F64
+  (.threshold m))
 
 (defn snn_surrogate (u F64) -> F64
   (let ((q (+ 1.0 (* 4.0 (abs u)))))
