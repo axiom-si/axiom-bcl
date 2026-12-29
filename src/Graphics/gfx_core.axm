@@ -39,6 +39,10 @@
   (size F64)
   (style Int))
 
+(record GfxSize ()
+  (width F64)
+  (height F64))
+
 ; ---------------------------------------------------------------------
 ; Colors, pens and fonts
 ; ---------------------------------------------------------------------
@@ -433,10 +437,10 @@
 
 (defn gfx_measure_string
       (g Graphics)
-      (text Str) (font Font) -> (Tuple F64 F64)
+      (text Str) (font Font) -> GfxSize
   (let ((fsize (.size font))
         (nchars (len (chars text))))
-    (tuple (* (toF64 nchars) fsize 0.6) (* fsize 1.2))))
+    (GfxSize (* (toF64 nchars) fsize 0.6) (* fsize 1.2))))
 
 ; ---------------------------------------------------------------------
 ; SVG output

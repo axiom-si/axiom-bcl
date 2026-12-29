@@ -81,16 +81,16 @@ Public AXIOM API:
 - p-values: `stats_t_pvalue_two_sided(t, df)`, `stats_t_pvalue_one_sided(t, df)` (upper tail),
   `stats_f_pvalue_upper(f_stat, df1, df2)`, `stats_f_pvalue_two_sided(f_stat, df1, df2)`,
   `stats_chisq_pvalue_upper(x, df)`
-- t-tests (return `(Tuple F64 F64 F64)` = t, two-sided p, df):
+- t-tests (return `TTestResult(t, p, df)`):
   `stats_t_test_one_sample(xs, mu0)`, `stats_t_test_student(a, b)` (equal variance/pooled),
   `stats_t_test_welch(a, b)` (unequal variance), `stats_t_test_ind(a, b, equal_var)`,
   `stats_t_test_paired(a, b)`
 - Fisher's exact test: `stats_fisher_exact(a, b, c, d)` for the 2x2 table `[[a,b],[c,d]]`,
-  returning `(Tuple F64 F64 F64)` = (two-sided p, p_less `P(X <= a)`, p_greater `P(X >= a)`);
+  returning `FisherExactResult(p_two_sided, p_less, p_greater)`;
   two-sided p sums hypergeometric probabilities `<= P(observed)` (relative tolerance 1e-7)
-- F-test (variance ratio): `stats_f_test(a, b)` returns `(Tuple F64 F64 F64 F64 F64)` =
+- F-test (variance ratio): `stats_f_test(a, b)` returns `FTestResult(f, p_two_sided, p_upper, df1, df2)` =
   (f_stat = var(a)/var(b), two-sided p, upper-tail p, df1 = n_a-1, df2 = n_b-1)
-- Chi-square tests (each returns `(Tuple F64 F64 F64)` = (chi2 statistic, p-value, df)):
+- Chi-square tests (each returns `ChiSqResult(stat, p, df)`):
   - `stats_chisq_gof(observed, expected)` goodness-of-fit, `df = k-1`
   - `stats_chisq_independence(table)` contingency-table independence for a rectangular
     `(Vec (Vec F64))` table, `df = (rows-1)*(cols-1)`
@@ -156,8 +156,8 @@ FP64, FP32 and FP16 tensor objects with identical operator suites, NumPy/TensorF
 trailing-axis broadcasting and deterministic traps on invalid shapes/indices.
 
 Representation:
-- `F64Tensor = (Tuple (Vec Int) (Vec F64))`, `F32Tensor = (Tuple (Vec Int) (Vec F32))` and
-  `F16Tensor = (Tuple (Vec Int) (Vec U16))` as `[shape, flat row-major data]`. Rank-0 tensors
+- `F64Tensor(shape (Vec Int), values (Vec F64))`, `F32Tensor(shape (Vec Int), values (Vec F32))` and
+  `F16Tensor(shape (Vec Int), bits (Vec U16))` (flat row-major data). Rank-0 tensors
   are scalars (empty shape, one value).
 - FP16 elements are IEEE 754 binary16 bit patterns in `U16`. Use `f16_encode(f64)` and
   `f16_decode(bits)` (or the tensor casts) rather than interpreting `U16` as an arithmetic value.
@@ -232,7 +232,7 @@ Public AXIOM API:
 - `kmeans_kmeanspp_init(x, k, seed) -> F64Tensor [k d]`
 - `kmeans_update_centroids(x, labels, k, old_centroids) -> F64Tensor [k d]` (empty clusters keep old centroid)
 - `kmeans_fit_tensor(x, k, max_iters, seed)` and `kmeans_fit(x_flat, n, d, k, max_iters, seed)`
-  return `(Tuple (Vec Int) (Vec F64) F64 Int)` = (labels, centroids flat row-major, inertia, iterations)
+  return `KMeansResult(labels, centroids, inertia, iterations)`
 - `kmeans_predict_tensor(x, centroids) -> (Vec Int)`, `kmeans_predict(x_flat, n, d, centroids_flat, k) -> (Vec Int)`
 
 Traps on invalid ranks/shapes, `k` outside `[1, n]`, empty input, `max_iters < 1`, mismatched lengths,
@@ -257,7 +257,7 @@ dense W2/b2 -> softmax. Loss is softmax cross-entropy; training is full-batch gr
 backpropagation using tensor matmul/transpose/broadcast arithmetic. Deterministic Xavier-uniform
 initialization seeded by the caller.
 
-Model value: `MlpModel = (Tuple F64Tensor F64Tensor F64Tensor F64Tensor Int)` = `(W1, b1, W2, b2, hidden_act)`.
+Model value: `MlpModel(w1 F64Tensor, b1 F64Tensor, w2 F64Tensor, b2 F64Tensor, hidden_act Int)`.
 Public AXIOM API:
 - `mlp_model_init(in_dim, hidden_dim, out_dim, hidden_act, seed) -> MlpModel`
 - `mlp_w1`, `mlp_b1`, `mlp_w2`, `mlp_b2`, `mlp_hidden_act` accessors
@@ -295,7 +295,7 @@ Public AXIOM API:
 - `fcm_update_memberships(dists, m) -> F64Tensor [n c]`
 - `fcm_objective(x, centers, u, m) -> F64`
 - `fcm_fit_tensor(x, c, m, max_iters, eps, seed)` and `fcm_fit(x_flat, n, d, c, m, max_iters, eps, seed)`
-  return `(Tuple (Vec F64) (Vec F64) F64 Int)` = (memberships flat `[n*c]`, centers flat `[c*d]`, objective, iterations)
+  return `FcmResult(memberships, centers, objective, iterations)`
 - `fcm_predict_memberships_tensor(x, centers, m) -> F64Tensor`, `fcm_predict_memberships(x_flat, n, d, centers_flat, c, m) -> (Vec F64)`
 - `fcm_predict_labels(x_flat, n, d, centers_flat, c, m) -> (Vec Int)`, `fcm_memberships_to_labels(u_flat, n, c) -> (Vec Int)`
 
@@ -326,7 +326,7 @@ Public AXIOM API:
 - `dbscan_dist2(x) -> F64Tensor [n n]`
 - `dbscan_region_query(dist2, point, eps) -> (Vec Int)` (sorted neighbor indices within `eps`)
 - `dbscan_fit_tensor(x, eps, min_pts)` and `dbscan_fit(x_flat, n, d, eps, min_pts)`
-  return `(Tuple (Vec Int) Int)` = (labels with `-1` noise and clusters `0..k-1`, cluster count `k`)
+  return `DbscanResult(labels, clusters)` (labels use `-1` for noise and `0..k-1` for clusters)
 
 Traps on invalid ranks/shapes, non-square distance matrix, point index out of range, `eps < 0`,
 `min_pts < 1`, and length mismatches.
@@ -394,7 +394,7 @@ Public AXIOM API:
 - `tsne_affinities(d2, perplexity) -> F64Tensor [n n]`
 - `tsne_fit_tensor(x, perplexity, max_iters, learning_rate, seed)` and
   `tsne_fit(x_flat, n, d, perplexity, max_iters, learning_rate, seed)` return
-  `(Tuple (Vec F64) F64)` = (embedding flat `[n*2]`, final KL divergence)
+  `TsneResult(embedding, loss)` (embedding flat `[n*2]`, final KL divergence)
 
 Traps on invalid ranks/shapes, `n < 2`, perplexity outside `(0, n-1)`, `max_iters < 1`,
 non-positive learning rate, and length mismatch.
@@ -427,7 +427,7 @@ Public AXIOM API:
 - `umap_fuzzy_graph(x, n_neighbors) -> F64Tensor [n n]`
 - `umap_fit_tensor(x, n_neighbors, max_iters, learning_rate, seed)` and
   `umap_fit(x_flat, n, d, n_neighbors, max_iters, learning_rate, seed)` return
-  `(Tuple (Vec F64) F64)` = (embedding flat `[n*2]`, final fuzzy cross-entropy)
+  `UmapResult(embedding, loss)` (embedding flat `[n*2]`, final fuzzy cross-entropy)
 
 Traps on invalid ranks/shapes, `n < 2`, `n_neighbors` outside `[2, n-1]`, `max_iters < 1`,
 non-positive learning rate, and length mismatch.
@@ -499,7 +499,7 @@ Jacobi eigendecomposition, sorts eigenvalues descending, and projects `(X - mean
 
 Public AXIOM API:
 - `pca_covariance_tensor(x) -> F64Tensor [d d]`
-- `pca_eigen_sym_tensor(a) -> (Tuple F64Tensor F64Tensor)` = (eigenvalues desc `[d]`, eigenvector rows `[d d]`)
+- `pca_eigen_sym_tensor(a) -> PcaTensorEigen(eigenvalues, eigenvectors)` (eigenvalues desc `[d]`, eigenvector rows `[d d]`)
 - `pca_fit_tensor(x, k)` and flat `pca_fit(x_flat, n, d, k)` return
   `(scores, loadings, mean, explained_variance_ratio, eigenvalues)`; tensors are `[n k]`, `[k d]`, `[d]`, `[k]`, `[k]`
 - `pca_transform_tensor(x, mean, loadings)` and flat `pca_transform(x_flat, n, d, k, mean, loadings) -> (Vec F64)`
@@ -549,7 +549,7 @@ Gaussian elimination and partial pivoting; reports `r2 = 1 - SSE/SST` and `rmse 
 
 Public AXIOM API:
 - `linreg_simple_fit(x, y) -> (intercept, slope, r2)`, `linreg_simple_predict(xs, a, b) -> (Vec F64)`,
-  `linreg_simple_fit_tensor(x, y) -> (Tuple F64 F64 F64)`
+  `linreg_simple_fit_tensor(x, y) -> LinregSimpleResult(a, b, r2)`
 - `linreg_lstsq(x, y, n, p, ridge)` and `linreg_lstsq_tensor(x, y, ridge)` -> `(beta, fitted, r2, rmse)` for a
   design matrix `X [n p]` (add an intercept column yourself if needed)
 - `linreg_fit(x, y, n, p, ridge)` and `linreg_fit_tensor(x, y, ridge)` -> `(beta, fitted, r2, rmse)` with an
@@ -784,7 +784,7 @@ Public AXIOM API:
 - `rk45_solve(rhs, t0, y0, t_out, rtol, atol, h_init, max_steps)` where
   `rhs : (-> F64 (Vec F64) (Vec F64))` = `(t, y) -> dy/dt`, `y0` is the initial state, and
   `t_out` is a non-empty strictly increasing vector of forward output times (`>= t0`; first entry
-  may equal `t0`). Returns `(Tuple (Vec F64) (Vec F64) Int Int Int)` =
+  may equal `t0`). Returns `Rk45Result(t, y, steps, rejected, evals)` =
   `(times, states, accepted_steps, rejected_steps, rhs_evals)`. `states` is row-major
   `[len(t_out) * dim]`; `times` is a copy of `t_out`.
   Adaptive step control uses scaled RMS error `sqrt(mean((err_i/(atol+rtol*max(|y_i|,|y5_i|)))^2))`
@@ -811,7 +811,7 @@ Public AXIOM API:
 - `cvode_solve(rhs, t0, y0, t_out, method, rtol, atol, max_steps)` where
   `rhs : (-> F64 (Vec F64) (Vec F64))`, `t_out` is non-empty strictly increasing forward output
   times (`>= t0`; first entry may equal `t0`). Returns
-  `(Tuple (Vec F64) (Vec F64) Int Int Int)` =
+  `CvodeResult(t, y, steps, rejected, evals)` =
   `(times, states, accepted_steps, rejected_steps, rhs_evals)`; `states` is row-major
   `[len(t_out) * dim]`. Initial step size is chosen automatically from the output span and clipped
   by tolerance-based error control. Both methods adapt order up to 5 and step size using a scaled
@@ -830,7 +830,7 @@ Newton on stiff Prothero-Robinson, decoupled stiff and Robertson systems.
 
 ### `src/Image` — `Axiom.BCL.Image`
 AXIOM-only image codec library for BMP, PNG and JPEG files. An image value is
-`(Tuple Int Int (Vec Int))` = (width, height, RGB pixels) with row-major top-to-bottom RGB8 pixels
+`Image(width, height, pixels)` = (width, height, RGB pixels) with row-major top-to-bottom RGB8 pixels
 (alpha ignored; grayscale/palette expanded to RGB).
 
 Public AXIOM API:
@@ -866,7 +866,7 @@ round trips and conversions). Image fixtures live in `demo/ImageAxiom/fixtures/`
 AXIOM-only convolutional neural network built on `Axiom.BCL.Tensor`. Architecture is
 NHWC input `[batch, H, W, Cin]` -> valid 2D convolution `[K, K, Cin, Cout]` + bias -> ReLU ->
 2x2 stride-2 max-pool -> flatten -> dense `[Hp*Wp*Cout, classes]` + bias -> softmax.
-`CnnModel = (Tuple F64Tensor F64Tensor F64Tensor F64Tensor)` stores
+`CnnModel(conv_w, conv_b, dense_w, dense_b)` stores
 `(conv_weight, conv_bias, dense_weight, dense_bias)`.
 
 Public AXIOM API: `cnn_model_init(in_h, in_w, in_channels, kernel_size, out_channels, classes, seed)`,
@@ -886,7 +886,7 @@ AXIOM-only graph convolutional network for node classification built on `Axiom.B
 Two GCN layers compute `H = ReLU(A_norm * X * W1 + b1)` and
 `logits = A_norm * H * W2 + b2`, followed by softmax. `A_norm` is produced by
 `gnn_normalize_adjacency` as `D^-1/2 (A + I) D^-1/2`; `X` is `[nodes, features]`.
-`GnnModel = (Tuple F64Tensor F64Tensor F64Tensor F64Tensor)` stores `(W1, b1, W2, b2)`.
+`GnnModel(w1, b1, w2, b2)` stores `(W1, b1, W2, b2)`.
 
 Public API: `gnn_model_init(in_features, hidden, classes, seed)`, accessors `gnn_w1`/`w2`/`b1`/`b2`,
 `gnn_normalize_adjacency`, `gnn_forward_logits`, `gnn_predict_proba`, `gnn_predict`,
@@ -904,7 +904,7 @@ AXIOM-only two-layer leaky integrate-and-fire (LIF) spiking neural network built
 `U_t = beta * V_{t-1} + (S_prev_t * W + b)`, emits `S_t = (U_t > threshold)` and resets by
 subtraction `V_t = U_t - threshold * S_t`. Output reads mean firing rates over time followed by
 softmax; `snn_output_spikes` returns the output-layer spike tensor `[batch, timesteps, out_dim]`.
-`SnnModel = (Tuple F64Tensor F64Tensor F64Tensor F64Tensor F64 F64)` stores
+`SnnModel(w1, b1, w2, b2, beta, threshold)` stores
 `(W1, b1, W2, b2, beta, threshold)`.
 
 Public API: `snn_model_init(in_dim, hidden, out_dim, beta, threshold, seed)`, accessors
@@ -927,7 +927,7 @@ input- and state-dependent liquid time constants. For an input sequence
 `h_t = (1 - g_t * dt) * h_{t-1} + (g_t * dt) * tanh(z_t)`,
 followed by temporal mean pooling `meanh = mean_t(h_t)`, dense readout
 `logits = meanh * W_out + b_out` and softmax. `dt` is in `(0, 1]`.
-`LnnModel = (Tuple F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64)`
+`LnnModel(w_in, w_rec, w_gate, u_gate, b, b_gate, w_out, b_out, dt)`
 stores `(W_in, W_rec, W_gate, U_gate, b, b_gate, W_out, b_out, dt)`.
 
 Public AXIOM API: `lnn_model_init(in_dim, hidden_dim, out_dim, dt, seed)`, accessors `lnn_win`,
@@ -1163,7 +1163,7 @@ include guard, `#include <stdbool.h>` / `<stdint.h>`, `extern "C"` guards for C+
 declares each exported C ABI symbol (`axm_fn_<name>`) with exact C parameter/return types:
 `Int`/`I64` -> `int64_t`, `F64` -> `double`, `F32` -> `float`, `Bool` -> `bool`,
 `Char`/`Ordering` -> `int32_t`, `Str` -> `const char*` (UTF-8), `(Arr F64)` -> `double*`,
-and dynamic heap values (`Tuple`, `Vec`, `List`, `Set`, `Map`, `Opt`, `Res`, `Ref`,
+records with only scalar fields are passed by value as `AxmRec_*` structs; other dynamic heap values (`Tuple`, `Vec`, `List`, `Set`, `Map`, `Opt`, `Res`, `Ref`,
 closures, handles, `Bytes`, tensor/DataFrame objects) -> opaque `void*`.
 
 Publish all BCL static libraries and their headers to the distribution folders:
