@@ -14,6 +14,10 @@
 (use math [sqrt abs floor ceil])
 (use str [fmt])
 
+(record ShapRange ()
+  (lo F64)
+  (hi F64))
+
 (defn shap_plot_num_str (v F64) -> Str
   (let ((scaled (* v 1000.0)))
     (if (<= (abs scaled) 1.0e-12)
@@ -60,29 +64,29 @@
         (shap_plot_palette_color idx)))))
 
 (defn shap_plot_feature_range (x (Vec F64)) (n Int) (p Int) (feat Int)
-      -> (Tuple F64 F64)
+      -> ShapRange
   (let ((v0 (at x feat)))
     (loop ((i 1) (lo v0) (hi v0))
       (if (= i n)
-          (tuple lo hi)
+          (ShapRange lo hi)
           (let ((v (at x (+ (* i p) feat))))
             (recur (+ i 1)
                    (if (< v lo) v lo)
                    (if (> v hi) v hi)))))))
 
-(defn shap_plot_result_phi (result (Tuple (Vec F64) (Vec F64) (Vec F64) Int Int Int Int))
+(defn shap_plot_result_phi (result ShapResult)
                            (sample_i Int) (output_index Int) (p Int) (feat Int) -> F64
-  (let ((outputs (at result 4))
-        (vals (at result 1)))
+  (let ((outputs (.num_outputs result))
+        (vals (.shap_values result)))
     (at vals (+ (* (+ (* sample_i outputs) output_index) p) feat))))
 
 ; ---------------------------------------------------------------------
 ; Bar plot: mean |SHAP| per feature (horizontal, ranked descending)
 ; ---------------------------------------------------------------------
 (defn shap_plot_bar_svg
-      (result (Tuple (Vec F64) (Vec F64) (Vec F64) Int Int Int Int))
+      (result ShapResult)
       (feature_names (Vec Str)) (output_index Int) (width F64) (height F64) -> Str
-  (let ((p (at result 5))
+  (let ((p (.num_features result))
         (mean_abs (shap_mean_abs_shap result output_index)))
     (when (!= (len feature_names) p)
       (panic (fmt "shap_plot_bar_svg: feature_names length {} does not match p {}"
@@ -136,12 +140,12 @@
 ; Beeswarm summary plot
 ; ---------------------------------------------------------------------
 (defn shap_plot_beeswarm_svg
-      (result (Tuple (Vec F64) (Vec F64) (Vec F64) Int Int Int Int))
+      (result ShapResult)
       (x (Vec F64)) (feature_names (Vec Str)) (output_index Int)
       (width F64) (height F64) -> Str
-  (let ((n (at result 3))
-        (outputs (at result 4))
-        (p (at result 5))
+  (let ((n (.num_samples result))
+        (outputs (.num_outputs result))
+        (p (.num_features result))
         (mean_abs (shap_mean_abs_shap result output_index)))
     (when (!= (len x) (* n p))
       (panic (fmt "shap_plot_beeswarm_svg: x length {} does not match n*p {}"
@@ -189,8 +193,8 @@
                     (gfx_draw_string g (at feature_names feat) label_font
                                      "#1F2937" 8.0 (+ y_center 4.0))
                     (let ((rng (shap_plot_feature_range x n p feat)))
-                      (let ((flo (at rng 0))
-                            (fhi (at rng 1)))
+                      (let ((flo (.lo rng))
+                            (fhi (.hi rng)))
                         (let ((rad (max 1.8 (min 4.0 (* row_h 0.12)))))
                           (for (i (range 0 n))
                             (let ((phi (shap_plot_result_phi result i output_index p feat))
@@ -216,14 +220,14 @@
 ; Waterfall plot for one sample/output
 ; ---------------------------------------------------------------------
 (defn shap_plot_waterfall_svg
-      (result (Tuple (Vec F64) (Vec F64) (Vec F64) Int Int Int Int))
+      (result ShapResult)
       (x (Vec F64)) (feature_names (Vec Str)) (output_index Int) (sample_index Int)
       (width F64) (height F64) -> Str
-  (let ((n (at result 3))
-        (outputs (at result 4))
-        (p (at result 5))
-        (base_vec (at result 0))
-        (preds (at result 2)))
+  (let ((n (.num_samples result))
+        (outputs (.num_outputs result))
+        (p (.num_features result))
+        (base_vec (.base_values result))
+        (preds (.predictions result)))
     (when (or (< output_index 0) (>= output_index outputs))
       (panic (fmt "shap_plot_waterfall_svg: output_index {} out of range" output_index)))
     (when (or (< sample_index 0) (>= sample_index n))
@@ -332,12 +336,12 @@
 ; Dependence plot: feature value vs SHAP value
 ; ---------------------------------------------------------------------
 (defn shap_plot_dependence_svg
-      (result (Tuple (Vec F64) (Vec F64) (Vec F64) Int Int Int Int))
+      (result ShapResult)
       (x (Vec F64)) (feature_names (Vec Str)) (feature_index Int) (output_index Int)
       (width F64) (height F64) -> Str
-  (let ((n (at result 3))
-        (outputs (at result 4))
-        (p (at result 5)))
+  (let ((n (.num_samples result))
+        (outputs (.num_outputs result))
+        (p (.num_features result)))
     (when (or (< feature_index 0) (>= feature_index p))
       (panic (fmt "shap_plot_dependence_svg: feature_index {} out of range" feature_index)))
     (shap_mean_abs_shap result output_index)

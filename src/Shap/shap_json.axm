@@ -73,22 +73,22 @@
       (push! parts (json_quote (at names i))))
     (json_array parts)))
 
-(defn shap_json_extract_preds (result (Tuple (Vec F64) (Vec F64) (Vec F64) Int Int Int Int))
+(defn shap_json_extract_preds (result ShapResult)
                               (output_index Int) -> (Vec F64)
-  (let ((n (at result 3))
-        (outputs (at result 4))
-        (preds (at result 2)))
+  (let ((n (.num_samples result))
+        (outputs (.num_outputs result))
+        (preds (.predictions result)))
     (let ((out (Vec F64) (vec n 0.0)))
       (for (i (range 0 n))
         (set! (at out i) (at preds (+ (* i outputs) output_index))))
       out)))
 
-(defn shap_json_extract_shap (result (Tuple (Vec F64) (Vec F64) (Vec F64) Int Int Int Int))
+(defn shap_json_extract_shap (result ShapResult)
                              (output_index Int) -> (Vec F64)
-  (let ((n (at result 3))
-        (outputs (at result 4))
-        (p (at result 5))
-        (shap_vals (at result 1)))
+  (let ((n (.num_samples result))
+        (outputs (.num_outputs result))
+        (p (.num_features result))
+        (shap_vals (.shap_values result)))
     (let ((out (Vec F64) (vec (* n p) 0.0)))
       (for (i (range 0 n))
         (for (j (range 0 p))
@@ -112,12 +112,12 @@
         (json_object_from_pairs pairs)))))
 
 (defn shap_json_waterfall_output
-      (result (Tuple (Vec F64) (Vec F64) (Vec F64) Int Int Int Int))
+      (result ShapResult)
       (x (Vec F64)) (feature_names (Vec Str)) (output_index Int) -> Str
-  (let ((n (at result 3))
-        (outputs (at result 4))
-        (p (at result 5))
-        (base_vec (at result 0))
+  (let ((n (.num_samples result))
+        (outputs (.num_outputs result))
+        (p (.num_features result))
+        (base_vec (.base_values result))
         (shap_o (shap_json_extract_shap result output_index))
         (preds_o (shap_json_extract_preds result output_index))
         (base_o (at base_vec output_index)))
@@ -145,10 +145,10 @@
       (json_array items))))
 
 (defn shap_json_dependence_plot
-      (result (Tuple (Vec F64) (Vec F64) (Vec F64) Int Int Int Int))
+      (result ShapResult)
       (x (Vec F64)) (feature_names (Vec Str)) (output_index Int) -> Str
-  (let ((n (at result 3))
-        (p (at result 5))
+  (let ((n (.num_samples result))
+        (p (.num_features result))
         (shap_o (shap_json_extract_shap result output_index))
         (order (shap_feature_ranking result output_index)))
     (let ((items (Vec Str) (vec)))
@@ -165,13 +165,13 @@
       (json_array items))))
 
 (defn shap_json_output_section
-      (result (Tuple (Vec F64) (Vec F64) (Vec F64) Int Int Int Int))
+      (result ShapResult)
       (x (Vec F64)) (feature_names (Vec Str)) (output_names (Vec Str))
       (output_index Int) -> Str
-  (let ((n (at result 3))
-        (outputs (at result 4))
-        (p (at result 5))
-        (base_vec (at result 0))
+  (let ((n (.num_samples result))
+        (outputs (.num_outputs result))
+        (p (.num_features result))
+        (base_vec (.base_values result))
         (mean_abs (shap_mean_abs_shap result output_index))
         (order (shap_rank_desc_vec mean_abs))
         (shap_o (shap_json_extract_shap result output_index))
@@ -192,16 +192,16 @@
       (json_object_from_pairs pairs))))
 
 (defn shap_to_json
-      (result (Tuple (Vec F64) (Vec F64) (Vec F64) Int Int Int Int))
+      (result ShapResult)
       (x (Vec F64)) (feature_names (Vec Str)) (output_names (Vec Str))
       (model_type Str) (output_space Str) (background_size Int) -> Str
-  (let ((base_vec (at result 0))
-        (shap_vals (at result 1))
-        (preds (at result 2))
-        (n (at result 3))
-        (outputs (at result 4))
-        (p (at result 5))
-        (method_code (at result 6)))
+  (let ((base_vec (.base_values result))
+        (shap_vals (.shap_values result))
+        (preds (.predictions result))
+        (n (.num_samples result))
+        (outputs (.num_outputs result))
+        (p (.num_features result))
+        (method_code (.method result)))
     (when (or (< n 1) (< outputs 1) (< p 1))
       (panic "shap_to_json: result dimensions must be positive"))
     (when (not (= (len base_vec) outputs))
@@ -243,7 +243,7 @@
 
 (defn shap_write_json
       (path Str)
-      (result (Tuple (Vec F64) (Vec F64) (Vec F64) Int Int Int Int))
+      (result ShapResult)
       (x (Vec F64)) (feature_names (Vec Str)) (output_names (Vec Str))
       (model_type Str) (output_space Str) (background_size Int) -> Unit
   (when (= path "")

@@ -1,7 +1,7 @@
 ; AXIOM BCL: Shap - shap_core
 ; AXIOM BCL: SHAP explanation core for classical ML models built on Axiom.BCL.Json.
 ;
-; ShapResult = (Tuple (Vec F64) (Vec F64) (Vec F64) Int Int Int Int)
+; ShapResult = ShapResult
 ;   field 0: base_values [num_outputs]
 ;   field 1: shap_values [n * num_outputs * p], ordering sample-major then
 ;            output-major then feature-major; for num_outputs == 1 this is [n * p]
@@ -13,7 +13,7 @@
 ;            2 = permutation_interventional
 ; Additivity: prediction(i, o) = base_values[o] + sum_j shap_values[(i*k+o)*p+j].
 ;
-; ShapConfig = (Tuple Int Int Int) = (exact_limit, n_perms, seed)
+; ShapConfig = ShapConfig = (exact_limit, n_perms, seed)
 ;   if p <= exact_limit: exact interventional Shapley over all 2^p coalitions
 ;   else: permutation-sampling interventional SHAP with n_perms permutations
 ;         (deterministic LCG seed).
@@ -27,23 +27,47 @@
 (use math [sqrt abs])
 (use str [fmt])
 
+(record ShapConfig ()
+  (exact_limit Int)
+  (n_perms Int)
+  (seed Int))
+
+(record ShapResult ()
+  (base_values (Vec F64))
+  (shap_values (Vec F64))
+  (predictions (Vec F64))
+  (num_samples Int)
+  (num_outputs Int)
+  (num_features Int)
+  (method Int))
+
+(record ShapPermBatch ()
+  (batch_x (Vec F64))
+  (perms (Vec Int)))
+
+(record ShapPlan ()
+  (batch_x (Vec F64))
+  (perms (Vec Int))
+  (method Int)
+  (aux Int))
+
 ; ---------------------------------------------------------------------
 ; Configuration and small helpers
 ; ---------------------------------------------------------------------
-(defn shap_config_default -> (Tuple Int Int Int)
-  (tuple 8 64 0))
+(defn shap_config_default -> ShapConfig
+  (ShapConfig 8 64 0))
 
-(defn shap_config (exact_limit Int) (n_perms Int) (seed Int) -> (Tuple Int Int Int)
+(defn shap_config (exact_limit Int) (n_perms Int) (seed Int) -> ShapConfig
   (when (< exact_limit 0)
     (panic "shap_config: exact_limit must be non-negative"))
   (when (< n_perms 1)
     (panic "shap_config: n_perms must be >= 1"))
-  (tuple exact_limit n_perms seed))
+  (ShapConfig exact_limit n_perms seed))
 
-(defn shap_cfg_validate (cfg (Tuple Int Int Int)) -> Unit
-  (when (< (at cfg 0) 0)
+(defn shap_cfg_validate (cfg ShapConfig) -> Unit
+  (when (< (.exact_limit cfg) 0)
     (panic "shap: exact_limit must be non-negative"))
-  (when (< (at cfg 1) 1)
+  (when (< (.n_perms cfg) 1)
     (panic "shap: n_perms must be >= 1")))
 
 (defn shap_pow2_int (e Int) -> Int
@@ -98,7 +122,7 @@
 ; ---------------------------------------------------------------------
 (defn shap_linear_bg (bg (Vec F64)) (m Int) (p Int) (beta (Vec F64)) (intercept F64)
                       (x (Vec F64)) (n Int)
-      -> (Tuple (Vec F64) (Vec F64) (Vec F64) Int Int Int Int)
+      -> ShapResult
   (when (or (< n 1) (< m 1) (< p 1))
     (panic "shap_linear_bg: n, m and p must be positive"))
   (when (not (= (len bg) (* m p)))
@@ -133,12 +157,12 @@
                   (* (at beta j) (- (at x (+ (* i p) j)) (at mean_bg j))))))
         (let ((base_vec (Vec F64) (vec)))
           (push! base_vec base)
-          (tuple base_vec shap_vals preds n 1 p 0))))))
+          (ShapResult base_vec shap_vals preds n 1 p 0))))))
 
 (defn shap_linear_multi_bg (bg (Vec F64)) (m Int) (p Int) (classes Int)
                             (weights (Vec F64)) (bias (Vec F64))
                             (x (Vec F64)) (n Int)
-      -> (Tuple (Vec F64) (Vec F64) (Vec F64) Int Int Int Int)
+      -> ShapResult
   (when (or (< n 1) (< m 1) (< p 1) (< classes 1))
     (panic "shap_linear_multi_bg: n, m, p and classes must be positive"))
   (when (not (= (len bg) (* m p)))
@@ -182,7 +206,7 @@
               (set! (at shap_vals (+ (* (+ (* i classes) c) p) j))
                     (* (at weights (+ (* c p) j))
                        (- (at x (+ (* i p) j)) (at mean_bg j)))))))
-        (tuple base_vec shap_vals preds n classes p 0)))))
+        (ShapResult base_vec shap_vals preds n classes p 0)))))
 
 ; ---------------------------------------------------------------------
 ; Batch row generation for interventional SHAP
@@ -216,7 +240,7 @@
 ; contributes p+1 consecutive rows: background row, then features of
 ; permutation[0..k-1] replaced by xrow.
 (defn shap_perm_batch (bg (Vec F64)) (m Int) (p Int) (xrow (Vec F64))
-                      (n_perms Int) (seed Int) -> (Tuple (Vec F64) (Vec Int))
+                      (n_perms Int) (seed Int) -> ShapPermBatch
   (let ((rows (* n_perms m (+ p 1)))
         (bx (Vec F64) (vec (* (* n_perms m (+ p 1)) p) 0.0))
         (perms (Vec Int) (vec (* n_perms p) 0)))
@@ -251,7 +275,7 @@
                   (for (j (range 0 p))
                     (set! (at bx (+ off1 j)) (at cur j)))
                   (set! (at row_idx) (+ (at row_idx) 1))))))))
-      (tuple bx perms))))
+      (ShapPermBatch bx perms))))
 
 ; ---------------------------------------------------------------------
 ; Prediction table aggregation
@@ -321,18 +345,18 @@
 ; Prepare per-sample batch plan: returns (batch_x, perms, method_code, aux)
 ; aux = number of masks for method 1, n_perms for method 2.
 (defn shap_prepare_sample (bg (Vec F64)) (m Int) (p Int) (xrow (Vec F64))
-                           (cfg (Tuple Int Int Int))
-      -> (Tuple (Vec F64) (Vec Int) Int Int)
+                           (cfg ShapConfig)
+      -> ShapPlan
   (shap_cfg_validate cfg)
-  (if (<= p (at cfg 0))
+  (if (<= p (.exact_limit cfg))
       (let ((empty_perms (Vec Int) (vec)))
-        (tuple (shap_exact_batch bg m p xrow) empty_perms 1 (shap_pow2_int p)))
-      (let ((plan (shap_perm_batch bg m p xrow (at cfg 1) (at cfg 2))))
-        (tuple (at plan 0) (at plan 1) 2 (at cfg 1)))))
+        (ShapPlan (shap_exact_batch bg m p xrow) empty_perms 1 (shap_pow2_int p)))
+      (let ((plan (shap_perm_batch bg m p xrow (.n_perms cfg) (.seed cfg))))
+        (ShapPlan (.batch_x plan) (.perms plan) 2 (.n_perms cfg)))))
 
-(defn shap_pick_method (p Int) (cfg (Tuple Int Int Int)) -> Int
+(defn shap_pick_method (p Int) (cfg ShapConfig) -> Int
   (shap_cfg_validate cfg)
-  (if (<= p (at cfg 0)) 1 2))
+  (if (<= p (.exact_limit cfg)) 1 2))
 
 (defn shap_aggregate_prepared (preds (Vec F64)) (perms (Vec Int)) (method_code Int)
                                (aux Int) (m Int) (p Int) (n_outputs Int) -> (Vec F64)
@@ -342,35 +366,35 @@
 
 (defn shap_build_result (base (Vec F64)) (shap_all (Vec F64)) (preds (Vec F64))
                          (n Int) (n_outputs Int) (p Int) (method_code Int)
-      -> (Tuple (Vec F64) (Vec F64) (Vec F64) Int Int Int Int)
-  (tuple base shap_all preds n n_outputs p method_code))
+      -> ShapResult
+  (ShapResult base shap_all preds n n_outputs p method_code))
 
 ; ---------------------------------------------------------------------
 ; Result accessors and statistics
 ; ---------------------------------------------------------------------
 (defn shap_result_base_values
-      (result (Tuple (Vec F64) (Vec F64) (Vec F64) Int Int Int Int)) -> (Vec F64)
-  (at result 0))
+      (result ShapResult) -> (Vec F64)
+  (.base_values result))
 
 (defn shap_result_shap_values
-      (result (Tuple (Vec F64) (Vec F64) (Vec F64) Int Int Int Int)) -> (Vec F64)
-  (at result 1))
+      (result ShapResult) -> (Vec F64)
+  (.shap_values result))
 
 (defn shap_result_predictions
-      (result (Tuple (Vec F64) (Vec F64) (Vec F64) Int Int Int Int)) -> (Vec F64)
-  (at result 2))
+      (result ShapResult) -> (Vec F64)
+  (.predictions result))
 
 (defn shap_result_method
-      (result (Tuple (Vec F64) (Vec F64) (Vec F64) Int Int Int Int)) -> Str
-  (shap_method_name (at result 6)))
+      (result ShapResult) -> Str
+  (shap_method_name (.method result)))
 
 (defn shap_mean_abs_shap
-      (result (Tuple (Vec F64) (Vec F64) (Vec F64) Int Int Int Int)) (output_index Int)
+      (result ShapResult) (output_index Int)
       -> (Vec F64)
-  (let ((n (at result 3))
-        (outputs (at result 4))
-        (p (at result 5))
-        (values (at result 1)))
+  (let ((n (.num_samples result))
+        (outputs (.num_outputs result))
+        (p (.num_features result))
+        (values (.shap_values result)))
     (when (or (< output_index 0) (>= output_index outputs))
       (panic (fmt "shap_mean_abs_shap: output_index {} out of range [0, {})"
                   output_index outputs)))
@@ -421,7 +445,7 @@
     order))
 
 (defn shap_feature_ranking
-      (result (Tuple (Vec F64) (Vec F64) (Vec F64) Int Int Int Int)) (output_index Int)
+      (result ShapResult) (output_index Int)
       -> (Vec Int)
   (shap_rank_desc_vec (shap_mean_abs_shap result output_index)))
 
