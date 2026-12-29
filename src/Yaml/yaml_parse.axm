@@ -3,7 +3,7 @@
 (use str [chars join split parse_int parse_f64 ord chr starts_with?])
 (use coll [len slice append push! keys map])
 
-(defn yaml_append_value (nodes (Vec (Tuple Str Str Str Int))) (value Str) (key Str) (parent Int) -> Unit
+(defn yaml_append_value (nodes (Vec YamlNode)) (value Str) (key Str) (parent Int) -> Unit
   (let ((trimmed (yaml_trim value)))
     (if (or (starts_with? trimmed "[") (starts_with? trimmed "{"))
         (yaml_parse_flow trimmed nodes parent key)
@@ -13,7 +13,7 @@
 ; Block parser
 ; ---------------------------------------------------------------------
 (defn yaml_parse_map_items (lines (Vec Str)) (i (Ref Int))
-                            (nodes (Vec (Tuple Str Str Str Int))) (objIdx Int) (indent Int) -> Unit
+                            (nodes (Vec YamlNode)) (objIdx Int) (indent Int) -> Unit
   (loop ()
     (set! (at i) (yaml_first_content lines (at i)))
     (if (>= (at i) (len lines))
@@ -40,7 +40,7 @@
                           (recur))))))))))
 
 (defn yaml_parse_seq_items (lines (Vec Str)) (i (Ref Int))
-                            (nodes (Vec (Tuple Str Str Str Int))) (arrIdx Int) (indent Int) -> Unit
+                            (nodes (Vec YamlNode)) (arrIdx Int) (indent Int) -> Unit
   (loop ()
     (set! (at i) (yaml_first_content lines (at i)))
     (if (>= (at i) (len lines))
@@ -77,7 +77,7 @@
                         (panic "yaml: expected '-' in sequence")))))))))
 
 (defn yaml_parse_node (lines (Vec Str)) (i (Ref Int))
-                       (nodes (Vec (Tuple Str Str Str Int))) (parent Int) (key Str) -> Unit
+                       (nodes (Vec YamlNode)) (parent Int) (key Str) -> Unit
   (let ((idx (yaml_first_content lines (at i))))
     (if (>= idx (len lines))
         (let () (yaml_append nodes "null" "" key parent) ())
@@ -93,27 +93,27 @@
                     (yaml_parse_map_items lines i nodes objIdx ind))
                   (yaml_append_value nodes trimmed key parent)))))))
 
-(defn yaml_parse (text Str) -> (Vec (Tuple Str Str Str Int))
+(defn yaml_parse (text Str) -> (Vec YamlNode)
   (let ((lines (yaml_split_lines text))
         (i (Ref Int) (ref (yaml_first_content lines 0)))
-        (nodes (Vec (Tuple Str Str Str Int)) (vec)))
+        (nodes (Vec YamlNode) (vec)))
     (if (>= (at i) (len lines))
         (let ()
-          (push! nodes (tuple "null" "" "" -1))
+          (push! nodes (YamlNode "null" "" "" -1))
           nodes)
         (let ((line (at lines (at i)))
               (ind (yaml_line_indent line))
               (trimmed (yaml_trim line)))
           (if (or (= trimmed "-") (starts_with? trimmed "- "))
               (let ()
-                (push! nodes (tuple "array" "" "" -1))
+                (push! nodes (YamlNode "array" "" "" -1))
                 (yaml_parse_seq_items lines i nodes 0 ind))
               (if (>= (yaml_find_colon line) 0)
                   (let ()
-                    (push! nodes (tuple "object" "" "" -1))
+                    (push! nodes (YamlNode "object" "" "" -1))
                     (yaml_parse_map_items lines i nodes 0 ind))
                   (let ((scalar (yaml_parse_scalar trimmed)))
-                    (push! nodes (tuple (at scalar 0) (at scalar 1) "" -1))
+                    (push! nodes (YamlNode (at scalar 0) (at scalar 1) "" -1))
                     (set! (at i) (+ (at i) 1)))))
           (set! (at i) (yaml_first_content lines (at i)))
           (if (>= (at i) (len lines))

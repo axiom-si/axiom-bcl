@@ -3,25 +3,31 @@
 (use str [chars join split parse_int parse_f64 ord chr starts_with?])
 (use coll [len slice append push! keys map])
 
+(record YamlNode ()
+  (kind Str)
+  (text Str)
+  (key Str)
+  (parent Int))
+
 ; ---------------------------------------------------------------------
 ; DOM queries
 ; ---------------------------------------------------------------------
-(defn yaml_node_count (nodes (Vec (Tuple Str Str Str Int))) -> Int
+(defn yaml_node_count (nodes (Vec YamlNode)) -> Int
   (len nodes))
 
-(defn yaml_kind (nodes (Vec (Tuple Str Str Str Int))) (i Int) -> Str
-  (at (at nodes i) 0))
+(defn yaml_kind (nodes (Vec YamlNode)) (i Int) -> Str
+  (.kind (at nodes i)))
 
-(defn yaml_text (nodes (Vec (Tuple Str Str Str Int))) (i Int) -> Str
-  (at (at nodes i) 1))
+(defn yaml_text (nodes (Vec YamlNode)) (i Int) -> Str
+  (.text (at nodes i)))
 
-(defn yaml_key (nodes (Vec (Tuple Str Str Str Int))) (i Int) -> Str
-  (at (at nodes i) 2))
+(defn yaml_key (nodes (Vec YamlNode)) (i Int) -> Str
+  (.key (at nodes i)))
 
-(defn yaml_parent (nodes (Vec (Tuple Str Str Str Int))) (i Int) -> Int
-  (at (at nodes i) 3))
+(defn yaml_parent (nodes (Vec YamlNode)) (i Int) -> Int
+  (.parent (at nodes i)))
 
-(defn yaml_child_indices (nodes (Vec (Tuple Str Str Str Int))) (parent Int) -> (Vec Int)
+(defn yaml_child_indices (nodes (Vec YamlNode)) (parent Int) -> (Vec Int)
   (let ((out (Vec Int) (vec)))
     (for (idx (range 1 (len nodes)))
       (if (= (yaml_parent nodes idx) parent)
@@ -29,16 +35,16 @@
           ()))
     out))
 
-(defn yaml_child_count (nodes (Vec (Tuple Str Str Str Int))) (parent Int) -> Int
+(defn yaml_child_count (nodes (Vec YamlNode)) (parent Int) -> Int
   (len (yaml_child_indices nodes parent)))
 
-(defn yaml_child_at (nodes (Vec (Tuple Str Str Str Int))) (parent Int) (k Int) -> (Opt Int)
+(defn yaml_child_at (nodes (Vec YamlNode)) (parent Int) (k Int) -> (Opt Int)
   (let ((kids (yaml_child_indices nodes parent)))
     (if (and (>= k 0) (< k (len kids)))
         (Some (at kids k))
         yaml_none_int)))
 
-(defn yaml_get (nodes (Vec (Tuple Str Str Str Int))) (parent Int) (key Str) -> (Opt Int)
+(defn yaml_get (nodes (Vec YamlNode)) (parent Int) (key Str) -> (Opt Int)
   (let ((kids (yaml_child_indices nodes parent)))
     (loop ((k 0))
       (if (= k (len kids))
@@ -48,22 +54,22 @@
                 (Some c)
                 (recur (+ k 1))))))))
 
-(defn yaml_value_str (nodes (Vec (Tuple Str Str Str Int))) (i Int) -> (Opt Str)
+(defn yaml_value_str (nodes (Vec YamlNode)) (i Int) -> (Opt Str)
   (if (= (yaml_kind nodes i) "string")
       (Some (yaml_text nodes i))
       yaml_none_str))
 
-(defn yaml_value_int (nodes (Vec (Tuple Str Str Str Int))) (i Int) -> (Opt Int)
+(defn yaml_value_int (nodes (Vec YamlNode)) (i Int) -> (Opt Int)
   (if (= (yaml_kind nodes i) "number")
       (parse_int (yaml_text nodes i))
       yaml_none_int))
 
-(defn yaml_value_f64 (nodes (Vec (Tuple Str Str Str Int))) (i Int) -> (Opt F64)
+(defn yaml_value_f64 (nodes (Vec YamlNode)) (i Int) -> (Opt F64)
   (if (= (yaml_kind nodes i) "number")
       (parse_f64 (yaml_text nodes i))
       yaml_none_f64))
 
-(defn yaml_value_bool (nodes (Vec (Tuple Str Str Str Int))) (i Int) -> (Opt Bool)
+(defn yaml_value_bool (nodes (Vec YamlNode)) (i Int) -> (Opt Bool)
   (if (= (yaml_kind nodes i) "bool")
       (Some (= (yaml_text nodes i) "true"))
       yaml_none_bool))
@@ -77,7 +83,7 @@
 (defn yaml_has_hash (text Str) -> Bool
   (match (find_str text "#") ((Some _p) true) (None false)))
 
-(defn yaml_scalar_out (nodes (Vec (Tuple Str Str Str Int))) (i Int) -> Str
+(defn yaml_scalar_out (nodes (Vec YamlNode)) (i Int) -> Str
   (let ((kind (yaml_kind nodes i))
         (text (yaml_text nodes i)))
     (if (= kind "null") "null"

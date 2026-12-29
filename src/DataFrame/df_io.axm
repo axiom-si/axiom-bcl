@@ -3,23 +3,23 @@
 (use coll [vec len push! slice append])
 (use str [str fmt])
 
-(defn df_to_table (df (Tuple (Vec Str) (Vec (Vec Str)))) -> (Vec (Vec Str))
+(defn df_to_table (df DataFrame) -> (Vec (Vec Str))
   (let ((table (Vec (Vec Str)) (vec))
-        (headers (at df 0))
-        (rows (at df 1)))
+        (headers (.columns df))
+        (rows (.rows df)))
     (push! table (slice headers 0 (len headers)))
     (for (row rows)
       (push! table (slice row 0 (len row))))
     table))
 
-(defn df_to_csv (path Str) (df (Tuple (Vec Str) (Vec (Vec Str)))) -> Unit
+(defn df_to_csv (path Str) (df DataFrame) -> Unit
   (csv_write_file path (df_to_table df)))
 
-(defn df_to_csv_delim (path Str) (df (Tuple (Vec Str) (Vec (Vec Str)))) (delim Char) -> Unit
+(defn df_to_csv_delim (path Str) (df DataFrame) (delim Char) -> Unit
   (csv_write_file_delim path (df_to_table df) delim))
 
-(defn df_to_csv_text (df (Tuple (Vec Str) (Vec (Vec Str)))) -> Str
+(defn df_to_csv_text (df DataFrame) -> Str
   (csv_encode (df_to_table df)))
 
-(defn df_to_csv_text_delim (df (Tuple (Vec Str) (Vec (Vec Str)))) (delim Char) -> Str
+(defn df_to_csv_text_delim (df DataFrame) (delim Char) -> Str
   (csv_encode_delim (df_to_table df) delim))

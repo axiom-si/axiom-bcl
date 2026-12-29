@@ -6,7 +6,7 @@
 ; ---------------------------------------------------------------------
 ; Serialization and builders
 ; ---------------------------------------------------------------------
-(defn html_write_node (nodes (Vec (Tuple Str Str Str Str Int))) (i Int) -> Str
+(defn html_write_node (nodes (Vec HtmlNode)) (i Int) -> Str
   (let ((kind (html_kind nodes i)))
     (if (= kind "element")
         (let ((tag (html_tag nodes i))
@@ -26,14 +26,14 @@
                     (if (= kind "cdata") (append "<![CDATA[" (append (html_text nodes i) "]]>"))
                         "")))))))
 
-(defn html_serialize (nodes (Vec (Tuple Str Str Str Str Int))) -> Str
+(defn html_serialize (nodes (Vec HtmlNode)) -> Str
   (let ((kids (html_child_indices nodes 0)))
     (loop ((k 0) (out ""))
       (if (= k (len kids))
           out
           (recur (+ k 1) (append out (html_write_node nodes (at kids k))))))))
 
-(defn html_pretty_node (nodes (Vec (Tuple Str Str Str Str Int))) (i Int) (indent Int) -> Str
+(defn html_pretty_node (nodes (Vec HtmlNode)) (i Int) (indent Int) -> Str
   (let ((kind (html_kind nodes i))
         (pad (join "" (for_collect (_p (range 0 indent)) "  "))))
     (if (= kind "element")
@@ -57,7 +57,7 @@
                                                           (append pad (append "</" (append tag ">")))))))))))
         (append pad (html_write_node nodes i)))))
 
-(defn html_pretty (nodes (Vec (Tuple Str Str Str Str Int))) -> Str
+(defn html_pretty (nodes (Vec HtmlNode)) -> Str
   (let ((kids (html_child_indices nodes 0)))
     (join "
 " (for_collect (c kids) (html_pretty_node nodes c 0)))))

@@ -3,28 +3,35 @@
 (use str [chars join parse_int ord chr starts_with?])
 (use coll [len slice append push! keys map])
 
+(record HtmlNode ()
+  (kind Str)
+  (tag Str)
+  (text Str)
+  (attrs Str)
+  (parent Int))
+
 ; ---------------------------------------------------------------------
 ; DOM queries
 ; ---------------------------------------------------------------------
-(defn html_node_count (nodes (Vec (Tuple Str Str Str Str Int))) -> Int
+(defn html_node_count (nodes (Vec HtmlNode)) -> Int
   (len nodes))
 
-(defn html_kind (nodes (Vec (Tuple Str Str Str Str Int))) (i Int) -> Str
-  (at (at nodes i) 0))
+(defn html_kind (nodes (Vec HtmlNode)) (i Int) -> Str
+  (.kind (at nodes i)))
 
-(defn html_tag (nodes (Vec (Tuple Str Str Str Str Int))) (i Int) -> Str
-  (at (at nodes i) 1))
+(defn html_tag (nodes (Vec HtmlNode)) (i Int) -> Str
+  (.tag (at nodes i)))
 
-(defn html_text (nodes (Vec (Tuple Str Str Str Str Int))) (i Int) -> Str
-  (at (at nodes i) 2))
+(defn html_text (nodes (Vec HtmlNode)) (i Int) -> Str
+  (.text (at nodes i)))
 
-(defn html_attrs (nodes (Vec (Tuple Str Str Str Str Int))) (i Int) -> Str
-  (at (at nodes i) 3))
+(defn html_attrs (nodes (Vec HtmlNode)) (i Int) -> Str
+  (.attrs (at nodes i)))
 
-(defn html_parent (nodes (Vec (Tuple Str Str Str Str Int))) (i Int) -> Int
-  (at (at nodes i) 4))
+(defn html_parent (nodes (Vec HtmlNode)) (i Int) -> Int
+  (.parent (at nodes i)))
 
-(defn html_child_indices (nodes (Vec (Tuple Str Str Str Str Int))) (parent Int) -> (Vec Int)
+(defn html_child_indices (nodes (Vec HtmlNode)) (parent Int) -> (Vec Int)
   (let ((out (Vec Int) (vec)))
     (for (idx (range 1 (len nodes)))
       (if (= (html_parent nodes idx) parent)
@@ -32,16 +39,16 @@
           ()))
     out))
 
-(defn html_child_count (nodes (Vec (Tuple Str Str Str Str Int))) (parent Int) -> Int
+(defn html_child_count (nodes (Vec HtmlNode)) (parent Int) -> Int
   (len (html_child_indices nodes parent)))
 
-(defn html_child_at (nodes (Vec (Tuple Str Str Str Str Int))) (parent Int) (k Int) -> (Opt Int)
+(defn html_child_at (nodes (Vec HtmlNode)) (parent Int) (k Int) -> (Opt Int)
   (let ((kids (html_child_indices nodes parent)))
     (if (and (>= k 0) (< k (len kids)))
         (Some (at kids k))
         html_none_int)))
 
-(defn html_attr (nodes (Vec (Tuple Str Str Str Str Int))) (i Int) (key Str) -> (Opt Str)
+(defn html_attr (nodes (Vec HtmlNode)) (i Int) (key Str) -> (Opt Str)
   (let ((attrs (html_attrs nodes i))
         (cs (chars attrs))
         (n (len cs))

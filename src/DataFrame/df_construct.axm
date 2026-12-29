@@ -6,27 +6,27 @@
 ; ---------------------------------------------------------------------
 ; Constructors / CSV IO
 ; ---------------------------------------------------------------------
-(defn df_new (headers (Vec Str)) (rows (Vec (Vec Str))) -> (Tuple (Vec Str) (Vec (Vec Str)))
+(defn df_new (headers (Vec Str)) (rows (Vec (Vec Str))) -> DataFrame
   (let ((ncol (len headers))
         (rows_copy (map (fn (row) (slice row 0 (len row))) rows)))
     (for (row rows_copy)
       (when (not (= (len row) ncol))
         (panic (fmt "df_new: row length {} does not match column count {}" (len row) ncol))))
-    (tuple (slice headers 0 (len headers)) rows_copy)))
+    (DataFrame (slice headers 0 (len headers)) rows_copy)))
 
-(defn df_from_table (table (Vec (Vec Str))) -> (Tuple (Vec Str) (Vec (Vec Str)))
+(defn df_from_table (table (Vec (Vec Str))) -> DataFrame
   (when (= (len table) 0)
     (panic "df_from_table: table is empty (missing header row)"))
   (df_new (at table 0) (csv_data_rows table)))
 
-(defn df_from_csv (path Str) -> (Tuple (Vec Str) (Vec (Vec Str)))
+(defn df_from_csv (path Str) -> DataFrame
   (df_from_table (csv_read_file path)))
 
-(defn df_from_csv_delim (path Str) (delim Char) -> (Tuple (Vec Str) (Vec (Vec Str)))
+(defn df_from_csv_delim (path Str) (delim Char) -> DataFrame
   (df_from_table (csv_read_file_delim path delim)))
 
-(defn df_from_csv_text (text Str) -> (Tuple (Vec Str) (Vec (Vec Str)))
+(defn df_from_csv_text (text Str) -> DataFrame
   (df_from_table (csv_parse text)))
 
-(defn df_from_csv_text_delim (text Str) (delim Char) -> (Tuple (Vec Str) (Vec (Vec Str)))
+(defn df_from_csv_text_delim (text Str) (delim Char) -> DataFrame
   (df_from_table (csv_parse_delim text delim)))

@@ -6,55 +6,55 @@
 ; ---------------------------------------------------------------------
 ; Shape / metadata / access
 ; ---------------------------------------------------------------------
-(defn df_nrow (df (Tuple (Vec Str) (Vec (Vec Str)))) -> Int
-  (len (at df 1)))
+(defn df_nrow (df DataFrame) -> Int
+  (len (.rows df)))
 
-(defn df_ncol (df (Tuple (Vec Str) (Vec (Vec Str)))) -> Int
-  (len (at df 0)))
+(defn df_ncol (df DataFrame) -> Int
+  (len (.columns df)))
 
-(defn df_colnames (df (Tuple (Vec Str) (Vec (Vec Str)))) -> (Vec Str)
-  (slice (at df 0) 0 (len (at df 0))))
+(defn df_colnames (df DataFrame) -> (Vec Str)
+  (slice (.columns df) 0 (len (.columns df))))
 
-(defn df_rows (df (Tuple (Vec Str) (Vec (Vec Str)))) -> (Vec (Vec Str))
-  (map (fn (row) (slice row 0 (len row))) (at df 1)))
+(defn df_rows (df DataFrame) -> (Vec (Vec Str))
+  (map (fn (row) (slice row 0 (len row))) (.rows df)))
 
-(defn df_col_index (df (Tuple (Vec Str) (Vec (Vec Str)))) (column_name Str) -> Int
-  (let ((headers (at df 0)))
+(defn df_col_index (df DataFrame) (column_name Str) -> Int
+  (let ((headers (.columns df)))
     (loop ((i 0) (found -1))
       (if (or (>= found 0) (= i (len headers)))
           found
           (recur (+ i 1)
                  (if (= (at headers i) column_name) i found))))))
 
-(defn df_has_col (df (Tuple (Vec Str) (Vec (Vec Str)))) (column_name Str) -> Bool
+(defn df_has_col (df DataFrame) (column_name Str) -> Bool
   (>= (df_col_index df column_name) 0))
 
-(defn df_col (df (Tuple (Vec Str) (Vec (Vec Str)))) (col Int) -> (Vec Str)
+(defn df_col (df DataFrame) (col Int) -> (Vec Str)
   (when (or (< col 0) (>= col (df_ncol df)))
     (panic (fmt "df_col: column index {} out of range" col)))
-  (map (fn (row) (at row col)) (at df 1)))
+  (map (fn (row) (at row col)) (.rows df)))
 
-(defn df_col_by_name (df (Tuple (Vec Str) (Vec (Vec Str)))) (column_name Str) -> (Vec Str)
+(defn df_col_by_name (df DataFrame) (column_name Str) -> (Vec Str)
   (df_col df (df_require_col df column_name)))
 
-(defn df_row (df (Tuple (Vec Str) (Vec (Vec Str)))) (row_index Int) -> (Vec Str)
-  (let ((row (at (at df 1) row_index)))
+(defn df_row (df DataFrame) (row_index Int) -> (Vec Str)
+  (let ((row (at (.rows df) row_index)))
     (slice row 0 (len row))))
 
-(defn df_cell (df (Tuple (Vec Str) (Vec (Vec Str)))) (row_index Int) (col Int) -> Str
-  (at (at (at df 1) row_index) col))
+(defn df_cell (df DataFrame) (row_index Int) (col Int) -> Str
+  (at (at (.rows df) row_index) col))
 
-(defn df_cell_by_name (df (Tuple (Vec Str) (Vec (Vec Str)))) (row_index Int) (column_name Str) -> Str
+(defn df_cell_by_name (df DataFrame) (row_index Int) (column_name Str) -> Str
   (df_cell df row_index (df_require_col df column_name)))
 
-(defn df_col_f64 (df (Tuple (Vec Str) (Vec (Vec Str)))) (col Int) -> (Vec F64)
+(defn df_col_f64 (df DataFrame) (col Int) -> (Vec F64)
   (map (fn (s) (df_parse_f64_or_panic s)) (df_col df col)))
 
-(defn df_col_f64_by_name (df (Tuple (Vec Str) (Vec (Vec Str)))) (column_name Str) -> (Vec F64)
+(defn df_col_f64_by_name (df DataFrame) (column_name Str) -> (Vec F64)
   (df_col_f64 df (df_require_col df column_name)))
 
-(defn df_col_int (df (Tuple (Vec Str) (Vec (Vec Str)))) (col Int) -> (Vec Int)
+(defn df_col_int (df DataFrame) (col Int) -> (Vec Int)
   (map (fn (s) (df_parse_int_or_panic s)) (df_col df col)))
 
-(defn df_col_int_by_name (df (Tuple (Vec Str) (Vec (Vec Str)))) (column_name Str) -> (Vec Int)
+(defn df_col_int_by_name (df DataFrame) (column_name Str) -> (Vec Int)
   (df_col_int df (df_require_col df column_name)))

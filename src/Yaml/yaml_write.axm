@@ -3,7 +3,7 @@
 (use str [chars join split parse_int parse_f64 ord chr starts_with?])
 (use coll [len slice append push! keys map])
 
-(defn yaml_write_node (nodes (Vec (Tuple Str Str Str Int))) (i Int) (indent Int) -> Str
+(defn yaml_write_node (nodes (Vec YamlNode)) (i Int) (indent Int) -> Str
   (let ((kind (yaml_kind nodes i))
         (pad (join "" (for_collect (_p (range 0 indent)) "  ")))
         (kids (yaml_child_indices nodes i)))
@@ -23,7 +23,7 @@
                           (append pad (append "- " (yaml_scalar_out nodes c))))))))
         (append pad (yaml_scalar_out nodes i)))))
 
-(defn yaml_stringify (nodes (Vec (Tuple Str Str Str Int))) -> Str
+(defn yaml_stringify (nodes (Vec YamlNode)) -> Str
   (let ((kids (yaml_child_indices nodes 0)))
     (if (and (= (len kids) 1)
              (or (= (yaml_kind nodes (at kids 0)) "object")
@@ -31,7 +31,7 @@
         (yaml_write_node nodes (at kids 0) 0)
         (yaml_write_node nodes 0 0))))
 
-(defn yaml_pretty (nodes (Vec (Tuple Str Str Str Int))) -> Str
+(defn yaml_pretty (nodes (Vec YamlNode)) -> Str
   (yaml_stringify nodes))
 
 (defn yaml_string (value Str) -> Str

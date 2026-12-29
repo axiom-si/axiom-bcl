@@ -14,7 +14,7 @@
               (recur (+ k 1))
               (let () (set! (at ok) false) (at ok)))))))
 
-(defn html_find (nodes (Vec (Tuple Str Str Str Str Int))) (parent Int) (tagName Str) -> (Opt Int)
+(defn html_find (nodes (Vec HtmlNode)) (parent Int) (tagName Str) -> (Opt Int)
   (let ((kids (html_child_indices nodes parent)))
     (loop ((k 0))
       (if (= k (len kids))
@@ -26,7 +26,7 @@
                   ((Some found) (Some found))
                   (None (recur (+ k 1))))))))))
 
-(defn html_inner_text (nodes (Vec (Tuple Str Str Str Str Int))) (i Int) -> Str
+(defn html_inner_text (nodes (Vec HtmlNode)) (i Int) -> Str
   (let ((kids (html_child_indices nodes i)))
     (loop ((k 0) (out ""))
       (if (= k (len kids))

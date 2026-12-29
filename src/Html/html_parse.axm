@@ -72,17 +72,17 @@
                 (recur (+ k 1) (append out (str (at cs k))))))))))
 
 (defn html_parse_doctype (cs (Vec Char)) (n Int) (i (Ref Int))
-                          (nodes (Vec (Tuple Str Str Str Str Int))) (parent Int) -> Unit
+                          (nodes (Vec HtmlNode)) (parent Int) -> Unit
   (let ()
     (set! (at i) (+ (at i) 2))
     (let ((raw (html_read_until cs n i ">")))
       (let ((prefix (if (>= (len raw) 7) (html_upper (slice raw 0 7)) "")))
         (if (= prefix "DOCTYPE")
-            (push! nodes (tuple "doctype" "" (html_trim (slice raw 7 (len raw))) "" parent))
+            (push! nodes (HtmlNode "doctype" "" (html_trim (slice raw 7 (len raw))) "" parent))
             ())))))
 
 (defn html_parse_close (cs (Vec Char)) (n Int) (i (Ref Int))
-                       (nodes (Vec (Tuple Str Str Str Str Int))) (stack (Vec Int)) -> Unit
+                       (nodes (Vec HtmlNode)) (stack (Vec Int)) -> Unit
   (let ()
     (set! (at i) (+ (at i) 2))
     (let ((closeName (html_lower (html_read_name cs n i))))
@@ -94,12 +94,12 @@
         (if (<= (len stack) 1)
             ()
             (let ((topIdx (at stack (- (len stack) 1))))
-              (if (= closeName (at (at nodes topIdx) 1))
+              (if (= closeName (.tag (at nodes topIdx)))
                   (let () (pop! stack) ())
                   (let () (pop! stack) (recur)))))))))
 
 (defn html_parse_open (cs (Vec Char)) (n Int) (i (Ref Int))
-                      (nodes (Vec (Tuple Str Str Str Str Int))) (stack (Vec Int)) (parent Int) -> Unit
+                      (nodes (Vec HtmlNode)) (stack (Vec Int)) (parent Int) -> Unit
   (let ()
     (set! (at i) (+ (at i) 1))
     (let ((tagName (html_lower (html_read_name cs n i))))
@@ -111,25 +111,25 @@
                 (let ()
                   (set! (at i) (+ (at i) (if selfClose 2 1)))
                   (let ((idx (len nodes)))
-                    (push! nodes (tuple "element" tagName "" attrStr parent))
+                    (push! nodes (HtmlNode "element" tagName "" attrStr parent))
                     (if (or selfClose (html_is_void tagName))
                         ()
                         (push! stack idx))))
                 (panic "html: expected '>' in opening tag")))))))
 
 (defn html_parse_dispatch (cs (Vec Char)) (n Int) (i (Ref Int))
-                          (nodes (Vec (Tuple Str Str Str Str Int))) (stack (Vec Int)) -> Unit
+                          (nodes (Vec HtmlNode)) (stack (Vec Int)) -> Unit
   (let ((parent (at stack (- (len stack) 1))))
     (if (html_matches cs n i "<!--")
         (let ()
           (set! (at i) (+ (at i) 4))
           (let ((content (html_read_until cs n i "-->")))
-            (push! nodes (tuple "comment" "" content "" parent))))
+            (push! nodes (HtmlNode "comment" "" content "" parent))))
         (if (html_matches cs n i "<![CDATA[")
             (let ()
               (set! (at i) (+ (at i) 9))
               (let ((content (html_read_until cs n i "]]>")))
-                (push! nodes (tuple "cdata" "" content "" parent))))
+                (push! nodes (HtmlNode "cdata" "" content "" parent))))
             (if (html_matches cs n i "<!")
                 (html_parse_doctype cs n i nodes parent)
             (if (html_matches cs n i "<?")
@@ -142,15 +142,15 @@
                     (if (= (at cs (at i)) (chr 60))
                         (html_parse_open cs n i nodes stack parent)
                         (let ((content (html_decode_entities (html_read_text cs n i))))
-                          (push! nodes (tuple "text" "" content "" parent)))))))))))
+                          (push! nodes (HtmlNode "text" "" content "" parent)))))))))))
 
-(defn html_parse (text Str) -> (Vec (Tuple Str Str Str Str Int))
+(defn html_parse (text Str) -> (Vec HtmlNode)
   (let ((cs (chars text))
         (n (len cs))
         (i (Ref Int) (ref 0))
-        (nodes (Vec (Tuple Str Str Str Str Int)) (vec))
+        (nodes (Vec HtmlNode) (vec))
         (stack (Vec Int) (vec)))
-    (push! nodes (tuple "document" "" "" "" -1))
+    (push! nodes (HtmlNode "document" "" "" "" -1))
     (push! stack 0)
     (loop ()
       (html_skip_ws cs n i)

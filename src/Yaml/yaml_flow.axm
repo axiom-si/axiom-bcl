@@ -6,8 +6,8 @@
 ; ---------------------------------------------------------------------
 ; Node construction
 ; ---------------------------------------------------------------------
-(defn yaml_append (nodes (Vec (Tuple Str Str Str Int))) (kind Str) (text Str) (key Str) (parent Int) -> Int
-  (push! nodes (tuple kind text key parent))
+(defn yaml_append (nodes (Vec YamlNode)) (kind Str) (text Str) (key Str) (parent Int) -> Int
+  (push! nodes (YamlNode kind text key parent))
   (- (len nodes) 1))
 
 (defn yaml_flow_ws (cs (Vec Char)) (n Int) (i (Ref Int)) -> Unit
@@ -46,7 +46,7 @@
 (defn yaml_flow_parent (stack (Vec Int)) (parent Int) -> Int
   (if (= (len stack) 0) parent (at stack (- (len stack) 1))))
 
-(defn yaml_parse_flow (text Str) (nodes (Vec (Tuple Str Str Str Int))) (parent Int) (key Str) -> Unit
+(defn yaml_parse_flow (text Str) (nodes (Vec YamlNode)) (parent Int) (key Str) -> Unit
   (let ((cs (chars text))
         (n (len cs))
         (i (Ref Int) (ref 0))
@@ -62,7 +62,7 @@
                 (let ()
                   (set! (at i) (+ (at i) 1))
                   (let ((idx (len nodes)))
-                    (push! nodes (tuple "array" "" (at pendingKey) (yaml_flow_parent stack parent)))
+                    (push! nodes (YamlNode "array" "" (at pendingKey) (yaml_flow_parent stack parent)))
                     (set! (at pendingKey) "")
                     (push! stack idx))
                   (recur))
@@ -70,7 +70,7 @@
                     (let ()
                       (set! (at i) (+ (at i) 1))
                       (let ((idx (len nodes)))
-                        (push! nodes (tuple "object" "" (at pendingKey) (yaml_flow_parent stack parent)))
+                        (push! nodes (YamlNode "object" "" (at pendingKey) (yaml_flow_parent stack parent)))
                         (set! (at pendingKey) "")
                         (push! stack idx))
                       (recur))

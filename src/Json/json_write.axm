@@ -6,7 +6,7 @@
 ; ---------------------------------------------------------------------
 ; Serialization (compact and pretty) and document builders
 ; ---------------------------------------------------------------------
-(defn json_join_children (nodes (Vec (Tuple Str Str Str Int))) (idx Int) (indent Int) (pretty Bool) -> Str
+(defn json_join_children (nodes (Vec JsonNode)) (idx Int) (indent Int) (pretty Bool) -> Str
   (let ((kids (json_child_indices nodes idx))
         (parts (Vec Str) (vec))
         (isObject (= (json_kind nodes idx) "object"))
@@ -32,7 +32,7 @@
                                (json_write_node nodes c (+ indent 1) pretty))))
             (recur (+ k 1)))))))
 
-(defn json_write_node (nodes (Vec (Tuple Str Str Str Int))) (idx Int) (indent Int) (pretty Bool) -> Str
+(defn json_write_node (nodes (Vec JsonNode)) (idx Int) (indent Int) (pretty Bool) -> Str
   (let ((kind (json_kind nodes idx))
         (text (json_text nodes idx)))
     (if (= kind "null") "null"
@@ -41,8 +41,8 @@
                 (if (= kind "string") (json_quote text)
                     (json_join_children nodes idx indent pretty)))))))
 
-(defn json_stringify (nodes (Vec (Tuple Str Str Str Int))) -> Str
+(defn json_stringify (nodes (Vec JsonNode)) -> Str
   (json_write_node nodes 0 0 false))
 
-(defn json_pretty (nodes (Vec (Tuple Str Str Str Int))) -> Str
+(defn json_pretty (nodes (Vec JsonNode)) -> Str
   (json_write_node nodes 0 0 true))

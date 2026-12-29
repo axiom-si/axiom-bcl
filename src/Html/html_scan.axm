@@ -2,7 +2,7 @@
 ; AXIOM BCL: HTML parsing, DOM queries, serialization and generation (AXIOM-only static library).
 ;
 ; Public API (exported by Html.axproj):
-;   html_parse(text)                     -> (Vec (Tuple Str Str Str Str Int))  flat DOM node table
+;   html_parse(text)                     -> (Vec HtmlNode)  flat DOM node table
 ;   html_serialize(nodes)                -> Str                               compact serialization
 ;   html_pretty(nodes)                   -> Str                               indented serialization
 ;   html_escape(text)                    -> Str                               escape text content

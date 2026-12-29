@@ -2,7 +2,7 @@
 ; AXIOM BCL: YAML parsing, DOM queries, serialization and generation (AXIOM-only static library).
 ;
 ; Public API (exported by Yaml.axproj):
-;   yaml_parse(text)                    -> (Vec (Tuple Str Str Str Int))  flat DOM node table
+;   yaml_parse(text)                    -> (Vec YamlNode)  flat DOM node table
 ;   yaml_stringify(nodes)               -> Str                           block-style serialization
 ;   yaml_pretty(nodes)                  -> Str                           alias of yaml_stringify
 ;   yaml_node_count(nodes)              -> Int

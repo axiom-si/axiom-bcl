@@ -3,25 +3,32 @@
 (use str [chars join parse_int parse_f64 ord chr])
 (use coll [len slice append push! range])
 
+; JsonNode = flat DOM node (kind, text, key, parent)
+(record JsonNode ()
+  (kind Str)
+  (text Str)
+  (key Str)
+  (parent Int))
+
 ; ---------------------------------------------------------------------
 ; DOM queries
 ; ---------------------------------------------------------------------
-(defn json_node_count (nodes (Vec (Tuple Str Str Str Int))) -> Int
+(defn json_node_count (nodes (Vec JsonNode)) -> Int
   (len nodes))
 
-(defn json_kind (nodes (Vec (Tuple Str Str Str Int))) (i Int) -> Str
-  (at (at nodes i) 0))
+(defn json_kind (nodes (Vec JsonNode)) (i Int) -> Str
+  (.kind (at nodes i)))
 
-(defn json_text (nodes (Vec (Tuple Str Str Str Int))) (i Int) -> Str
-  (at (at nodes i) 1))
+(defn json_text (nodes (Vec JsonNode)) (i Int) -> Str
+  (.text (at nodes i)))
 
-(defn json_key (nodes (Vec (Tuple Str Str Str Int))) (i Int) -> Str
-  (at (at nodes i) 2))
+(defn json_key (nodes (Vec JsonNode)) (i Int) -> Str
+  (.key (at nodes i)))
 
-(defn json_parent (nodes (Vec (Tuple Str Str Str Int))) (i Int) -> Int
-  (at (at nodes i) 3))
+(defn json_parent (nodes (Vec JsonNode)) (i Int) -> Int
+  (.parent (at nodes i)))
 
-(defn json_child_indices (nodes (Vec (Tuple Str Str Str Int))) (parent Int) -> (Vec Int)
+(defn json_child_indices (nodes (Vec JsonNode)) (parent Int) -> (Vec Int)
   (let ((out (Vec Int) (vec)))
     (for (idx (range 1 (len nodes)))
       (if (= (json_parent nodes idx) parent)
@@ -29,7 +36,7 @@
           ()))
     out))
 
-(defn json_child_count (nodes (Vec (Tuple Str Str Str Int))) (parent Int) -> Int
+(defn json_child_count (nodes (Vec JsonNode)) (parent Int) -> Int
   (len (json_child_indices nodes parent)))
 
 (def json_none_int (Opt Int) (let ((x (Opt Int) None)) x))
@@ -40,13 +47,13 @@
 
 (def json_none_bool (Opt Bool) (let ((x (Opt Bool) None)) x))
 
-(defn json_child_at (nodes (Vec (Tuple Str Str Str Int))) (parent Int) (k Int) -> (Opt Int)
+(defn json_child_at (nodes (Vec JsonNode)) (parent Int) (k Int) -> (Opt Int)
   (let ((kids (json_child_indices nodes parent)))
     (if (and (>= k 0) (< k (len kids)))
         (Some (at kids k))
         json_none_int)))
 
-(defn json_get (nodes (Vec (Tuple Str Str Str Int))) (parent Int) (key Str) -> (Opt Int)
+(defn json_get (nodes (Vec JsonNode)) (parent Int) (key Str) -> (Opt Int)
   (let ((kids (json_child_indices nodes parent)))
     (loop ((idx 0))
       (if (>= idx (len kids))
@@ -56,22 +63,22 @@
                 (Some c)
                 (recur (+ idx 1))))))))
 
-(defn json_value_str (nodes (Vec (Tuple Str Str Str Int))) (i Int) -> (Opt Str)
+(defn json_value_str (nodes (Vec JsonNode)) (i Int) -> (Opt Str)
   (if (= (json_kind nodes i) "string")
       (Some (json_text nodes i))
       json_none_str))
 
-(defn json_value_int (nodes (Vec (Tuple Str Str Str Int))) (i Int) -> (Opt Int)
+(defn json_value_int (nodes (Vec JsonNode)) (i Int) -> (Opt Int)
   (if (= (json_kind nodes i) "number")
       (parse_int (json_text nodes i))
       json_none_int))
 
-(defn json_value_f64 (nodes (Vec (Tuple Str Str Str Int))) (i Int) -> (Opt F64)
+(defn json_value_f64 (nodes (Vec JsonNode)) (i Int) -> (Opt F64)
   (if (= (json_kind nodes i) "number")
       (parse_f64 (json_text nodes i))
       json_none_f64))
 
-(defn json_value_bool (nodes (Vec (Tuple Str Str Str Int))) (i Int) -> (Opt Bool)
+(defn json_value_bool (nodes (Vec JsonNode)) (i Int) -> (Opt Bool)
   (if (= (json_kind nodes i) "bool")
       (Some (= (json_text nodes i) "true"))
       json_none_bool))

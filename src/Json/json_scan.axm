@@ -2,7 +2,7 @@
 ; AXIOM BCL: JSON parsing, serialization, DOM access and document generation (AXIOM-only static library).
 ;
 ; Public API (exported by Json.axproj):
-;   json_parse(text)                    -> (Vec (Tuple Str Str Str Int))  RFC 8259 parser -> flat node table
+;   json_parse(text)                    -> (Vec JsonNode)  RFC 8259 parser -> flat node table
 ;   json_stringify(nodes)               -> Str                            compact canonical serialization
 ;   json_pretty(nodes)                  -> Str                            2-space indented serialization
 ;   json_node_count(nodes)              -> Int                            number of nodes
@@ -77,8 +77,8 @@
               (set! (at i) (+ (at i) 1))
               (recur (+ (* acc 16) (json_hex_digit code)) (+ k 1)))))))
 
-(defn json_append (nodes (Vec (Tuple Str Str Str Int))) (kind Str) (text Str) (key Str) (parent Int) -> Int
-  (push! nodes (tuple kind text key parent))
+(defn json_append (nodes (Vec JsonNode)) (kind Str) (text Str) (key Str) (parent Int) -> Int
+  (push! nodes (JsonNode kind text key parent))
   (- (len nodes) 1))
 
 ; ---------------------------------------------------------------------

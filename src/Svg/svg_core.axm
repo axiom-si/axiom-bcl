@@ -2,7 +2,7 @@
 ; AXIOM BCL: SVG file operations built on Axiom.BCL.Xml.
 ;
 ; SVG documents are ordinary Xml DOM node tables
-;   SvgDoc = (Vec (Tuple Str Str Str Str Int))
+;   SvgDoc = (Vec XmlNode)
 ; with a document node at index 0 and an <svg> root element (found by svg_root).
 ; XML serialization handles escaping and recursive element children.
 ;
@@ -83,14 +83,14 @@
 ; ---------------------------------------------------------------------
 ; DOM scan helpers
 ; ---------------------------------------------------------------------
-(defn svg_child_indices_of (nodes (Vec (Tuple Str Str Str Str Int))) (parent Int) -> (Vec Int)
+(defn svg_child_indices_of (nodes (Vec XmlNode)) (parent Int) -> (Vec Int)
   (let ((out (Vec Int) (vec)))
     (for (i (range 1 (xml_node_count nodes)))
       (when (= (xml_parent nodes i) parent)
         (push! out i)))
     out))
 
-(defn svg_try_root (nodes (Vec (Tuple Str Str Str Str Int))) -> Int
+(defn svg_try_root (nodes (Vec XmlNode)) -> Int
   (let ((kids (svg_child_indices_of nodes 0)))
     (loop ((k 0) (found -1))
       (if (or (>= found 0) (= k (len kids)))
@@ -101,36 +101,36 @@
                 (recur (+ k 1) c)
                 (recur (+ k 1) found)))))))
 
-(defn svg_root (nodes (Vec (Tuple Str Str Str Str Int))) -> Int
+(defn svg_root (nodes (Vec XmlNode)) -> Int
   (let ((r (svg_try_root nodes)))
     (if (< r 0)
         (panic "svg_root: document has no <svg> root element")
         r)))
 
-(defn svg_is_svg (nodes (Vec (Tuple Str Str Str Str Int))) -> Bool
+(defn svg_is_svg (nodes (Vec XmlNode)) -> Bool
   (>= (svg_try_root nodes) 0))
 
-(defn svg_kind (nodes (Vec (Tuple Str Str Str Str Int))) (i Int) -> Str
+(defn svg_kind (nodes (Vec XmlNode)) (i Int) -> Str
   (xml_kind nodes i))
 
-(defn svg_name (nodes (Vec (Tuple Str Str Str Str Int))) (i Int) -> Str
+(defn svg_name (nodes (Vec XmlNode)) (i Int) -> Str
   (xml_name nodes i))
 
-(defn svg_attrs (nodes (Vec (Tuple Str Str Str Str Int))) (i Int) -> Str
+(defn svg_attrs (nodes (Vec XmlNode)) (i Int) -> Str
   (xml_attrs nodes i))
 
-(defn svg_attr (nodes (Vec (Tuple Str Str Str Str Int))) (i Int) (key Str) -> Str
+(defn svg_attr (nodes (Vec XmlNode)) (i Int) (key Str) -> Str
   (match (xml_attr nodes i key)
     ((Some s) s)
     (None "")))
 
-(defn svg_attr_or (nodes (Vec (Tuple Str Str Str Str Int))) (i Int) (key Str)
+(defn svg_attr_or (nodes (Vec XmlNode)) (i Int) (key Str)
                   (default Str) -> Str
   (match (xml_attr nodes i key)
     ((Some s) (if (= s "") default s))
     (None default)))
 
-(defn svg_attr_f64_or (nodes (Vec (Tuple Str Str Str Str Int))) (i Int) (key Str)
+(defn svg_attr_f64_or (nodes (Vec XmlNode)) (i Int) (key Str)
                       (default F64) -> F64
   (match (xml_attr nodes i key)
     ((Some s)
@@ -141,10 +141,10 @@
            (None default))))
     (None default)))
 
-(defn svg_text_content (nodes (Vec (Tuple Str Str Str Str Int))) (i Int) -> Str
+(defn svg_text_content (nodes (Vec XmlNode)) (i Int) -> Str
   (xml_inner_text nodes i))
 
-(defn svg_find_all (nodes (Vec (Tuple Str Str Str Str Int))) (tagName Str) -> (Vec Int)
+(defn svg_find_all (nodes (Vec XmlNode)) (tagName Str) -> (Vec Int)
   (let ((out (Vec Int) (vec)))
     (for (i (range 1 (xml_node_count nodes)))
       (when (and (= (xml_kind nodes i) "element")
@@ -153,13 +153,13 @@
         (push! out i)))
     out))
 
-(defn svg_count (nodes (Vec (Tuple Str Str Str Str Int))) (tagName Str) -> Int
+(defn svg_count (nodes (Vec XmlNode)) (tagName Str) -> Int
   (len (svg_find_all nodes tagName)))
 
 ; ---------------------------------------------------------------------
 ; Dimensions and parsing
 ; ---------------------------------------------------------------------
-(defn svg_viewbox_tokens (nodes (Vec (Tuple Str Str Str Str Int))) (root Int) -> (Vec F64)
+(defn svg_viewbox_tokens (nodes (Vec XmlNode)) (root Int) -> (Vec F64)
   (let ((vb (svg_attr nodes root "viewBox"))
         (toks (svg_split_tokens vb)))
     (when (not (= (len toks) 4))
@@ -172,7 +172,7 @@
                             (at toks k))))))
       out)))
 
-(defn svg_width (nodes (Vec (Tuple Str Str Str Str Int))) -> F64
+(defn svg_width (nodes (Vec XmlNode)) -> F64
   (let ((root (svg_root nodes)))
     (let ((w (svg_attr nodes root "width")))
       (if (!= (trim w) "")
@@ -182,7 +182,7 @@
                 (at (svg_viewbox_tokens nodes root) 2)
                 (panic "svg_width: root <svg> has neither width nor viewBox")))))))
 
-(defn svg_height (nodes (Vec (Tuple Str Str Str Str Int))) -> F64
+(defn svg_height (nodes (Vec XmlNode)) -> F64
   (let ((root (svg_root nodes)))
     (let ((h (svg_attr nodes root "height")))
       (if (!= (trim h) "")
@@ -192,7 +192,7 @@
                 (at (svg_viewbox_tokens nodes root) 3)
                 (panic "svg_height: root <svg> has neither height nor viewBox")))))))
 
-(defn svg_view_box (nodes (Vec (Tuple Str Str Str Str Int))) -> (Vec F64)
+(defn svg_view_box (nodes (Vec XmlNode)) -> (Vec F64)
   (let ((root (svg_root nodes)))
     (let ((vb (svg_attr nodes root "viewBox")))
       (if (!= (trim vb) "")
@@ -206,21 +206,21 @@
               (set! (at out 3) (svg_parse_length h))
               out))))))
 
-(defn svg_parse (text Str) -> (Vec (Tuple Str Str Str Str Int))
+(defn svg_parse (text Str) -> (Vec XmlNode)
   (let ((nodes (xml_parse text)))
     (when (not (svg_is_svg nodes))
       (panic "svg_parse: XML document root element must be <svg>"))
     nodes))
 
-(defn svg_load (path Str) -> (Vec (Tuple Str Str Str Str Int))
+(defn svg_load (path Str) -> (Vec XmlNode)
   (svg_parse (read_file path)))
 
-(defn svg_serialize (nodes (Vec (Tuple Str Str Str Str Int))) -> Str
+(defn svg_serialize (nodes (Vec XmlNode)) -> Str
   (when (not (svg_is_svg nodes))
     (panic "svg_serialize: document has no <svg> root element"))
   (xml_document (xml_serialize nodes)))
 
-(defn svg_write_file (path Str) (nodes (Vec (Tuple Str Str Str Str Int))) -> Unit
+(defn svg_write_file (path Str) (nodes (Vec XmlNode)) -> Unit
   (when (= path "")
     (panic "svg_write_file: path must be non-empty"))
   (write_file path (svg_serialize nodes)))
@@ -238,18 +238,18 @@
                                  (append "=\"" (append (xml_escape_attr (at values k)) "\""))))))
     (join "" parts)))
 
-(defn svg_append_element (nodes (Vec (Tuple Str Str Str Str Int))) (parent Int)
+(defn svg_append_element (nodes (Vec XmlNode)) (parent Int)
                          (tagName Str) (attrsStr Str) -> Int
   (when (= tagName "")
     (panic "svg_append_element: tag name must be non-empty"))
   (let ((idx (xml_node_count nodes)))
-    (push! nodes (tuple "element" tagName "" attrsStr parent))
+    (push! nodes (XmlNode "element" tagName "" attrsStr parent))
     idx))
 
-(defn svg_append_text (nodes (Vec (Tuple Str Str Str Str Int))) (parent Int)
+(defn svg_append_text (nodes (Vec XmlNode)) (parent Int)
                       (text Str) -> Int
   (let ((idx (xml_node_count nodes)))
-    (push! nodes (tuple "text" "" text "" parent))
+    (push! nodes (XmlNode "text" "" text "" parent))
     idx))
 
 ; Parse raw stored attrs (values are XML-escaped) into (key, encodedValue) pairs.
@@ -291,7 +291,7 @@
                                    (append "=\"" (append (at p 1) "\"")))))))
     (join "" parts)))
 
-(defn svg_set_attr (nodes (Vec (Tuple Str Str Str Str Int))) (i Int) (key Str)
+(defn svg_set_attr (nodes (Vec XmlNode)) (i Int) (key Str)
                    (value Str) -> Unit
   (let ((pairs (svg_attr_pairs (xml_attrs nodes i)))
         (out (Vec (Tuple Str Str)) (vec)))
@@ -302,24 +302,24 @@
     (push! out (tuple key (xml_escape_attr value)))
     (let ((newAttrs (svg_pairs_to_attrs out)))
       (set! (at nodes i)
-            (tuple (xml_kind nodes i) (xml_name nodes i) (xml_text nodes i)
+            (XmlNode (xml_kind nodes i) (xml_name nodes i) (xml_text nodes i)
                    newAttrs (xml_parent nodes i))))))
 
 ; ---------------------------------------------------------------------
 ; Document generation helpers
 ; ---------------------------------------------------------------------
-(defn svg_new (width F64) (height F64) -> (Vec (Tuple Str Str Str Str Int))
+(defn svg_new (width F64) (height F64) -> (Vec XmlNode)
   (when (or (<= width 0.0) (<= height 0.0))
     (panic "svg_new: width and height must be positive"))
-  (let ((nodes (Vec (Tuple Str Str Str Str Int)) (vec)))
-    (push! nodes (tuple "document" "" "" "" -1))
+  (let ((nodes (Vec XmlNode) (vec)))
+    (push! nodes (XmlNode "document" "" "" "" -1))
     (let ((keys (Vec Str) (vec))
           (vals (Vec Str) (vec)))
       (push! keys "xmlns") (push! vals "http://www.w3.org/2000/svg")
       (push! keys "width") (push! vals (svg_number width))
       (push! keys "height") (push! vals (svg_number height))
       (push! keys "viewBox") (push! vals (fmt "0 0 {} {}" (svg_number width) (svg_number height)))
-      (push! nodes (tuple "element" "svg" "" (svg_attrs_join keys vals) 0)))
+      (push! nodes (XmlNode "element" "svg" "" (svg_attrs_join keys vals) 0)))
     nodes))
 
 (defn svg_points_string (points (Vec F64)) -> Str
@@ -330,11 +330,11 @@
       (push! parts (fmt "{} {}" (svg_number (at points (* 2 k))) (svg_number (at points (+ (* 2 k) 1))))))
     (join " " parts)))
 
-(defn svg_append_tag_attrs (nodes (Vec (Tuple Str Str Str Str Int))) (parent Int)
+(defn svg_append_tag_attrs (nodes (Vec XmlNode)) (parent Int)
                             (tagName Str) (keys (Vec Str)) (vals (Vec Str)) -> Int
   (svg_append_element nodes parent tagName (svg_attrs_join keys vals)))
 
-(defn svg_add_rect (nodes (Vec (Tuple Str Str Str Str Int))) (parent Int)
+(defn svg_add_rect (nodes (Vec XmlNode)) (parent Int)
                    (x F64) (y F64) (width F64) (height F64)
                    (fill Str) (stroke Str) (stroke_width F64) -> Int
   (let ((keys (Vec Str) (vec))
@@ -348,7 +348,7 @@
     (push! keys "stroke-width") (push! vals (svg_number stroke_width))
     (svg_append_tag_attrs nodes parent "rect" keys vals)))
 
-(defn svg_add_line (nodes (Vec (Tuple Str Str Str Str Int))) (parent Int)
+(defn svg_add_line (nodes (Vec XmlNode)) (parent Int)
                    (x1 F64) (y1 F64) (x2 F64) (y2 F64)
                    (stroke Str) (stroke_width F64) -> Int
   (let ((keys (Vec Str) (vec))
@@ -362,7 +362,7 @@
     (push! keys "stroke-linecap") (push! vals "round")
     (svg_append_tag_attrs nodes parent "line" keys vals)))
 
-(defn svg_add_circle (nodes (Vec (Tuple Str Str Str Str Int))) (parent Int)
+(defn svg_add_circle (nodes (Vec XmlNode)) (parent Int)
                      (cx F64) (cy F64) (r F64) (fill Str) (stroke Str)
                      (stroke_width F64) -> Int
   (let ((keys (Vec Str) (vec))
@@ -375,7 +375,7 @@
     (push! keys "stroke-width") (push! vals (svg_number stroke_width))
     (svg_append_tag_attrs nodes parent "circle" keys vals)))
 
-(defn svg_add_ellipse (nodes (Vec (Tuple Str Str Str Str Int))) (parent Int)
+(defn svg_add_ellipse (nodes (Vec XmlNode)) (parent Int)
                       (cx F64) (cy F64) (rx F64) (ry F64)
                       (fill Str) (stroke Str) (stroke_width F64) -> Int
   (let ((keys (Vec Str) (vec))
@@ -389,7 +389,7 @@
     (push! keys "stroke-width") (push! vals (svg_number stroke_width))
     (svg_append_tag_attrs nodes parent "ellipse" keys vals)))
 
-(defn svg_add_polyline (nodes (Vec (Tuple Str Str Str Str Int))) (parent Int)
+(defn svg_add_polyline (nodes (Vec XmlNode)) (parent Int)
                        (points (Vec F64)) (fill Str) (stroke Str) (stroke_width F64)
       -> Int
   (let ((keys (Vec Str) (vec))
@@ -402,7 +402,7 @@
     (push! keys "stroke-linecap") (push! vals "round")
     (svg_append_tag_attrs nodes parent "polyline" keys vals)))
 
-(defn svg_add_polygon (nodes (Vec (Tuple Str Str Str Str Int))) (parent Int)
+(defn svg_add_polygon (nodes (Vec XmlNode)) (parent Int)
                       (points (Vec F64)) (fill Str) (stroke Str) (stroke_width F64)
       -> Int
   (let ((keys (Vec Str) (vec))
@@ -414,7 +414,7 @@
     (push! keys "stroke-linejoin") (push! vals "round")
     (svg_append_tag_attrs nodes parent "polygon" keys vals)))
 
-(defn svg_add_path (nodes (Vec (Tuple Str Str Str Str Int))) (parent Int)
+(defn svg_add_path (nodes (Vec XmlNode)) (parent Int)
                    (d Str) (fill Str) (stroke Str) (stroke_width F64) -> Int
   (let ((keys (Vec Str) (vec))
         (vals (Vec Str) (vec)))
@@ -426,7 +426,7 @@
     (push! keys "stroke-linecap") (push! vals "round")
     (svg_append_tag_attrs nodes parent "path" keys vals)))
 
-(defn svg_add_text (nodes (Vec (Tuple Str Str Str Str Int))) (parent Int)
+(defn svg_add_text (nodes (Vec XmlNode)) (parent Int)
                    (x F64) (y F64) (text Str) (font_family Str) (font_size F64)
                    (fill Str) (anchor Str) -> Int
   (let ((keys (Vec Str) (vec))
@@ -442,10 +442,10 @@
       (svg_append_text nodes elem text)
       elem)))
 
-(defn svg_add_text_node (nodes (Vec (Tuple Str Str Str Str Int))) (parent Int)
+(defn svg_add_text_node (nodes (Vec XmlNode)) (parent Int)
                         (text Str) -> Int
   (svg_append_text nodes parent text))
 
-(defn svg_add_group (nodes (Vec (Tuple Str Str Str Str Int))) (parent Int)
+(defn svg_add_group (nodes (Vec XmlNode)) (parent Int)
                     (attrsStr Str) -> Int
   (svg_append_element nodes parent "g" attrsStr))

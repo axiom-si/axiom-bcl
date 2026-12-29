@@ -2,7 +2,7 @@
 ; AXIOM BCL: R-like DataFrame data structure (AXIOM-only static library).
 ;
 ; Representation (opaque to callers):
-;   DataFrame = (Tuple (Vec Str) (Vec (Vec Str)))
+;   DataFrame = DataFrame
 ;     field 0 : column names (header row, ordered)
 ;     field 1 : data rows (row-major), every row has exactly (len field 0) cells
 ;
@@ -27,6 +27,10 @@
 (use coll [vec len push! slice append])
 (use str [str fmt])
 
+(record DataFrame ()
+  (columns (Vec Str))
+  (rows (Vec (Vec Str))))
+
 ; ---------------------------------------------------------------------
 ; Internal helpers (not exported)
 ; ---------------------------------------------------------------------
@@ -43,7 +47,7 @@
 (defn df_flip_ordering (o Ordering) -> Ordering
   (if (= o Lt) Gt (if (= o Gt) Lt Eq)))
 
-(defn df_require_col (df (Tuple (Vec Str) (Vec (Vec Str)))) (column_name Str) -> Int
+(defn df_require_col (df DataFrame) (column_name Str) -> Int
   (let ((idx (df_col_index df column_name)))
     (if (< idx 0)
         (panic (fmt "df: column '{}' does not exist" column_name))

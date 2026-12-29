@@ -39,7 +39,7 @@
           (xml_chars_to_str cs start (at i))))))
 
 (defn xml_parse_close (cs (Vec Char)) (n Int) (i (Ref Int))
-                       (nodes (Vec (Tuple Str Str Str Str Int))) (stack (Vec Int)) -> Unit
+                       (nodes (Vec XmlNode)) (stack (Vec Int)) -> Unit
   (let ()
     (set! (at i) (+ (at i) 2))
     (let ((closeName (xml_read_name cs n i)))
@@ -49,12 +49,12 @@
           (panic "xml: expected '>' in closing tag"))
       (let ((topIdx (at stack (- (len stack) 1))))
         (if (or (<= (len stack) 1)
-                (not (= closeName (at (at nodes topIdx) 1))))
+                (not (= closeName (.name (at nodes topIdx)))))
             (panic (fmt "xml: mismatched closing tag '{}'" closeName))
             (let () (pop! stack) ()))))))
 
 (defn xml_parse_open (cs (Vec Char)) (n Int) (i (Ref Int))
-                      (nodes (Vec (Tuple Str Str Str Str Int))) (stack (Vec Int)) (parent Int) -> Unit
+                      (nodes (Vec XmlNode)) (stack (Vec Int)) (parent Int) -> Unit
   (let ()
     (set! (at i) (+ (at i) 1))
     (let ((tagName (xml_read_name cs n i)))
@@ -66,25 +66,25 @@
                 (let ()
                   (set! (at i) (+ (at i) (if selfClose 2 1)))
                   (let ((idx (len nodes)))
-                    (push! nodes (tuple "element" tagName "" attrStr parent))
+                    (push! nodes (XmlNode "element" tagName "" attrStr parent))
                     (if selfClose
                         ()
                         (push! stack idx))))
                 (panic "xml: expected '>' in opening tag")))))))
 
 (defn xml_parse_dispatch (cs (Vec Char)) (n Int) (i (Ref Int))
-                          (nodes (Vec (Tuple Str Str Str Str Int))) (stack (Vec Int)) -> Unit
+                          (nodes (Vec XmlNode)) (stack (Vec Int)) -> Unit
   (let ((parent (at stack (- (len stack) 1))))
     (if (xml_matches cs n i "<!--")
         (let ()
           (set! (at i) (+ (at i) 4))
           (let ((content (xml_read_until cs n i "-->")))
-            (push! nodes (tuple "comment" "" content "" parent))))
+            (push! nodes (XmlNode "comment" "" content "" parent))))
         (if (xml_matches cs n i "<![CDATA[")
             (let ()
               (set! (at i) (+ (at i) 9))
               (let ((content (xml_read_until cs n i "]]>")))
-                (push! nodes (tuple "cdata" "" content "" parent))))
+                (push! nodes (XmlNode "cdata" "" content "" parent))))
             (if (xml_matches cs n i "<?")
                 (let ()
                   (set! (at i) (+ (at i) 2))
@@ -95,15 +95,15 @@
                     (if (= (at cs (at i)) (chr 60))
                         (xml_parse_open cs n i nodes stack parent)
                         (let ((content (xml_decode_entities (xml_read_text cs n i))))
-                          (push! nodes (tuple "text" "" content "" parent))))))))))
+                          (push! nodes (XmlNode "text" "" content "" parent))))))))))
 
-(defn xml_parse (text Str) -> (Vec (Tuple Str Str Str Str Int))
+(defn xml_parse (text Str) -> (Vec XmlNode)
   (let ((cs (chars text))
         (n (len cs))
         (i (Ref Int) (ref 0))
-        (nodes (Vec (Tuple Str Str Str Str Int)) (vec))
+        (nodes (Vec XmlNode) (vec))
         (stack (Vec Int) (vec)))
-    (push! nodes (tuple "document" "" "" "" -1))
+    (push! nodes (XmlNode "document" "" "" "" -1))
     (push! stack 0)
     (loop ()
       (xml_skip_ws cs n i)

@@ -3,7 +3,7 @@
 (use str [chars join parse_int parse_f64 ord chr])
 (use coll [len slice append push! range])
 
-(defn json_parse_number (cs (Vec Char)) (n Int) (i (Ref Int)) (nodes (Vec (Tuple Str Str Str Int))) (parent Int) (key Str) -> Int
+(defn json_parse_number (cs (Vec Char)) (n Int) (i (Ref Int)) (nodes (Vec JsonNode)) (parent Int) (key Str) -> Int
   (let ((start (at i)))
     (if (and (< (at i) n) (= (at cs (at i)) (chr 45)))
         (set! (at i) (+ (at i) 1))
@@ -35,7 +35,7 @@
 ; ---------------------------------------------------------------------
 ; Recursive-descent value parser
 ; ---------------------------------------------------------------------
-(defn json_parse_array (cs (Vec Char)) (n Int) (i (Ref Int)) (nodes (Vec (Tuple Str Str Str Int))) (parent Int) (key Str) -> Int
+(defn json_parse_array (cs (Vec Char)) (n Int) (i (Ref Int)) (nodes (Vec JsonNode)) (parent Int) (key Str) -> Int
   (json_expect cs n i (chr 91))
   (let ((idx (json_append nodes "array" "" key parent)))
     (json_skip_ws cs n i)
@@ -52,7 +52,7 @@
                         (let () (set! (at i) (+ (at i) 1)) idx)
                         (panic "json: expected ',' or ']' in array")))))))))
 
-(defn json_parse_object (cs (Vec Char)) (n Int) (i (Ref Int)) (nodes (Vec (Tuple Str Str Str Int))) (parent Int) (key Str) -> Int
+(defn json_parse_object (cs (Vec Char)) (n Int) (i (Ref Int)) (nodes (Vec JsonNode)) (parent Int) (key Str) -> Int
   (json_expect cs n i (chr 123))
   (let ((idx (json_append nodes "object" "" key parent)))
     (json_skip_ws cs n i)
@@ -71,7 +71,7 @@
                           (let () (set! (at i) (+ (at i) 1)) idx)
                           (panic "json: expected ',' or '}' in object"))))))))))
 
-(defn json_parse_literal (cs (Vec Char)) (n Int) (i (Ref Int)) (nodes (Vec (Tuple Str Str Str Int))) (parent Int) (key Str) (word Str) (kind Str) -> Int
+(defn json_parse_literal (cs (Vec Char)) (n Int) (i (Ref Int)) (nodes (Vec JsonNode)) (parent Int) (key Str) (word Str) (kind Str) -> Int
   (let ((wcs (chars word))
         (wlen (len wcs)))
     (loop ((k 0))
@@ -83,7 +83,7 @@
               (recur (+ k 1))
               (panic (fmt "json: invalid literal, expected '{}'" word)))))))
 
-(defn json_parse_value (cs (Vec Char)) (n Int) (i (Ref Int)) (nodes (Vec (Tuple Str Str Str Int))) (parent Int) (key Str) -> Int
+(defn json_parse_value (cs (Vec Char)) (n Int) (i (Ref Int)) (nodes (Vec JsonNode)) (parent Int) (key Str) -> Int
   (json_skip_ws cs n i)
   (if (>= (at i) n)
       (panic "json: unexpected end of input")
@@ -104,11 +104,11 @@
                                     (json_parse_number cs n i nodes parent key)
                                     (panic "json: unexpected character")))))))))))
 
-(defn json_parse (text Str) -> (Vec (Tuple Str Str Str Int))
+(defn json_parse (text Str) -> (Vec JsonNode)
   (let ((cs (chars text))
         (n (len cs))
         (i (Ref Int) (ref 0))
-        (nodes (Vec (Tuple Str Str Str Int)) (vec)))
+        (nodes (Vec JsonNode) (vec)))
     (let ((_root (json_parse_value cs n i nodes -1 "")))
       (json_skip_ws cs n i)
       (if (= (at i) n)
