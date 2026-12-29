@@ -8,7 +8,7 @@
 ;   -> flatten -> [batch, Hp*Wp*Cout]
 ;   -> dense W [Hp*Wp*Cout, classes] + bias -> softmax.
 ;
-; CnnModel = (Tuple F64Tensor F64Tensor F64Tensor F64Tensor)
+; CnnModel = CnnModel
 ;   (conv_weight, conv_bias, dense_weight, dense_bias)
 ;
 ; Training is full-batch gradient descent with backpropagation through the
@@ -16,6 +16,24 @@
 
 (use coll [vec len push! range])
 (use math [sqrt abs])
+
+(record CnnModel ()
+  (conv_w F64Tensor)
+  (conv_b F64Tensor)
+  (dense_w F64Tensor)
+  (dense_b F64Tensor))
+
+(record CnnCache ()
+  (x F64Tensor)
+  (conv F64Tensor)
+  (a F64Tensor)
+  (pooled F64Tensor)
+  (flat F64Tensor)
+  (probs F64Tensor))
+
+(record CnnConvGrad ()
+  (dw F64Tensor)
+  (db F64Tensor))
 
 ; ---------------------------------------------------------------------
 ; Deterministic PRNG and model construction
@@ -25,7 +43,7 @@
     (tuple ns (div ns 65536))))
 
 (defn cnn_model_init (in_height Int) (in_width Int) (in_channels Int) (kernel_size Int) (out_channels Int) (classes Int) (seed Int)
-  -> (Tuple F64Tensor F64Tensor F64Tensor F64Tensor)
+  -> CnnModel
   (when (or (<= in_height 0) (<= in_width 0) (<= in_channels 0) (<= kernel_size 0) (<= out_channels 0) (<= classes 0))
     (panic "cnn_model_init: all dimensions must be positive"))
   (when (or (> kernel_size in_height) (> kernel_size in_width))
@@ -56,22 +74,19 @@
                             (let ((u (- (* (/ (toF64 (at nxt 1)) 32768.0) 2.0) 1.0)))
                               (push! wd_flat (* lim_d u))
                               (recur (+ i 1) (at nxt 0))))))))
-            (tuple (tensor_f64_new [kernel_size kernel_size in_channels out_channels] wc_flat)
-                   (tensor_f64_zeros [out_channels])
-                   (tensor_f64_new [flat_dim classes] wd_flat)
-                   (tensor_f64_zeros [classes]))))))))
+            (CnnModel (tensor_f64_new [kernel_size kernel_size in_channels out_channels] wc_flat) (tensor_f64_zeros [out_channels]) (tensor_f64_new [flat_dim classes] wd_flat) (tensor_f64_zeros [classes]))))))))
 
-(defn cnn_conv_w (model (Tuple F64Tensor F64Tensor F64Tensor F64Tensor)) -> F64Tensor
-  (at model 0))
+(defn cnn_conv_w (model CnnModel) -> F64Tensor
+  (.conv_w model))
 
-(defn cnn_conv_b (model (Tuple F64Tensor F64Tensor F64Tensor F64Tensor)) -> F64Tensor
-  (at model 1))
+(defn cnn_conv_b (model CnnModel) -> F64Tensor
+  (.conv_b model))
 
-(defn cnn_dense_w (model (Tuple F64Tensor F64Tensor F64Tensor F64Tensor)) -> F64Tensor
-  (at model 2))
+(defn cnn_dense_w (model CnnModel) -> F64Tensor
+  (.dense_w model))
 
-(defn cnn_dense_b (model (Tuple F64Tensor F64Tensor F64Tensor F64Tensor)) -> F64Tensor
-  (at model 3))
+(defn cnn_dense_b (model CnnModel) -> F64Tensor
+  (.dense_b model))
 
 ; ---------------------------------------------------------------------
 ; Shape helpers and convolution / pooling

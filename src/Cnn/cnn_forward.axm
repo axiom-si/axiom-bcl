@@ -62,8 +62,8 @@
                       (push! out (at da (cnn_pool_argmax da i0 i1 i2 i3)))))))))
           (tuple [n hp wp co] out))))))
 
-(defn cnn_forward_cache (model (Tuple F64Tensor F64Tensor F64Tensor F64Tensor)) (x F64Tensor)
-  -> (Tuple F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor)
+(defn cnn_forward_cache (model CnnModel) (x F64Tensor)
+  -> CnnCache
   (let ((w (cnn_conv_w model)) (b (cnn_conv_b model)) (wd (cnn_dense_w model)) (bd (cnn_dense_b model)))
     (let ((conv (cnn_conv_forward x w b)))
       (let ((a (tensor_f64_relu conv)))
@@ -77,11 +77,11 @@
                   (let ((flat (tensor_f64_reshape pooled [n flat_dim])))
                     (let ((logits (tensor_f64_add (tensor_f64_matmul flat wd) bd)))
                       (let ((probs (tensor_f64_softmax logits)))
-                        (tuple x conv a pooled flat probs)))))))))))))
+                        (CnnCache x conv a pooled flat probs)))))))))))))
 
-(defn cnn_forward_logits (model (Tuple F64Tensor F64Tensor F64Tensor F64Tensor)) (x F64Tensor) -> F64Tensor
+(defn cnn_forward_logits (model CnnModel) (x F64Tensor) -> F64Tensor
   (let ((cache (cnn_forward_cache model x)))
-    (tensor_f64_add (tensor_f64_matmul (at cache 4) (cnn_dense_w model)) (cnn_dense_b model))))
+    (tensor_f64_add (tensor_f64_matmul (.flat cache) (cnn_dense_w model)) (cnn_dense_b model))))
 
-(defn cnn_predict_proba (model (Tuple F64Tensor F64Tensor F64Tensor F64Tensor)) (x F64Tensor) -> F64Tensor
-  (at (cnn_forward_cache model x) 5))
+(defn cnn_predict_proba (model CnnModel) (x F64Tensor) -> F64Tensor
+  (.probs (cnn_forward_cache model x)))

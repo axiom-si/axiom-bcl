@@ -27,7 +27,7 @@
           (let ((s (tensor_f64_item (tensor_f64_reduce_sum (tensor_f64_mul y logp)))))
             (/ (- s) (toF64 batch))))))))
 
-(defn cnn_loss (model (Tuple F64Tensor F64Tensor F64Tensor F64Tensor)) (x F64Tensor) (y F64Tensor) -> F64
+(defn cnn_loss (model CnnModel) (x F64Tensor) (y F64Tensor) -> F64
   (cnn_cross_entropy (cnn_predict_proba model x) y))
 
 (defn cnn_argmax_row (probs F64Tensor) (row Int) (classes Int) -> Int
@@ -36,14 +36,14 @@
         (let ((v (tensor_f64_at probs [row j])))
           (if (> v best_v) (recur (+ j 1) j v) (recur (+ j 1) best_j best_v))))))
 
-(defn cnn_predict (model (Tuple F64Tensor F64Tensor F64Tensor F64Tensor)) (x F64Tensor) -> (Vec Int)
+(defn cnn_predict (model CnnModel) (x F64Tensor) -> (Vec Int)
   (let ((probs (cnn_predict_proba model x)))
     (let ((sp (tensor_f64_shape probs)))
       (let ((n (at sp 0)) (classes (at sp 1)) (out (Vec Int) (vec)))
         (for (i (range 0 n)) (push! out (cnn_argmax_row probs i classes)))
         out))))
 
-(defn cnn_accuracy (model (Tuple F64Tensor F64Tensor F64Tensor F64Tensor)) (x F64Tensor) (labels (Vec Int)) -> F64
+(defn cnn_accuracy (model CnnModel) (x F64Tensor) (labels (Vec Int)) -> F64
   (let ((pred (cnn_predict model x)) (n (len labels)))
     (when (or (= n 0) (not (= n (len pred)))) (panic "cnn_accuracy: label length mismatch"))
     (/ (toF64 (loop ((i 0) (c 0))
