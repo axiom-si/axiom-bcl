@@ -5,15 +5,15 @@
 (use coll [vec len push! slice range])
 (use math [sqrt abs])
 
-(defn nlp_encode_plain_into (t (Tuple (Vec Str) (Tuple (Vec Int) (Vec Int) (Vec Str) (Vec Int)) (Tuple (Vec Int) (Vec Int) (Vec Str) (Vec Int)) (Tuple (Vec Int) (Vec Int) (Vec Str) (Vec Int)) Int Int Int Int Int)) (text Str) (out (Vec Int)) -> Unit
-  (let ((chunks (nlp_pretokenize text)) (vmap (at t 1)) (unk (at t 8)))
+(defn nlp_encode_plain_into (t NlpTokenizer) (text Str) (out (Vec Int)) -> Unit
+  (let ((chunks (nlp_pretokenize text)) (vmap (.vocab_map t)) (unk (.unk_id t)))
     (for (i (range 0 (len chunks)))
       (let ((syms (nlp_bpe_symbols t (at chunks i))))
         (for (j (range 0 (len syms)))
           (push! out (nlp_map_get vmap (at syms j) unk)))))))
 
-(defn nlp_encode (t (Tuple (Vec Str) (Tuple (Vec Int) (Vec Int) (Vec Str) (Vec Int)) (Tuple (Vec Int) (Vec Int) (Vec Str) (Vec Int)) (Tuple (Vec Int) (Vec Int) (Vec Str) (Vec Int)) Int Int Int Int Int)) (text Str) -> (Vec Int)
-  (let ((cs (chars text)) (n (len cs)) (out (Vec Int) (vec)) (amap (at t 3)))
+(defn nlp_encode (t NlpTokenizer) (text Str) -> (Vec Int)
+  (let ((cs (chars text)) (n (len cs)) (out (Vec Int) (vec)) (amap (.added_map t)))
     (loop ((i 0) (seg 0))
       (if (>= i n)
           (let () (nlp_encode_plain_into t (nlp_chars_range_str cs seg n) out) out)
@@ -35,8 +35,8 @@
 ; ---------------------------------------------------------------------
 ; Decoding
 ; ---------------------------------------------------------------------
-(defn nlp_decode (t (Tuple (Vec Str) (Tuple (Vec Int) (Vec Int) (Vec Str) (Vec Int)) (Tuple (Vec Int) (Vec Int) (Vec Str) (Vec Int)) (Tuple (Vec Int) (Vec Int) (Vec Str) (Vec Int)) Int Int Int Int Int)) (ids (Vec Int)) -> Str
-  (let ((tokens (at t 0)) (amap (at t 3)) (pieces (Vec Str) (vec)) (bytes (Ref (Vec Int)) (ref (nlp_empty_int_vec))))
+(defn nlp_decode (t NlpTokenizer) (ids (Vec Int)) -> Str
+  (let ((tokens (.id_to_token t)) (amap (.added_map t)) (pieces (Vec Str) (vec)) (bytes (Ref (Vec Int)) (ref (nlp_empty_int_vec))))
     (for (i (range 0 (len ids)))
       (let ((id (at ids i)))
         (when (or (< id 0) (>= id (len tokens)) (<= (len (at tokens id)) 0))
@@ -54,10 +54,10 @@
     (push! pieces (nlp_utf8_decode (at bytes)))
     (join "" pieces)))
 
-(defn nlp_token_count (t (Tuple (Vec Str) (Tuple (Vec Int) (Vec Int) (Vec Str) (Vec Int)) (Tuple (Vec Int) (Vec Int) (Vec Str) (Vec Int)) (Tuple (Vec Int) (Vec Int) (Vec Str) (Vec Int)) Int Int Int Int Int)) (text Str) -> Int
+(defn nlp_token_count (t NlpTokenizer) (text Str) -> Int
   (len (nlp_encode t text)))
 
-(defn nlp_encode_batch (t (Tuple (Vec Str) (Tuple (Vec Int) (Vec Int) (Vec Str) (Vec Int)) (Tuple (Vec Int) (Vec Int) (Vec Str) (Vec Int)) (Tuple (Vec Int) (Vec Int) (Vec Str) (Vec Int)) Int Int Int Int Int)) (texts (Vec Str)) -> (Vec (Vec Int))
+(defn nlp_encode_batch (t NlpTokenizer) (texts (Vec Str)) -> (Vec (Vec Int))
   (let ((out (Vec (Vec Int)) (vec)))
     (for (i (range 0 (len texts)))
       (push! out (nlp_encode t (at texts i))))

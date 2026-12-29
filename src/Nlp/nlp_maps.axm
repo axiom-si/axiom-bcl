@@ -14,6 +14,23 @@
 (use coll [vec len push! slice range])
 (use math [sqrt abs])
 
+(record NlpMap ()
+  (buckets (Vec Int))
+  (nexts (Vec Int))
+  (keys (Vec Str))
+  (vals (Vec Int)))
+
+(record NlpTokenizer ()
+  (id_to_token (Vec Str))
+  (vocab_map NlpMap)
+  (merge_map NlpMap)
+  (added_map NlpMap)
+  (vocab_size Int)
+  (bos_id Int)
+  (eos_id Int)
+  (pad_id Int)
+  (unk_id Int))
+
 ; ---------------------------------------------------------------------
 ; Integer hash map (separate chaining over Vec arrays)
 ; ---------------------------------------------------------------------
@@ -26,16 +43,16 @@
       (if (= i (len cs)) h
           (recur (+ i 1) (mod (+ (* h 257) (ord (at cs i))) 2147483647))))))
 
-(defn nlp_map_new (capacity Int) -> (Tuple (Vec Int) (Vec Int) (Vec Str) (Vec Int))
+(defn nlp_map_new (capacity Int) -> NlpMap
   (when (< capacity 2) (panic "nlp: map capacity must be at least 2"))
   (let ((buckets (Vec Int) (vec capacity -1))
         (nexts (Vec Int) (vec))
         (keys (Vec Str) (vec))
         (vals (Vec Int) (vec)))
-    (tuple buckets nexts keys vals)))
+    (NlpMap buckets nexts keys vals)))
 
-(defn nlp_map_put (m (Tuple (Vec Int) (Vec Int) (Vec Str) (Vec Int))) (key Str) (value Int) -> Unit
-  (let ((buckets (at m 0)) (nexts (at m 1)) (keys (at m 2)) (vals (at m 3)))
+(defn nlp_map_put (m NlpMap) (key Str) (value Int) -> Unit
+  (let ((buckets (.buckets m)) (nexts (.nexts m)) (keys (.keys m)) (vals (.vals m)))
     (let ((b (mod (nlp_hash_str key) (len buckets))))
       (loop ((cur (at buckets b)))
         (cond
@@ -49,15 +66,15 @@
            (set! (at vals cur) value))
           (else (recur (at nexts cur))))))))
 
-(defn nlp_map_get (m (Tuple (Vec Int) (Vec Int) (Vec Str) (Vec Int))) (key Str) (default Int) -> Int
-  (let ((buckets (at m 0)) (nexts (at m 1)) (keys (at m 2)) (vals (at m 3)))
+(defn nlp_map_get (m NlpMap) (key Str) (default Int) -> Int
+  (let ((buckets (.buckets m)) (nexts (.nexts m)) (keys (.keys m)) (vals (.vals m)))
     (let ((b (mod (nlp_hash_str key) (len buckets))))
       (loop ((cur (at buckets b)))
         (if (< cur 0) default
             (if (= (at keys cur) key) (at vals cur) (recur (at nexts cur))))))))
 
-(defn nlp_map_size (m (Tuple (Vec Int) (Vec Int) (Vec Str) (Vec Int))) -> Int
-  (len (at m 2)))
+(defn nlp_map_size (m NlpMap) -> Int
+  (len (.keys m)))
 
 (defn nlp_next_pow2 (n Int) -> Int
   (loop ((cap 2))

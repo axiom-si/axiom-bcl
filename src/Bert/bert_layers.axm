@@ -3,13 +3,13 @@
 (use coll [vec len push! range])
 (use math [sqrt tanh])
 
-(defn bert_embedding (m (Tuple (Vec F64Tensor) Int Int Int Int Int)) (ids (Vec Int)) (segment_ids (Vec Int))
+(defn bert_embedding (m BertModel) (ids (Vec Int)) (segment_ids (Vec Int))
   -> F64Tensor
   (let ((n (len ids)))
     (when (<= n 0) (panic "bert_embedding: input must contain at least one token"))
-    (when (> n (at m 2)) (panic "bert_embedding: input exceeds max_positions"))
+    (when (> n (.max_positions m)) (panic "bert_embedding: input exceeds max_positions"))
     (when (not (= n (len segment_ids))) (panic "bert_embedding: segment_ids length mismatch"))
-    (let ((ps (at m 0)) (positions (Vec Int) (vec)))
+    (let ((ps (.params m)) (positions (Vec Int) (vec)))
       (for (i (range 0 n)) (push! positions i))
       (let ((tok (transformer_embedding (at ps 0) ids))
             (pos (transformer_embedding (at ps 1) positions))
@@ -23,15 +23,15 @@
       (let ((ff (transformer_feed_forward x1 (at ps (+ base 6)) (at ps (+ base 7)) (at ps (+ base 8)) (at ps (+ base 9)) 1)))
         (transformer_layer_norm (tensor_f64_add x1 ff) (at ps (+ base 10)) (at ps (+ base 11)) 1.0e-12)))))
 
-(defn bert_encode (m (Tuple (Vec F64Tensor) Int Int Int Int Int)) (ids (Vec Int)) (segment_ids (Vec Int))
+(defn bert_encode (m BertModel) (ids (Vec Int)) (segment_ids (Vec Int))
   -> F64Tensor
-  (let ((ps (at m 0)) (heads (at m 4)) (x0 (bert_embedding m ids segment_ids)))
+  (let ((ps (.params m)) (heads (.heads m)) (x0 (bert_embedding m ids segment_ids)))
     (let ((x1 (bert_layer_forward x0 ps 3 heads)))
       (bert_layer_forward x1 ps 15 heads))))
 
-(defn bert_pooled (m (Tuple (Vec F64Tensor) Int Int Int Int Int)) (ids (Vec Int)) (segment_ids (Vec Int))
+(defn bert_pooled (m BertModel) (ids (Vec Int)) (segment_ids (Vec Int))
   -> F64Tensor
   (let ((hidden (bert_encode m ids segment_ids)))
-    (let ((cls (tensor_f64_reshape (tensor_f64_row hidden 0) [1 (at m 3)])))
-      (let ((ps (at m 0)))
+    (let ((cls (tensor_f64_reshape (tensor_f64_row hidden 0) [1 (.hidden m)])))
+      (let ((ps (.params m)))
         (tensor_f64_tanh (tensor_f64_add (tensor_f64_matmul cls (at ps 27)) (at ps 28)))))))

@@ -7,7 +7,7 @@
 ;   Loss: softmax cross-entropy (mean over batch).
 ;   Training: full-batch gradient descent via backpropagation (mlp_fit / mlp_train_step).
 ;
-; MlpModel = (Tuple F64Tensor F64Tensor F64Tensor F64Tensor Int)
+; MlpModel = MlpModel
 ;   field 0: W1 (shape [in_dim, hidden_dim])
 ;   field 1: b1 (shape [hidden_dim])
 ;   field 2: W2 (shape [hidden_dim, out_dim])
@@ -26,6 +26,18 @@
 (use coll [vec len push! range])
 (use math [sqrt exp log abs])
 
+(record MlpModel ()
+  (w1 F64Tensor)
+  (b1 F64Tensor)
+  (w2 F64Tensor)
+  (b2 F64Tensor)
+  (hidden_act Int))
+
+(record MlpCache ()
+  (a1 F64Tensor)
+  (logits F64Tensor)
+  (probs F64Tensor))
+
 ; ---------------------------------------------------------------------
 ; Deterministic PRNG (LCG modulo 2^31; values stay inside signed 64-bit)
 ; ---------------------------------------------------------------------
@@ -36,7 +48,7 @@
 ; ---------------------------------------------------------------------
 ; Model initialization and accessors
 ; ---------------------------------------------------------------------
-(defn mlp_model_init (in_dim Int) (hidden_dim Int) (out_dim Int) (hidden_act Int) (seed Int) -> (Tuple F64Tensor F64Tensor F64Tensor F64Tensor Int)
+(defn mlp_model_init (in_dim Int) (hidden_dim Int) (out_dim Int) (hidden_act Int) (seed Int) -> MlpModel
   (when (or (<= in_dim 0) (<= hidden_dim 0) (<= out_dim 0))
     (panic "mlp_model_init: dimensions must be positive"))
   (when (or (< hidden_act 0) (> hidden_act 1))
@@ -59,26 +71,22 @@
                          (let ((u (- (* (/ (toF64 (at nxt 1)) 32768.0) 2.0) 1.0)))
                            (push! w2_flat (* lim2 u))
                            (recur (+ i 1) (at nxt 0))))))))
-        (tuple (tensor_f64_new [in_dim hidden_dim] w1_flat)
-               (tensor_f64_zeros [hidden_dim])
-               (tensor_f64_new [hidden_dim out_dim] w2_flat)
-               (tensor_f64_zeros [out_dim])
-               hidden_act)))))
+        (MlpModel (tensor_f64_new [in_dim hidden_dim] w1_flat) (tensor_f64_zeros [hidden_dim]) (tensor_f64_new [hidden_dim out_dim] w2_flat) (tensor_f64_zeros [out_dim]) hidden_act)))))
 
-(defn mlp_w1 (model (Tuple F64Tensor F64Tensor F64Tensor F64Tensor Int)) -> F64Tensor
-  (at model 0))
+(defn mlp_w1 (model MlpModel) -> F64Tensor
+  (.w1 model))
 
-(defn mlp_b1 (model (Tuple F64Tensor F64Tensor F64Tensor F64Tensor Int)) -> F64Tensor
-  (at model 1))
+(defn mlp_b1 (model MlpModel) -> F64Tensor
+  (.b1 model))
 
-(defn mlp_w2 (model (Tuple F64Tensor F64Tensor F64Tensor F64Tensor Int)) -> F64Tensor
-  (at model 2))
+(defn mlp_w2 (model MlpModel) -> F64Tensor
+  (.w2 model))
 
-(defn mlp_b2 (model (Tuple F64Tensor F64Tensor F64Tensor F64Tensor Int)) -> F64Tensor
-  (at model 3))
+(defn mlp_b2 (model MlpModel) -> F64Tensor
+  (.b2 model))
 
-(defn mlp_hidden_act (model (Tuple F64Tensor F64Tensor F64Tensor F64Tensor Int)) -> Int
-  (at model 4))
+(defn mlp_hidden_act (model MlpModel) -> Int
+  (.hidden_act model))
 
 ; ---------------------------------------------------------------------
 ; Forward pass helpers

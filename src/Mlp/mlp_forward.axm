@@ -3,8 +3,8 @@
 (use coll [vec len push! range])
 (use math [sqrt exp log abs])
 
-(defn mlp_forward_cache (model (Tuple F64Tensor F64Tensor F64Tensor F64Tensor Int)) (x F64Tensor)
-  -> (Tuple F64Tensor F64Tensor F64Tensor)
+(defn mlp_forward_cache (model MlpModel) (x F64Tensor)
+  -> MlpCache
   (let ((sx (tensor_f64_shape x)))
     (when (not (= (len sx) 2))
       (panic "mlp_forward: x must have rank 2 [batch, in_dim]"))
@@ -19,13 +19,13 @@
         (let ((a1 (mlp_apply_hidden z1 act)))
           (let ((logits (tensor_f64_add (tensor_f64_matmul a1 w2) b2)))
             (let ((probs (tensor_f64_softmax logits)))
-              (tuple a1 logits probs))))))))
+              (MlpCache a1 logits probs))))))))
 
-(defn mlp_predict_proba (model (Tuple F64Tensor F64Tensor F64Tensor F64Tensor Int)) (x F64Tensor) -> F64Tensor
-  (at (mlp_forward_cache model x) 2))
+(defn mlp_predict_proba (model MlpModel) (x F64Tensor) -> F64Tensor
+  (.probs (mlp_forward_cache model x)))
 
-(defn mlp_forward_logits (model (Tuple F64Tensor F64Tensor F64Tensor F64Tensor Int)) (x F64Tensor) -> F64Tensor
-  (at (mlp_forward_cache model x) 1))
+(defn mlp_forward_logits (model MlpModel) (x F64Tensor) -> F64Tensor
+  (.logits (mlp_forward_cache model x)))
 
 ; ---------------------------------------------------------------------
 ; Labels, loss

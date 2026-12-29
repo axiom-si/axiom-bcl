@@ -64,7 +64,7 @@
     (let ((vocab (at sw 0)) (dim (at sw 1)) (tokens (len ids)))
       (when (<= tokens 0)
         (panic "transformer_embedding: at least one token id is required"))
-      (let ((wf (at weights 1)) (out (Vec F64) (vec)))
+      (let ((wf (.values weights)) (out (Vec F64) (vec)))
         (for (t (range 0 tokens))
           (let ((id (at ids t)))
             (when (or (< id 0) (>= id vocab))

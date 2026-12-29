@@ -15,6 +15,16 @@
 (use coll [vec len push! range])
 (use math [sqrt abs log exp tanh])
 
+(record T5Model ()
+  (params (Vec F64Tensor))
+  (vocab_size Int)
+  (d_model Int)
+  (heads Int)
+  (d_ff Int)
+  (max_len Int)
+  (num_buckets Int)
+  (max_distance Int))
+
 (defn t5_rng_next (state Int) -> (Tuple Int Int)
   (let ((ns (mod (+ (* state 1103515245) 12345) 2147483648)))
     (tuple ns (div ns 65536))))
@@ -36,7 +46,7 @@
     (set! (at state) (at r 1))))
 
 (defn t5_model_init (vocab_size Int) (d_model Int) (d_ff Int) (heads Int) (max_len Int) (num_buckets Int) (max_distance Int) (seed Int)
-  -> (Tuple (Vec F64Tensor) Int Int Int Int Int Int Int)
+  -> T5Model
   (when (or (<= vocab_size 0) (<= d_model 0) (<= d_ff 0) (<= heads 0) (<= max_len 0) (<= num_buckets 1) (<= max_distance 1))
     (panic "t5_model_init: dimensions must be positive (num_buckets/max_distance > 1)"))
   (when (not (= (mod d_model heads) 0))
@@ -66,19 +76,19 @@
     (t5_add_rand ps d_ff d_model lf state)
     (push! ps (tensor_f64_ones [d_model]))
     (push! ps (tensor_f64_ones [d_model]))
-    (tuple ps vocab_size d_model heads d_ff max_len num_buckets max_distance)))
+    (T5Model ps vocab_size d_model heads d_ff max_len num_buckets max_distance)))
 
-(defn t5_vocab_size (m (Tuple (Vec F64Tensor) Int Int Int Int Int Int Int)) -> Int
-  (at m 1))
+(defn t5_vocab_size (m T5Model) -> Int
+  (.vocab_size m))
 
-(defn t5_d_model (m (Tuple (Vec F64Tensor) Int Int Int Int Int Int Int)) -> Int
-  (at m 2))
+(defn t5_d_model (m T5Model) -> Int
+  (.d_model m))
 
-(defn t5_heads (m (Tuple (Vec F64Tensor) Int Int Int Int Int Int Int)) -> Int
-  (at m 3))
+(defn t5_heads (m T5Model) -> Int
+  (.heads m))
 
-(defn t5_d_ff (m (Tuple (Vec F64Tensor) Int Int Int Int Int Int Int)) -> Int
-  (at m 4))
+(defn t5_d_ff (m T5Model) -> Int
+  (.d_ff m))
 
-(defn t5_max_len (m (Tuple (Vec F64Tensor) Int Int Int Int Int Int Int)) -> Int
-  (at m 5))
+(defn t5_max_len (m T5Model) -> Int
+  (.max_len m))

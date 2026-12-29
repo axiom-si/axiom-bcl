@@ -3,8 +3,12 @@
 (use coll [vec len push! range])
 (use math [sqrt exp log sin cos abs])
 
+(record TransformerAttentionResult ()
+  (output F64Tensor)
+  (weights F64Tensor))
+
 (defn transformer_attention (q F64Tensor) (k F64Tensor) (v F64Tensor)
-  -> (Tuple F64Tensor F64Tensor)
+  -> TransformerAttentionResult
   (let ((sq (tensor_f64_shape q)) (sk (tensor_f64_shape k)) (sv (tensor_f64_shape v)))
     (when (or (not (= (len sq) 2)) (not (= (len sk) 2)) (not (= (len sv) 2)))
       (panic "transformer_attention: q, k and v must have rank 2"))
@@ -12,7 +16,7 @@
       (panic "transformer_attention: incompatible q/k/v dimensions"))
     (let ((tk (at sk 0)) (dim (at sq 1)))
       (let ((weights (tensor_f64_softmax (tensor_f64_mul (tensor_f64_matmul q (tensor_f64_transpose k)) (tensor_f64_scalar (/ 1.0 (sqrt (toF64 dim))))))))
-        (tuple (tensor_f64_matmul weights v) weights)))))
+        (TransformerAttentionResult (tensor_f64_matmul weights v) weights)))))
 
 (defn transformer_additive_mask (rows Int) (cols Int) (mask (Vec F64)) -> F64Tensor
   (when (not (= (* rows cols) (len mask)))
@@ -27,7 +31,7 @@
     (tensor_f64_new [query_len key_len] v)))
 
 (defn transformer_attention_masked (q F64Tensor) (k F64Tensor) (v F64Tensor) (mask F64Tensor)
-  -> (Tuple F64Tensor F64Tensor)
+  -> TransformerAttentionResult
   (let ((sq (tensor_f64_shape q)) (sk (tensor_f64_shape k)) (sv (tensor_f64_shape v)) (sm (tensor_f64_shape mask)))
     (when (or (not (= (len sq) 2)) (not (= (len sk) 2)) (not (= (len sv) 2)) (not (= (len sm) 2)))
       (panic "transformer_attention_masked: inputs must have rank 2"))
@@ -36,7 +40,7 @@
     (let ((dim (at sq 1)))
       (let ((scores (tensor_f64_mul (tensor_f64_matmul q (tensor_f64_transpose k)) (tensor_f64_scalar (/ 1.0 (sqrt (toF64 dim)))))))
         (let ((weights (tensor_f64_softmax (tensor_f64_add scores mask))))
-          (tuple (tensor_f64_matmul weights v) weights))))))
+          (TransformerAttentionResult (tensor_f64_matmul weights v) weights))))))
 
 (defn transformer_zero_attention_mask (rows Int) (cols Int) -> F64Tensor
   (tensor_f64_zeros [rows cols]))
@@ -63,7 +67,7 @@
                       (kh (tensor_f64_slice kp [0 start] [tk dh]))
                       (vh (tensor_f64_slice vp [0 start] [tk dh])))
                   (let ((attn (transformer_attention_masked qh kh vh mask)))
-                    (let ((od (at (at attn 0) 1)))
+                    (let ((od (.values (.output attn))))
                       (for (t (range 0 tq))
                         (for (c (range 0 dh))
                           (set! (at combined (+ (* t dim) (+ start c))) (at od (+ (* t dh) c))))))))))

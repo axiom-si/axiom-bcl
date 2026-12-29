@@ -6,7 +6,7 @@
 ; ---------------------------------------------------------------------
 ; Training (full-batch gradient descent via backpropagation)
 ; ---------------------------------------------------------------------
-(defn mlp_train_step (model (Tuple F64Tensor F64Tensor F64Tensor F64Tensor Int)) (x F64Tensor) (y F64Tensor) (lr F64) -> (Tuple F64Tensor F64Tensor F64Tensor F64Tensor Int)
+(defn mlp_train_step (model MlpModel) (x F64Tensor) (y F64Tensor) (lr F64) -> MlpModel
   (let ((w1 (mlp_w1 model))
         (b1 (mlp_b1 model))
         (w2 (mlp_w2 model))
@@ -22,8 +22,8 @@
         (when (< batch 1)
           (panic "mlp_train_step: batch must be non-empty"))
         (let ((cache (mlp_forward_cache model x)))
-          (let ((a1 (at cache 0))
-                (probs (at cache 2)))
+          (let ((a1 (.a1 cache))
+                (probs (.probs cache)))
             (let ((inv_batch (/ 1.0 (toF64 batch))))
               (let ((dlogits (tensor_f64_mul (tensor_f64_sub probs y) (tensor_f64_scalar inv_batch))))
                 (let ((dw2 (tensor_f64_matmul (tensor_f64_transpose a1) dlogits))
@@ -33,13 +33,9 @@
                       (let ((dw1 (tensor_f64_matmul (tensor_f64_transpose x) dz1))
                             (db1 (tensor_f64_sum_axis dz1 0)))
                         (let ((lr_t (tensor_f64_scalar lr)))
-                          (tuple (tensor_f64_sub w1 (tensor_f64_mul dw1 lr_t))
-                                 (tensor_f64_sub b1 (tensor_f64_mul db1 lr_t))
-                                 (tensor_f64_sub w2 (tensor_f64_mul dw2 lr_t))
-                                 (tensor_f64_sub b2 (tensor_f64_mul db2 lr_t))
-                                 act))))))))))))))
+                          (MlpModel (tensor_f64_sub w1 (tensor_f64_mul dw1 lr_t)) (tensor_f64_sub b1 (tensor_f64_mul db1 lr_t)) (tensor_f64_sub w2 (tensor_f64_mul dw2 lr_t)) (tensor_f64_sub b2 (tensor_f64_mul db2 lr_t)) act))))))))))))))
 
-(defn mlp_fit (model (Tuple F64Tensor F64Tensor F64Tensor F64Tensor Int)) (x F64Tensor) (y F64Tensor) (epochs Int) (lr F64) -> (Tuple F64Tensor F64Tensor F64Tensor F64Tensor Int)
+(defn mlp_fit (model MlpModel) (x F64Tensor) (y F64Tensor) (epochs Int) (lr F64) -> MlpModel
   (when (< epochs 0)
     (panic "mlp_fit: epochs must be non-negative"))
   (loop ((e 0) (m model))

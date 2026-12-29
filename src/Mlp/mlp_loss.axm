@@ -25,7 +25,7 @@
               (let ((s (tensor_f64_item (tensor_f64_reduce_sum prod))))
                 (/ (- s) (toF64 batch))))))))))
 
-(defn mlp_loss (model (Tuple F64Tensor F64Tensor F64Tensor F64Tensor Int)) (x F64Tensor) (y F64Tensor) -> F64
+(defn mlp_loss (model MlpModel) (x F64Tensor) (y F64Tensor) -> F64
   (mlp_cross_entropy (mlp_predict_proba model x) y))
 
 (defn mlp_argmax_row (probs F64Tensor) (row Int) (classes Int) -> Int
@@ -37,7 +37,7 @@
               (recur (+ j 1) j v)
               (recur (+ j 1) best_j best_v))))))
 
-(defn mlp_predict (model (Tuple F64Tensor F64Tensor F64Tensor F64Tensor Int)) (x F64Tensor) -> (Vec Int)
+(defn mlp_predict (model MlpModel) (x F64Tensor) -> (Vec Int)
   (let ((probs (mlp_predict_proba model x)))
     (let ((sp (tensor_f64_shape probs)))
       (let ((n (at sp 0))
@@ -47,7 +47,7 @@
             (push! out (mlp_argmax_row probs i classes)))
           out)))))
 
-(defn mlp_accuracy (model (Tuple F64Tensor F64Tensor F64Tensor F64Tensor Int)) (x F64Tensor) (labels (Vec Int)) -> F64
+(defn mlp_accuracy (model MlpModel) (x F64Tensor) (labels (Vec Int)) -> F64
   (let ((pred (mlp_predict model x)))
     (let ((n (len labels)))
       (when (not (= n (len pred)))

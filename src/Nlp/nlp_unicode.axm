@@ -5,6 +5,11 @@
 (use coll [vec len push! slice range])
 (use math [sqrt abs])
 
+(record NlpBpeMatch ()
+  (rank Int)
+  (left Str)
+  (right Str))
+
 ; ---------------------------------------------------------------------
 ; GPT-2 byte <-> unicode-character mapping and UTF-8 conversion
 ; ---------------------------------------------------------------------
@@ -189,23 +194,23 @@
       (push! out (str (nlp_byte_to_unicode_char (at bytes i)))))
     out))
 
-(defn nlp_bpe_symbols (t (Tuple (Vec Str) (Tuple (Vec Int) (Vec Int) (Vec Str) (Vec Int)) (Tuple (Vec Int) (Vec Int) (Vec Str) (Vec Int)) (Tuple (Vec Int) (Vec Int) (Vec Str) (Vec Int)) Int Int Int Int Int)) (word Str) -> (Vec Str)
-  (let ((mmap (at t 2)) (initial (nlp_word_symbols word)))
+(defn nlp_bpe_symbols (t NlpTokenizer) (word Str) -> (Vec Str)
+  (let ((mmap (.merge_map t)) (initial (nlp_word_symbols word)))
     (loop ((syms initial))
       (let ((len (len syms)))
         (if (<= len 1)
             syms
             (let ((best (loop ((i 0) (rank 2147483647) (ba "") (bb ""))
                            (if (>= (+ i 1) len)
-                               (tuple rank ba bb)
+                               (NlpBpeMatch rank ba bb)
                                (let ((a (at syms i)) (b (at syms (+ i 1))))
                                  (let ((r (nlp_map_get mmap (append (append a " ") b) 2147483647)))
                                    (if (< r rank)
                                        (recur (+ i 1) r a b)
                                        (recur (+ i 1) rank ba bb))))))))
-              (if (= (at best 0) 2147483647)
+              (if (= (.rank best) 2147483647)
                   syms
-                  (let ((ba (at best 1)) (bb (at best 2)) (merged (Vec Str) (vec)))
+                  (let ((ba (.left best)) (bb (.right best)) (merged (Vec Str) (vec)))
                     (loop ((i 0))
                       (if (>= i len)
                           0
