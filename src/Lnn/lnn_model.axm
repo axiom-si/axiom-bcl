@@ -10,11 +10,41 @@
 ; The gate g_t is an input- and state-dependent inverse time constant; dt in
 ; (0,1] is the integration step. Training uses full BPTT over all weights.
 ;
-; LnnModel = (Tuple F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64)
+; LnnModel = LnnModel
 ;   (W_in, W_rec, W_gate, U_gate, b, b_gate, W_out, b_out, dt)
 
 (use coll [vec len push! range])
 (use math [sqrt abs exp])
+
+(record LnnModel ()
+  (win F64Tensor)
+  (wrec F64Tensor)
+  (wgate F64Tensor)
+  (ugate F64Tensor)
+  (b F64Tensor)
+  (bgate F64Tensor)
+  (wout F64Tensor)
+  (bout F64Tensor)
+  (dt F64))
+
+(record LnnCache ()
+  (x F64Tensor)
+  (hstate F64Tensor)
+  (zt F64Tensor)
+  (gt F64Tensor)
+  (meanh F64Tensor)
+  (logits F64Tensor)
+  (probs F64Tensor))
+
+(record LnnGrad ()
+  (d_w_in F64Tensor)
+  (d_w_rec F64Tensor)
+  (d_w_gate F64Tensor)
+  (d_u_gate F64Tensor)
+  (d_b F64Tensor)
+  (d_b_gate F64Tensor)
+  (d_w_out F64Tensor)
+  (d_b_out F64Tensor))
 
 (defn lnn_tanh (z F64) -> F64
   (let ((t (exp (* -2.0 (abs z)))))
@@ -38,7 +68,7 @@
       (tuple (tensor_f64_new [rows cols] flat) s))))
 
 (defn lnn_model_init (in_dim Int) (hidden_dim Int) (out_dim Int) (dt F64) (seed Int)
-  -> (Tuple F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64)
+  -> LnnModel
   (when (or (<= in_dim 0) (<= hidden_dim 0) (<= out_dim 0))
     (panic "lnn_model_init: dimensions must be positive"))
   (when (or (<= dt 0.0) (> dt 1.0))
@@ -51,36 +81,31 @@
         (r3 (lnn_rand_matrix in_dim hidden_dim lim_i (at r2 1)))
         (r4 (lnn_rand_matrix hidden_dim hidden_dim lim_r (at r3 1)))
         (r5 (lnn_rand_matrix hidden_dim out_dim lim_o (at r4 1))))
-    (tuple (at r1 0) (at r2 0) (at r3 0) (at r4 0)
-           (tensor_f64_zeros [hidden_dim])
-           (tensor_f64_zeros [hidden_dim])
-           (at r5 0)
-           (tensor_f64_zeros [out_dim])
-           dt)))
+    (LnnModel (at r1 0) (at r2 0) (at r3 0) (at r4 0) (tensor_f64_zeros [hidden_dim]) (tensor_f64_zeros [hidden_dim]) (at r5 0) (tensor_f64_zeros [out_dim]) dt)))
 
-(defn lnn_win (m (Tuple F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64)) -> F64Tensor
-  (at m 0))
+(defn lnn_win (m LnnModel) -> F64Tensor
+  (.win m))
 
-(defn lnn_wrec (m (Tuple F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64)) -> F64Tensor
-  (at m 1))
+(defn lnn_wrec (m LnnModel) -> F64Tensor
+  (.wrec m))
 
-(defn lnn_wgate (m (Tuple F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64)) -> F64Tensor
-  (at m 2))
+(defn lnn_wgate (m LnnModel) -> F64Tensor
+  (.wgate m))
 
-(defn lnn_ugate (m (Tuple F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64)) -> F64Tensor
-  (at m 3))
+(defn lnn_ugate (m LnnModel) -> F64Tensor
+  (.ugate m))
 
-(defn lnn_b (m (Tuple F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64)) -> F64Tensor
-  (at m 4))
+(defn lnn_b (m LnnModel) -> F64Tensor
+  (.b m))
 
-(defn lnn_bgate (m (Tuple F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64)) -> F64Tensor
-  (at m 5))
+(defn lnn_bgate (m LnnModel) -> F64Tensor
+  (.bgate m))
 
-(defn lnn_wout (m (Tuple F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64)) -> F64Tensor
-  (at m 6))
+(defn lnn_wout (m LnnModel) -> F64Tensor
+  (.wout m))
 
-(defn lnn_bout (m (Tuple F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64)) -> F64Tensor
-  (at m 7))
+(defn lnn_bout (m LnnModel) -> F64Tensor
+  (.bout m))
 
-(defn lnn_dt (m (Tuple F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64)) -> F64
-  (at m 8))
+(defn lnn_dt (m LnnModel) -> F64
+  (.dt m))

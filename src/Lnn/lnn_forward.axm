@@ -6,9 +6,9 @@
 ; ---------------------------------------------------------------------
 ; Forward temporal integration
 ; ---------------------------------------------------------------------
-(defn lnn_forward_cache (m (Tuple F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64))
+(defn lnn_forward_cache (m LnnModel)
                          (x F64Tensor)
-  -> (Tuple F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor)
+  -> LnnCache
   (let ((sx (tensor_f64_shape x)) (swi (tensor_f64_shape (lnn_win m))) (swr (tensor_f64_shape (lnn_wrec m)))
         (swg (tensor_f64_shape (lnn_wgate m))) (sug (tensor_f64_shape (lnn_ugate m))) (swo (tensor_f64_shape (lnn_wout m))))
     (when (not (= (len sx) 3))
@@ -25,20 +25,20 @@
       (when (not (= din (at swi 0))) (panic "lnn_forward: input dimension mismatch"))
       (when (or (not (= hid (at swr 0))) (not (= hid (at swr 1))) (not (= din (at swg 0))) (not (= hid (at swg 1))) (not (= hid (at sug 0))) (not (= hid (at sug 1))) (not (= hid (at swo 0))))
         (panic "lnn_forward: hidden/weight dimension mismatch"))
-      (let ((dt (lnn_dt m)) (w48 (at (lnn_wrec m) 1)) (ug48 (at (lnn_ugate m) 1)))
+      (let ((dt (lnn_dt m)) (w48 (.values (lnn_wrec m))) (ug48 (.values (lnn_ugate m))))
         (let ((xflat (tensor_f64_reshape x [(* n timesteps) din])))
           (let ((zin (tensor_f64_add (tensor_f64_matmul xflat (lnn_win m)) (lnn_b m)))
                 (gin (tensor_f64_add (tensor_f64_matmul xflat (lnn_wgate m)) (lnn_bgate m))))
-            (let ((zf (at zin 1)) (gf (at gin 1))
+            (let ((zf (.values zin)) (gf (.values gin))
                   (hs (Vec F64) (vec)) (zs (Vec F64) (vec)) (gs (Vec F64) (vec)))
               (for (nn (range 0 n))
                 (let ((hprev (Vec F64) (vec hid 0.0)))
                   (for (t (range 0 timesteps))
                     (let ((hnext (Vec F64) (vec hid 0.0)) (base (* (+ (* nn timesteps) t) hid)))
                       (for (h (range 0 hid))
-                        (let ((iz (loop ((k 0) (acc (at zf (+ base h))))
+                        (let ((iz (loop ((k 0) (acc (at (.values zf) (+ base h))))
                                     (if (= k hid) acc (recur (+ k 1) (+ acc (* (at hprev k) (at w48 (+ (* k hid) h))))))))
-                              (ig (loop ((k 0) (acc (at gf (+ base h))))
+                              (ig (loop ((k 0) (acc (at (.values gf) (+ base h))))
                                     (if (= k hid) acc (recur (+ k 1) (+ acc (* (at hprev k) (at ug48 (+ (* k hid) h)))))))))
                           (let ((gate (/ 1.0 (+ 1.0 (exp (- ig)))))
                                 (cand (lnn_tanh iz))
@@ -60,19 +60,19 @@
                 (let ((meanh (tensor_f64_new [n hid] meanv)))
                   (let ((logits (tensor_f64_add (tensor_f64_matmul meanh (lnn_wout m)) (lnn_bout m))))
                     (let ((probs (tensor_f64_softmax logits)))
-                      (tuple x hstate zt gt meanh logits probs))))))))))))
+                      (LnnCache x hstate zt gt meanh logits probs))))))))))))
 
-(defn lnn_hidden_states (m (Tuple F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64))
+(defn lnn_hidden_states (m LnnModel)
                          (x F64Tensor) -> F64Tensor
-  (at (lnn_forward_cache m x) 1))
+  (.hstate (lnn_forward_cache m x)))
 
-(defn lnn_forward_logits (m (Tuple F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64))
+(defn lnn_forward_logits (m LnnModel)
                            (x F64Tensor) -> F64Tensor
-  (at (lnn_forward_cache m x) 5))
+  (.logits (lnn_forward_cache m x)))
 
-(defn lnn_predict_proba (m (Tuple F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64))
+(defn lnn_predict_proba (m LnnModel)
                           (x F64Tensor) -> F64Tensor
-  (at (lnn_forward_cache m x) 6))
+  (.probs (lnn_forward_cache m x)))
 
 ; ---------------------------------------------------------------------
 ; Labels, loss and prediction
