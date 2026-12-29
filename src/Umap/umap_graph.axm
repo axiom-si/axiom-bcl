@@ -18,7 +18,7 @@
 ;      momentum 0.9 and per-point gradient-norm clipping to 1.0:
 ;        coef_ij = 2*a*b * d2^(b-1) * q_ij * (w_ij - q_ij) / (1 - q_ij),
 ;        grad_i  = sum_j coef_ij * (y_i - y_j).
-;   Result = (Tuple (Vec F64) F64) = (embedding flat [n*2], final fuzzy cross-entropy).
+;   Result = UmapResult = (embedding flat [n*2], final fuzzy cross-entropy).
 ;
 ; Traps (panic): invalid ranks/shapes, n < 2, n_neighbors outside [2, n-1],
 ; max_iters < 1, learning_rate <= 0, length mismatch.

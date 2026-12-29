@@ -13,7 +13,7 @@
 ;      then exaggeration 1 and momentum 0.8; gradient:
 ;        dC/dy_i = 4 * sum_j (p_ij*exag - q_ij) * w_ij * (y_i - y_j),
 ;        w_ij = (1 + d2_ij)^(-1), q_ij = w_ij / Z, Z = sum_{a<b} w_ab.
-;   Result = (Tuple (Vec F64) F64) = (embedding flat [n*2], final KL divergence).
+;   Result = TsneResult = (embedding flat [n*2], final KL divergence).
 ;
 ; Traps (panic): invalid ranks/shapes, n < 2, invalid perplexity (must satisfy
 ; 0 < perplexity < n-1), max_iters < 1, learning_rate <= 0, length mismatch.

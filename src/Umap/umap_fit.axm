@@ -3,10 +3,14 @@
 (use coll [vec len push! range])
 (use math [sqrt exp log abs])
 
+(record UmapResult ()
+  (embedding (Vec F64))
+  (loss F64))
+
 ; ---------------------------------------------------------------------
 ; Cross-entropy embedding optimization
 ; ---------------------------------------------------------------------
-(defn umap_fit_tensor (x F64Tensor) (n_neighbors Int) (max_iters Int) (learning_rate F64) (seed Int) -> (Tuple (Vec F64) F64)
+(defn umap_fit_tensor (x F64Tensor) (n_neighbors Int) (max_iters Int) (learning_rate F64) (seed Int) -> UmapResult
   (let ((sx (tensor_f64_shape x)))
     (when (not (= (len sx) 2))
       (panic "umap_fit: x must have rank 2 [n d]"))
@@ -84,9 +88,9 @@
                                                                                  (- 0.0 (* (- 1.0 w) (log oneq))))))
                                                                     (recur (+ j 1) (+ a2 term)))))))))))))
                                      (recur (+ i 1) acc2)))))))
-                (tuple yflat loss)))))))))
+                (UmapResult yflat loss)))))))))
 
-(defn umap_fit (x (Vec F64)) (n Int) (d Int) (n_neighbors Int) (max_iters Int) (learning_rate F64) (seed Int) -> (Tuple (Vec F64) F64)
+(defn umap_fit (x (Vec F64)) (n Int) (d Int) (n_neighbors Int) (max_iters Int) (learning_rate F64) (seed Int) -> UmapResult
   (when (or (< n 2) (< d 1))
     (panic "umap_fit: n must be >= 2 and d must be positive"))
   (when (not (= (len x) (* n d)))

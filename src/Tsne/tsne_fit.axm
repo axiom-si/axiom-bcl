@@ -3,6 +3,10 @@
 (use coll [vec len push! range])
 (use math [sqrt exp log abs])
 
+(record TsneResult ()
+  (embedding (Vec F64))
+  (loss F64))
+
 (defn tsne_kl (pflat (Vec F64)) (n Int) (yflat (Vec F64)) -> F64
   (let ((z (loop ((i 0) (acc 0.0))
                (if (= i n)
@@ -37,7 +41,7 @@
                                                (recur (+ j 1) (+ a2 (* 2.0 p (log (/ p q)))))))))))))))
                 (recur (+ i 1) acc2))))))))
 
-(defn tsne_fit_tensor (x F64Tensor) (perplexity F64) (max_iters Int) (learning_rate F64) (seed Int) -> (Tuple (Vec F64) F64)
+(defn tsne_fit_tensor (x F64Tensor) (perplexity F64) (max_iters Int) (learning_rate F64) (seed Int) -> TsneResult
   (let ((sx (tensor_f64_shape x)))
     (when (not (= (len sx) 2))
       (panic "tsne_fit: x must have rank 2 [n d]"))
@@ -106,9 +110,9 @@
                         (set! (at yflat (* i 2)) (+ (at yflat (* i 2)) vx0))
                         (set! (at yflat (+ (* i 2) 1)) (+ (at yflat (+ (* i 2) 1)) vy0)))))))
               (let ((kl (tsne_kl pflat n yflat)))
-                (tuple yflat kl)))))))))
+                (TsneResult yflat kl)))))))))
 
-(defn tsne_fit (x (Vec F64)) (n Int) (d Int) (perplexity F64) (max_iters Int) (learning_rate F64) (seed Int) -> (Tuple (Vec F64) F64)
+(defn tsne_fit (x (Vec F64)) (n Int) (d Int) (perplexity F64) (max_iters Int) (learning_rate F64) (seed Int) -> TsneResult
   (when (or (< n 2) (< d 1))
     (panic "tsne_fit: n must be >= 2 and d must be positive"))
   (when (not (= (len x) (* n d)))

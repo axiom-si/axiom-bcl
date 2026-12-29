@@ -4,7 +4,7 @@
 ;
 ; API:
 ;   (rk45_solve rhs t0 y0 t_out rtol atol h_init max_steps)
-;     -> (Tuple (Vec F64) (Vec F64) Int Int Int)
+;     -> Rk45Result
 ;       field 0: output times (copy of t_out)
 ;       field 1: solution states at t_out, row-major [n_out * dim]
 ;       field 2: accepted steps
@@ -25,6 +25,13 @@
 
 (use coll [vec len push! slice range])
 (use math [sqrt abs exp log])
+
+(record Rk45Result ()
+  (t (Vec F64))
+  (y (Vec F64))
+  (steps Int)
+  (rejected Int)
+  (evals Int))
 (use str [fmt])
 
 (defn rk45_method_name -> Str
@@ -101,7 +108,7 @@
 (defn rk45_solve (rhs (-> F64 (Vec F64) (Vec F64)))
                  (t0 F64) (y0 (Vec F64)) (t_out (Vec F64))
                  (rtol F64) (atol F64) (h_init F64) (max_steps Int)
-      -> (Tuple (Vec F64) (Vec F64) Int Int Int)
+      -> Rk45Result
   (let ((d (len y0)))
     (when (< d 1)
       (panic "rk45_solve: y0 must be non-empty"))
@@ -231,4 +238,4 @@
               (for (j (range 0 d))
                 (push! states (at y j)))
               (set! (at idx) (+ (at idx) 1))))))
-      (tuple (slice t_out 0 nout) states (at steps) (at rejected) (at evals)))))
+      (Rk45Result (slice t_out 0 nout) states (at steps) (at rejected) (at evals)))))

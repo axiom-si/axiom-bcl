@@ -162,7 +162,7 @@
 ; Dense Gaussian elimination with partial pivoting.
 ; Returns (ok, solution); ok = false on singular/ill-conditioned matrix.
 (defn cvode_linear_solve (a (Vec F64)) (b (Vec F64)) (d Int)
-      -> (Tuple Bool (Vec F64))
+      -> CvodeLinearResult
   (let ((mat (slice a 0 (len a)))
         (rhs (slice b 0 (len b)))
         (ok (ref true))
@@ -198,7 +198,7 @@
                     (set! (at rhs r)
                           (- (at rhs r) (* factor (at rhs col))))))))))))
     (if (not (at ok))
-        (tuple false empty)
+        (CvodeLinearResult false empty)
         (let ((out (Vec F64) (vec d 0.0)))
           (for (rs (range 0 d))
             (let ((row_i (- (- d 1) rs)))
@@ -212,8 +212,8 @@
                       (set! (at ok) false)
                       (set! (at out row_i) (/ (- (at rhs row_i) s) diag)))))))
           (if (at ok)
-              (tuple true out)
-              (tuple false empty))))))
+              (CvodeLinearResult true out)
+              (CvodeLinearResult false empty))))))
 
 (defn cvode_validate_outputs (t0 F64) (t_out (Vec F64)) -> Unit
   (when (< (len t_out) 1)
