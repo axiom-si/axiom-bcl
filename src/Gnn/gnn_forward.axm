@@ -6,9 +6,9 @@
 ; ---------------------------------------------------------------------
 ; Forward pass cache
 ; ---------------------------------------------------------------------
-(defn gnn_forward_cache (m (Tuple F64Tensor F64Tensor F64Tensor F64Tensor))
+(defn gnn_forward_cache (m GnnModel)
                          (adj_norm F64Tensor) (x F64Tensor)
-  -> (Tuple F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor F64Tensor)
+  -> GnnCache
   (let ((sa (tensor_f64_shape adj_norm)) (sx (tensor_f64_shape x))
         (sw1 (tensor_f64_shape (gnn_w1 m))) (sw2 (tensor_f64_shape (gnn_w2 m))))
     (when (or (not (= (len sa) 2)) (not (= (at sa 0) (at sa 1))))
@@ -28,15 +28,15 @@
           (let ((ah (tensor_f64_matmul adj_norm h1)))
             (let ((logits (tensor_f64_add (tensor_f64_matmul ah (gnn_w2 m)) (gnn_b2 m))))
               (let ((probs (tensor_f64_softmax logits)))
-                (tuple ax z1 h1 ah logits probs)))))))))
+                (GnnCache ax z1 h1 ah logits probs)))))))))
 
-(defn gnn_forward_logits (m (Tuple F64Tensor F64Tensor F64Tensor F64Tensor))
+(defn gnn_forward_logits (m GnnModel)
                            (adj_norm F64Tensor) (x F64Tensor) -> F64Tensor
-  (at (gnn_forward_cache m adj_norm x) 4))
+  (.logits (gnn_forward_cache m adj_norm x)))
 
-(defn gnn_predict_proba (m (Tuple F64Tensor F64Tensor F64Tensor F64Tensor))
+(defn gnn_predict_proba (m GnnModel)
                           (adj_norm F64Tensor) (x F64Tensor) -> F64Tensor
-  (at (gnn_forward_cache m adj_norm x) 5))
+  (.probs (gnn_forward_cache m adj_norm x)))
 
 ; ---------------------------------------------------------------------
 ; Labels, masked cross-entropy and accuracy

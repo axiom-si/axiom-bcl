@@ -4,14 +4,14 @@
 (use math [sqrt abs])
 
 (defn cnn_conv_forward (x F64Tensor) (w F64Tensor) (b F64Tensor) -> F64Tensor
-  (let ((xs (at x 0)) (ws (at w 0)) (bs (at b 0)))
+  (let ((xs (.shape x)) (ws (.shape w)) (bs (.shape b)))
     (let ((dims (cnn_conv_shape xs ws)))
       (let ((n (at dims 0)) (hc (at dims 1)) (wc (at dims 2)) (co_n (at dims 3))
             (h (at xs 1)) (wi (at xs 2)) (ci (at xs 3))
             (kh (at ws 0)) (kw (at ws 1)))
         (when (not (= (at bs 0) co_n))
           (panic "cnn_forward: conv bias length does not match output channels"))
-        (let ((xd (at x 1)) (wd (at w 1)) (bd (at b 1))
+        (let ((xd (.values x)) (wd (.values w)) (bd (.values b))
               (out (Vec F64) (vec)))
           (for (nn (range 0 n))
             (for (oh (range 0 hc))
@@ -29,7 +29,7 @@
                           (let ((xidx (+ (* (+ (* (+ (* nn h) (+ oh r)) wi) (+ ow c)) ci) k))
                                 (widx (+ (* (+ (* (+ (* r kh) c) ci) k) co_n) co)))
                             (set! (at out oi) (+ (at out oi) (* (at xd xidx) (at wd widx)))))))))))))
-          (tuple [n hc wc co_n] out))))))
+          (F64Tensor [n hc wc co_n] out))))))
 
 ; ---------------------------------------------------------------------
 ; Max-pool, forward cache
@@ -41,7 +41,7 @@
         (if (> b2 b0) (if (> b3 b2) i3 i2) (if (> b3 b0) i3 i0)))))
 
 (defn cnn_pool2d_forward (a F64Tensor) -> F64Tensor
-  (let ((sa (at a 0)) (da (at a 1)))
+  (let ((sa (.shape a)) (da (.values a)))
     (when (not (= (len sa) 4))
       (panic "cnn_pool2d_forward: input must have rank 4"))
     (let ((n (at sa 0)) (hc (at sa 1)) (wc (at sa 2)) (co (at sa 3)))
@@ -60,7 +60,7 @@
                           (i2 (+ (* (+ row1 (* pw 2)) co) c))
                           (i3 (+ (* (+ row1 (+ (* pw 2) 1)) co) c)))
                       (push! out (at da (cnn_pool_argmax da i0 i1 i2 i3)))))))))
-          (tuple [n hp wp co] out))))))
+          (F64Tensor [n hp wp co] out))))))
 
 (defn cnn_forward_cache (model CnnModel) (x F64Tensor)
   -> CnnCache

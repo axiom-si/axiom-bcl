@@ -9,11 +9,25 @@
 ; X is [nodes, in_features]. Training uses masked softmax cross-entropy and
 ; full-batch backpropagation (mask selects supervised nodes).
 ;
-; GnnModel = (Tuple F64Tensor F64Tensor F64Tensor F64Tensor)
+; GnnModel = GnnModel
 ;   (W1 [in_features, hidden], b1 [hidden], W2 [hidden, classes], b2 [classes])
 
 (use coll [vec len push! range])
 (use math [sqrt abs])
+
+(record GnnModel ()
+  (w1 F64Tensor)
+  (b1 F64Tensor)
+  (w2 F64Tensor)
+  (b2 F64Tensor))
+
+(record GnnCache ()
+  (ax F64Tensor)
+  (z1 F64Tensor)
+  (h1 F64Tensor)
+  (ah F64Tensor)
+  (logits F64Tensor)
+  (probs F64Tensor))
 
 ; ---------------------------------------------------------------------
 ; Deterministic PRNG and model construction
@@ -23,7 +37,7 @@
     (tuple ns (div ns 65536))))
 
 (defn gnn_model_init (in_features Int) (hidden Int) (classes Int) (seed Int)
-  -> (Tuple F64Tensor F64Tensor F64Tensor F64Tensor)
+  -> GnnModel
   (when (or (<= in_features 0) (<= hidden 0) (<= classes 0))
     (panic "gnn_model_init: dimensions must be positive"))
   (let ((lim1 (sqrt (/ 6.0 (toF64 (+ in_features hidden)))))
@@ -44,22 +58,19 @@
                         (let ((u (- (* (/ (toF64 (at nxt 1)) 32768.0) 2.0) 1.0)))
                           (push! w2f (* lim2 u))
                           (recur (+ i 1) (at nxt 0))))))))
-        (tuple (tensor_f64_new [in_features hidden] w1f)
-               (tensor_f64_zeros [hidden])
-               (tensor_f64_new [hidden classes] w2f)
-               (tensor_f64_zeros [classes]))))))
+        (GnnModel (tensor_f64_new [in_features hidden] w1f) (tensor_f64_zeros [hidden]) (tensor_f64_new [hidden classes] w2f) (tensor_f64_zeros [classes]))))))
 
-(defn gnn_w1 (m (Tuple F64Tensor F64Tensor F64Tensor F64Tensor)) -> F64Tensor
-  (at m 0))
+(defn gnn_w1 (m GnnModel) -> F64Tensor
+  (.w1 m))
 
-(defn gnn_b1 (m (Tuple F64Tensor F64Tensor F64Tensor F64Tensor)) -> F64Tensor
-  (at m 1))
+(defn gnn_b1 (m GnnModel) -> F64Tensor
+  (.b1 m))
 
-(defn gnn_w2 (m (Tuple F64Tensor F64Tensor F64Tensor F64Tensor)) -> F64Tensor
-  (at m 2))
+(defn gnn_w2 (m GnnModel) -> F64Tensor
+  (.w2 m))
 
-(defn gnn_b2 (m (Tuple F64Tensor F64Tensor F64Tensor F64Tensor)) -> F64Tensor
-  (at m 3))
+(defn gnn_b2 (m GnnModel) -> F64Tensor
+  (.b2 m))
 
 ; ---------------------------------------------------------------------
 ; Symmetric adjacency normalization: D^-1/2 (A + I) D^-1/2
@@ -74,7 +85,7 @@
         (let ((deg (tensor_f64_sum_axis ahat 1)))
           (let ((inv (Vec F64) (vec)))
             (for (i (range 0 n))
-              (let ((d (at (at deg 1) i)))
+              (let ((d (at (.values deg) i)))
                 (when (< d 0.0)
                   (panic "gnn_normalize_adjacency: weighted degree must be non-negative"))
                 (push! inv (if (> d 0.0) (/ 1.0 (sqrt d)) 0.0))))

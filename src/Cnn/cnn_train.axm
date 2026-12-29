@@ -7,7 +7,7 @@
 ; Backpropagation
 ; ---------------------------------------------------------------------
 (defn cnn_unpool2d (a F64Tensor) (dpool F64Tensor) -> F64Tensor
-  (let ((sa (at a 0)) (sd (at dpool 0)))
+  (let ((sa (.shape a)) (sd (.shape dpool)))
     (when (or (not (= (len sa) 4)) (not (= (len sd) 4)))
       (panic "cnn_unpool2d: inputs must have rank 4"))
     (let ((n (at sa 0)) (hc (at sa 1)) (wc (at sa 2)) (co (at sa 3))
@@ -15,7 +15,7 @@
       (when (or (not (= n (at sd 0))) (not (= hp (at sd 1))) (not (= wp (at sd 2))) (not (= co (at sd 3))))
         (panic "cnn_unpool2d: pooled shape mismatch"))
       (let ((da (Vec F64) (vec (* (* (* n hc) wc) co) 0.0))
-            (af (at a 1)) (dp (at dpool 1)))
+            (af (.values a)) (dp (.values dpool)))
         (for (nn (range 0 n))
           (for (ph (range 0 hp))
             (for (pw (range 0 wp))
@@ -32,7 +32,7 @@
         (tensor_f64_new sa da)))))
 
 (defn cnn_relu_backward (a F64Tensor) (da F64Tensor) -> F64Tensor
-  (let ((sa (at a 0)) (sda (tensor_f64_shape da)) (af (at a 1)) (daf (at da 1)))
+  (let ((sa (.shape a)) (sda (tensor_f64_shape da)) (af (.values a)) (daf (.values da)))
     (when (not (= sa sda))
       (panic "cnn_relu_backward: shape mismatch"))
     (let ((size (tensor_f64_size a)) (dz (Vec F64) (vec)))
@@ -41,7 +41,7 @@
       (tensor_f64_new sa dz))))
 
 (defn cnn_conv_backward (x F64Tensor) (w F64Tensor) (dz F64Tensor) -> CnnConvGrad
-  (let ((sx (at x 0)) (sw (at w 0)) (sz (at dz 0)) (xf (at x 1)) (dzf (at dz 1)))
+  (let ((sx (.shape x)) (sw (.shape w)) (sz (.shape dz)) (xf (.values x)) (dzf (.values dz)))
     (when (or (not (= (len sx) 4)) (not (= (len sw) 4)) (not (= (len sz) 4)))
       (panic "cnn_conv_backward: inputs must have rank 4"))
     (let ((n (at sx 0)) (h (at sx 1)) (wi (at sx 2)) (ci (at sx 3))
