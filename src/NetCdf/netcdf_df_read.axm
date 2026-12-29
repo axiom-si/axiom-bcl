@@ -8,7 +8,7 @@
 ; ---------------------------------------------------------------------
 ; NetCDF -> DataFrame
 ; ---------------------------------------------------------------------
-(defn nc_read_df (path Str) -> (Tuple (Vec Str) (Vec (Vec Str)))
+(defn nc_read_df (path Str) -> DataFrame
   (let ((b (read_binary path)))
     (let ((h (nc_parse_header b)))
       (let ((numrecs (at h 1))
@@ -58,7 +58,7 @@
                   (for (c (range 0 (len columns)))
                     (push! row (at (at columns c) r)))
                   (push! rows row)))
-              (tuple headers rows))))))))
+              (DataFrame headers rows))))))))
 
 ; ---------------------------------------------------------------------
 ; Feature matrix helper (DataFrame from NetCDF as unified data source)

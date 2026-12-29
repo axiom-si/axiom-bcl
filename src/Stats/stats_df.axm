@@ -6,7 +6,7 @@
 ; ---------------------------------------------------------------------
 ; DataFrame / CSV convenience helpers
 ; ---------------------------------------------------------------------
-(defn stats_t_test_df_groups (df (Tuple (Vec Str) (Vec (Vec Str))))
+(defn stats_t_test_df_groups (df DataFrame)
                              (value_col Int) (group_col Int)
                              (group_a Str) (group_b Str) (equal_var Bool) -> (Tuple F64 F64 F64)
   (let ((sub_a (df_filter df (fn (row) (= (at row group_col) group_a))))

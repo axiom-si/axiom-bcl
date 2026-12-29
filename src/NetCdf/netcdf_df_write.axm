@@ -46,8 +46,8 @@
     (if (< w 1) 1 w)))
 
 ; Column info: (name kind width) where kind is NC_INT/NC_DOUBLE/NC_CHAR
-(defn nc_analyze_df (df (Tuple (Vec Str) (Vec (Vec Str)))) -> (Vec (Tuple Str Int Int))
-  (let ((headers (at df 0))
+(defn nc_analyze_df (df DataFrame) -> (Vec (Tuple Str Int Int))
+  (let ((headers (.columns df))
         (ncol (len headers))
         (out (Vec (Tuple Str Int Int)) (vec)))
     (for (j (range 0 ncol))
@@ -101,7 +101,7 @@
                   (push! out (tuple name dimids kind vsize 0))))))))
     out))
 
-(defn nc_write_var_data (out (Vec Int)) (df (Tuple (Vec Str) (Vec (Vec Str))))
+(defn nc_write_var_data (out (Vec Int)) (df DataFrame)
                          (j Int) (kind Int) (width Int) (nrow Int) (vsize Int) -> Unit
   (when (> nrow 0)
     (let ((cells (df_col df j))
@@ -126,7 +126,7 @@
       (while (< (- (len out) start) vsize)
         (bytes_push_u8! out 0)))))
 
-(defn nc_write_df (path Str) (df (Tuple (Vec Str) (Vec (Vec Str)))) -> Unit
+(defn nc_write_df (path Str) (df DataFrame) -> Unit
   (let ((nrow (df_nrow df))
         (ncol (df_ncol df)))
     (let ((cols (nc_analyze_df df)))

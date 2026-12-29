@@ -72,13 +72,13 @@
 (defn nlp_opt_str (o (Opt Str)) (default Str) -> Str
   (match o ((Some v) v) (None default)))
 
-(defn nlp_json_child (nodes (Vec (Tuple Str Str Str Int))) (idx Int) (k Int) -> Int
+(defn nlp_json_child (nodes (Vec JsonNode)) (idx Int) (k Int) -> Int
   (nlp_opt_int (json_child_at nodes idx k) -1))
 
-(defn nlp_json_obj_int (nodes (Vec (Tuple Str Str Str Int))) (parent Int) (key Str) (default Int) -> Int
+(defn nlp_json_obj_int (nodes (Vec JsonNode)) (parent Int) (key Str) (default Int) -> Int
   (let ((i (nlp_opt_int (json_get nodes parent key) -1)))
     (if (< i 0) default (nlp_opt_int (json_value_int nodes i) default))))
 
-(defn nlp_json_obj_str (nodes (Vec (Tuple Str Str Str Int))) (parent Int) (key Str) (default Str) -> Str
+(defn nlp_json_obj_str (nodes (Vec JsonNode)) (parent Int) (key Str) (default Str) -> Str
   (let ((i (nlp_opt_int (json_get nodes parent key) -1)))
     (if (< i 0) default (nlp_opt_str (json_value_str nodes i) default))))

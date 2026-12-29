@@ -7,7 +7,7 @@
 ; ---------------------------------------------------------------------
 ; Reports
 ; ---------------------------------------------------------------------
-(defn audit_field (doc (Vec (Tuple Str Str Str Int))) (parent Int) (field Str) -> Str
+(defn audit_field (doc (Vec JsonNode)) (parent Int) (field Str) -> Str
   (match (json_get doc parent field)
     ((Some idx) (json_text doc idx))
     (None "")))
