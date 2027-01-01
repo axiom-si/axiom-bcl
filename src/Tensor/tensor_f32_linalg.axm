@@ -180,6 +180,30 @@
                          (recur (+ d 1) (+ acc (* idx (at st d))))))))))
       (at (.values a) off))))
 
+; v2 mutation API: in-place element update via a validated flat offset.
+(defn tensor_f32_flat_offset (a F32Tensor) (indices (Vec Int)) -> Int
+  (let ((sa (.shape a))
+        (rank (len sa)))
+    (when (not (= (len indices) rank))
+      (trap E2013 "tensor_f32: index rank mismatch" rank (len indices)))
+    (let ((st (tensor_shape_strides sa)))
+      (loop ((d 0) (acc 0))
+        (if (= d rank)
+            acc
+            (let ((dim (at sa d))
+                  (raw (at indices d)))
+              (let ((idx (if (< raw 0) (+ raw dim) raw)))
+                (when (or (< idx 0) (>= idx dim))
+                  (trap E2017 "tensor_f32: index out of bounds" raw dim))
+                (recur (+ d 1) (+ acc (* idx (at st d)))))))))))
+
+(defn tensor_f32_set! (a F32Tensor) (indices (Vec Int)) (v F32) -> Unit
+  (set! (at (.values a) (tensor_f32_flat_offset a indices)) v))
+
+(defn tensor_f32_acc! (a F32Tensor) (indices (Vec Int)) (delta F32) -> Unit
+  (let ((off (tensor_f32_flat_offset a indices)))
+    (set! (at (.values a) off) (+ (at (.values a) off) delta))))
+
 (defn tensor_f32_concat (a F32Tensor) (b F32Tensor) (axis Int) -> F32Tensor
   (let ((sa (.shape a))
         (sb (.shape b))
