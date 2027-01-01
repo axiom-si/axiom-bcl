@@ -27,8 +27,8 @@
                         (i2 (+ (* (+ row1 (* pw 2)) co) c))
                         (i3 (+ (* (+ row1 (+ (* pw 2) 1)) co) c)))
                     (let ((ai (cnn_pool_argmax af i0 i1 i2 i3))
-                          (pi (+ (* (+ (* (+ (* nn hp) ph) wp) pw) co) c)))
-                      (set! (at da ai) (+ (at da ai) (at dp pi))))))))))
+                          (pidx (+ (* (+ (* (+ (* nn hp) ph) wp) pw) co) c)))
+                      (set! (at da ai) (+ (at da ai) (at dp pidx))))))))))
         (tensor_f64_new sa da)))))
 
 (defn cnn_relu_backward (a F64Tensor) (da F64Tensor) -> F64Tensor
