@@ -21,7 +21,7 @@
 
 (defn cuda_check (rc Int) -> Unit
   (when (not (= rc 0))
-    (panic (fmt "cuda: {}" (__cuda_error)))))
+    (trap E2017 (fmt "cuda: {}" (__cuda_error)))))
 
 (defn cuda_module -> Int
   (let ((m (at cuda_module_handle)))
@@ -29,6 +29,6 @@
         m
         (let ((compiled (__cuda_compile "axiom_tensor_ops.cu" (resource_text "cuda/tensor_ops"))))
           (when (= compiled 0)
-            (panic (fmt "cuda: {}" (__cuda_error))))
+            (trap E2017 (fmt "cuda: {}" (__cuda_error))))
           (set! (at cuda_module_handle) compiled)
           compiled))))

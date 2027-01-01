@@ -56,23 +56,23 @@
 (defn json_expect (cs (Vec Char)) (n Int) (i (Ref Int)) (expected Char) -> Unit
   (json_skip_ws cs n i)
   (if (>= (at i) n)
-      (panic "json: unexpected end of input")
+      (trap E2017 "json: unexpected end of input")
       (if (= (at cs (at i)) expected)
           (set! (at i) (+ (at i) 1))
-          (panic (fmt "json: expected '{}'" (str expected))))))
+          (trap E2017 (fmt "json: expected '{}'" (str expected))))))
 
 (defn json_hex_digit (code Int) -> Int
   (if (and (>= code 48) (<= code 57)) (- code 48)
       (if (and (>= code 65) (<= code 70)) (- code 55)
           (if (and (>= code 97) (<= code 102)) (- code 87)
-              (panic "json: invalid hex digit in \\u escape")))))
+              (trap E2017 "json: invalid hex digit in \\u escape")))))
 
 (defn json_hex4 (cs (Vec Char)) (n Int) (i (Ref Int)) -> Int
   (loop ((acc 0) (k 0))
     (if (= k 4)
         acc
         (if (>= (at i) n)
-            (panic "json: truncated \\u escape")
+            (trap E2017 "json: truncated \\u escape")
             (let ((code (ord (at cs (at i)))))
               (set! (at i) (+ (at i) 1))
               (recur (+ (* acc 16) (json_hex_digit code)) (+ k 1)))))))
@@ -97,7 +97,7 @@
 
 (defn json_parse_escape (cs (Vec Char)) (n Int) (i (Ref Int)) -> Str
   (if (>= (at i) n)
-      (panic "json: unterminated escape")
+      (trap E2017 "json: unterminated escape")
       (let ((escCode (ord (at cs (at i)))))
         (set! (at i) (+ (at i) 1))
         (if (= escCode 117)
@@ -109,27 +109,27 @@
                     (let ((lo (json_hex4 cs n i)))
                       (if (and (>= lo 56320) (<= lo 57343))
                           (str (chr (+ 65536 (* (- hi 55296) 1024) (- lo 56320))))
-                          (panic "json: invalid low surrogate"))))
+                          (trap E2017 "json: invalid low surrogate"))))
                   (if (and (>= hi 56320) (<= hi 57343))
-                      (panic "json: unexpected low surrogate")
+                      (trap E2017 "json: unexpected low surrogate")
                       (str (chr hi)))))
             (let ((decoded (json_escape_decoded escCode)))
               (if (= decoded "")
-                  (panic "json: invalid escape character")
+                  (trap E2017 "json: invalid escape character")
                   decoded))))))
 
 (defn json_parse_string (cs (Vec Char)) (n Int) (i (Ref Int)) -> Str
   (json_expect cs n i (chr 34))
   (loop ((out ""))
     (if (>= (at i) n)
-        (panic "json: unterminated string")
+        (trap E2017 "json: unterminated string")
         (let ((ch (at cs (at i)))
               (code (ord ch)))
           (set! (at i) (+ (at i) 1))
           (if (= code 34)
               out
               (if (< code 32)
-                  (panic "json: unescaped control character in string")
+                  (trap E2017 "json: unescaped control character in string")
                   (if (= code 92)
                       (recur (append out (json_parse_escape cs n i)))
                       (recur (append out (str ch))))))))))

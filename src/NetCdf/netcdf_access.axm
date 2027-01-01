@@ -10,7 +10,7 @@
 ; ---------------------------------------------------------------------
 (defn nc_dim_raw_len (dims (Vec NcDim)) (dimid Int) -> Int
   (if (or (< dimid 0) (>= dimid (len dims)))
-      (panic (fmt "netcdf: invalid dimension id {}" dimid))
+      (trap E2013 (fmt "netcdf: invalid dimension id {}" dimid))
       (.length (at dims dimid))))
 
 (defn nc_dim_len_resolved (dims (Vec NcDim)) (numrecs Int) (dimid Int) -> Int
@@ -31,7 +31,7 @@
         unl
         (loop ((i 0))
           (if (>= i (len vars))
-              (panic "netcdf: file contains no dimensioned variables")
+              (trap E2013 "netcdf: file contains no dimensioned variables")
               (let ((dimids (.dimids (at vars i))))
                 (if (> (len dimids) 0)
                     (at dimids 0)
@@ -99,7 +99,7 @@
 (defn nc_require_var (vars (Vec NcVar)) (name Str) -> NcVar
   (let ((idx (nc_find_var vars name)))
     (if (< idx 0)
-        (panic (fmt "netcdf: variable '{}' does not exist" name))
+        (trap E2017 (fmt "netcdf: variable '{}' does not exist" name))
         (at vars idx))))
 
 ; ---------------------------------------------------------------------
@@ -112,7 +112,7 @@
     ((= tp nc_type_int) (str (bytes_get_i32 b off)))
     ((= tp nc_type_float) (str (bytes_get_f32 b off)))
     ((= tp nc_type_double) (str (bytes_get_f64 b off)))
-    (else (panic (fmt "netcdf: nc_type {} is not numeric" tp)))))
+    (else (trap E2017 (fmt "netcdf: nc_type {} is not numeric" tp)))))
 
 (defn nc_elem_f64 (b (Vec Int)) (off Int) (tp Int) -> F64
   (cond
@@ -121,7 +121,7 @@
     ((= tp nc_type_int) (toF64 (bytes_get_i32 b off)))
     ((= tp nc_type_float) (toF64 (bytes_get_f32 b off)))
     ((= tp nc_type_double) (bytes_get_f64 b off))
-    (else (panic (fmt "netcdf: nc_type {} is not numeric" tp)))))
+    (else (trap E2017 (fmt "netcdf: nc_type {} is not numeric" tp)))))
 
 (defn nc_elem_int (b (Vec Int)) (off Int) (tp Int) -> Int
   (cond
@@ -130,7 +130,7 @@
     ((= tp nc_type_int) (bytes_get_i32 b off))
     ((= tp nc_type_float) (toInt (toF64 (bytes_get_f32 b off))))
     ((= tp nc_type_double) (toInt (bytes_get_f64 b off)))
-    (else (panic (fmt "netcdf: nc_type {} is not numeric" tp)))))
+    (else (trap E2017 (fmt "netcdf: nc_type {} is not numeric" tp)))))
 
 (defn nc_rtrim_space (s Str) -> Str
   (let ((cs (chars s)))
@@ -156,7 +156,7 @@
   (let ((v (nc_require_var vars name))
         (tp (.type v)))
     (when (= tp nc_type_char)
-      (panic (fmt "netcdf: variable '{}' is NC_CHAR, not numeric" name)))
+      (trap E2017 (fmt "netcdf: variable '{}' is NC_CHAR, not numeric" name)))
     (let ((count (nc_var_total_count dims numrecs v))
           (out (Vec F64) (vec)))
       (for (i (range 0 count))
@@ -168,7 +168,7 @@
   (let ((v (nc_require_var vars name))
         (tp (.type v)))
     (when (= tp nc_type_char)
-      (panic (fmt "netcdf: variable '{}' is NC_CHAR, not numeric" name)))
+      (trap E2017 (fmt "netcdf: variable '{}' is NC_CHAR, not numeric" name)))
     (let ((count (nc_var_total_count dims numrecs v))
           (out (Vec Int) (vec)))
       (for (i (range 0 count))

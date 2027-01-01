@@ -11,12 +11,12 @@
         (rows_copy (map (fn (row) (slice row 0 (len row))) rows)))
     (for (row rows_copy)
       (when (not (= (len row) ncol))
-        (panic (fmt "df_new: row length {} does not match column count {}" (len row) ncol))))
+        (trap E2017 (fmt "df_new: row length {} does not match column count {}" (len row) ncol))))
     (DataFrame (slice headers 0 (len headers)) rows_copy)))
 
 (defn df_from_table (table (Vec (Vec Str))) -> DataFrame
   (when (= (len table) 0)
-    (panic "df_from_table: table is empty (missing header row)"))
+    (trap E2018 "df_from_table: table is empty (missing header row)"))
   (df_new (at table 0) (csv_data_rows table)))
 
 (defn df_from_csv (path Str) -> DataFrame

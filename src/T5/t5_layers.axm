@@ -21,12 +21,12 @@
   -> F64Tensor
   (let ((sq (tensor_f64_shape q)) (sk (tensor_f64_shape k)) (sv (tensor_f64_shape v)) (sb (tensor_f64_shape rel_bias)))
     (when (or (not (= (len sq) 2)) (not (= (len sk) 2)) (not (= (len sv) 2)) (not (= (len sb) 2)))
-      (panic "t5_attention: q/k/v/bias must have rank 2"))
+      (trap E2013 "t5_attention: q/k/v/bias must have rank 2"))
     (let ((tq (at sq 0)) (tk (at sk 0)) (dim (at sq 1)))
       (when (or (not (= dim (at sk 1))) (not (= tk (at sv 0))) (not (= dim (at sv 1))) (not (= heads (at sb 0))) (not (= buckets (at sb 1))))
-        (panic "t5_attention: incompatible shapes"))
+        (trap E2013 "t5_attention: incompatible shapes"))
       (when (or (<= heads 0) (not (= (mod dim heads) 0)))
-        (panic "t5_attention: d_model must be divisible by heads"))
+        (trap E2017 "t5_attention: d_model must be divisible by heads"))
       (let ((dh (div dim heads)) (biasf (.values rel_bias)))
         (let ((qp (tensor_f64_matmul q wq)) (kp (tensor_f64_matmul k wk)) (vp (tensor_f64_matmul v wv)))
           (let ((combined (Vec F64) (vec (* tq dim) 0.0)))
@@ -59,7 +59,7 @@
 
 (defn t5_encoder_hidden (m T5Model) (ids (Vec Int)) -> F64Tensor
   (let ((n (len ids)))
-    (when (<= n 0) (panic "t5_encoder_hidden: input must contain at least one token"))
+    (when (<= n 0) (trap E2017 "t5_encoder_hidden: input must contain at least one token"))
     (let ((ps (.params m)) (dim (.d_model m)) (heads (.heads m)) (buckets (.num_buckets m)) (max_dist (.max_distance m)))
       (let ((x (transformer_scale_embedding (transformer_embedding (at ps 0) ids) (sqrt (toF64 dim)))))
         (let ((n1 (transformer_rms_norm x (at ps 6) 1.0e-6)))

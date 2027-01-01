@@ -35,7 +35,7 @@
 (defn shap_plot_check_size (name Str) (width F64) (height F64)
                             (minw F64) (minh F64) -> Unit
   (when (or (< width minw) (< height minh))
-    (panic (fmt "{}: canvas {}x{} is too small (minimum {}x{})"
+    (trap E2017 (fmt "{}: canvas {}x{} is too small (minimum {}x{})"
                 name width height minw minh))))
 
 (defn shap_plot_map (v F64) (lo F64) (hi F64) (left F64) (span F64) -> F64
@@ -89,7 +89,7 @@
   (let ((p (.num_features result))
         (mean_abs (shap_mean_abs_shap result output_index)))
     (when (!= (len feature_names) p)
-      (panic (fmt "shap_plot_bar_svg: feature_names length {} does not match p {}"
+      (trap E2017 (fmt "shap_plot_bar_svg: feature_names length {} does not match p {}"
                   (len feature_names) p)))
     (shap_plot_check_size "shap_plot_bar_svg" width height 240.0 140.0)
     (let ((g (gfx_new width height))
@@ -148,10 +148,10 @@
         (p (.num_features result))
         (mean_abs (shap_mean_abs_shap result output_index)))
     (when (!= (len x) (* n p))
-      (panic (fmt "shap_plot_beeswarm_svg: x length {} does not match n*p {}"
+      (trap E2017 (fmt "shap_plot_beeswarm_svg: x length {} does not match n*p {}"
                   (len x) (* n p))))
     (when (!= (len feature_names) p)
-      (panic (fmt "shap_plot_beeswarm_svg: feature_names length {} does not match p {}"
+      (trap E2017 (fmt "shap_plot_beeswarm_svg: feature_names length {} does not match p {}"
                   (len feature_names) p)))
     (shap_plot_check_size "shap_plot_beeswarm_svg" width height 280.0 160.0)
     (let ((g (gfx_new width height))
@@ -229,14 +229,14 @@
         (base_vec (.base_values result))
         (preds (.predictions result)))
     (when (or (< output_index 0) (>= output_index outputs))
-      (panic (fmt "shap_plot_waterfall_svg: output_index {} out of range" output_index)))
+      (trap E2017 (fmt "shap_plot_waterfall_svg: output_index {} out of range" output_index)))
     (when (or (< sample_index 0) (>= sample_index n))
-      (panic (fmt "shap_plot_waterfall_svg: sample_index {} out of range" sample_index)))
+      (trap E2017 (fmt "shap_plot_waterfall_svg: sample_index {} out of range" sample_index)))
     (when (!= (len x) (* n p))
-      (panic (fmt "shap_plot_waterfall_svg: x length {} does not match n*p {}"
+      (trap E2017 (fmt "shap_plot_waterfall_svg: x length {} does not match n*p {}"
                   (len x) (* n p))))
     (when (!= (len feature_names) p)
-      (panic (fmt "shap_plot_waterfall_svg: feature_names length {} does not match p {}"
+      (trap E2017 (fmt "shap_plot_waterfall_svg: feature_names length {} does not match p {}"
                   (len feature_names) p)))
     (shap_plot_check_size "shap_plot_waterfall_svg" width height 320.0 190.0)
     (let ((base_o (at base_vec output_index))
@@ -343,13 +343,13 @@
         (outputs (.num_outputs result))
         (p (.num_features result)))
     (when (or (< feature_index 0) (>= feature_index p))
-      (panic (fmt "shap_plot_dependence_svg: feature_index {} out of range" feature_index)))
+      (trap E2017 (fmt "shap_plot_dependence_svg: feature_index {} out of range" feature_index)))
     (shap_mean_abs_shap result output_index)
     (when (!= (len x) (* n p))
-      (panic (fmt "shap_plot_dependence_svg: x length {} does not match n*p {}"
+      (trap E2017 (fmt "shap_plot_dependence_svg: x length {} does not match n*p {}"
                   (len x) (* n p))))
     (when (!= (len feature_names) p)
-      (panic (fmt "shap_plot_dependence_svg: feature_names length {} does not match p {}"
+      (trap E2017 (fmt "shap_plot_dependence_svg: feature_names length {} does not match p {}"
                   (len feature_names) p)))
     (shap_plot_check_size "shap_plot_dependence_svg" width height 280.0 170.0)
     (let ((g (gfx_new width height))

@@ -13,7 +13,7 @@
 ; ---------------------------------------------------------------------
 (defn stats_t_pvalue_two_sided (t_stat F64) (df F64) -> F64
   (when (<= df 0.0)
-    (panic "stats_t_pvalue_two_sided: degrees of freedom must be positive"))
+    (trap E2017 "stats_t_pvalue_two_sided: degrees of freedom must be positive"))
   (let ((x (/ df (+ df (* t_stat t_stat)))))
     (stats_betai (* 0.5 df) 0.5 x)))
 
@@ -29,7 +29,7 @@
 (defn stats_t_test_one_sample (xs (Vec F64)) (mu0 F64) -> TTestResult
   (let ((n (len xs)))
     (when (< n 2)
-      (panic "stats_t_test_one_sample: at least 2 values are required"))
+      (trap E2017 "stats_t_test_one_sample: at least 2 values are required"))
     (let ((m (stats_mean xs))
           (v (stats_variance xs))
           (df (toF64 (- n 1)))
@@ -41,7 +41,7 @@
   (let ((n1 (len a))
         (n2 (len b)))
     (when (or (< n1 2) (< n2 2))
-      (panic "stats_t_test_student: each sample needs at least 2 values"))
+      (trap E2017 "stats_t_test_student: each sample needs at least 2 values"))
     (let ((m1 (stats_mean a))
           (m2 (stats_mean b))
           (v1 (stats_variance a))
@@ -59,7 +59,7 @@
   (let ((n1 (len a))
         (n2 (len b)))
     (when (or (< n1 2) (< n2 2))
-      (panic "stats_t_test_welch: each sample needs at least 2 values"))
+      (trap E2017 "stats_t_test_welch: each sample needs at least 2 values"))
     (let ((m1 (stats_mean a))
           (m2 (stats_mean b))
           (v1 (stats_variance a))
@@ -81,9 +81,9 @@
 (defn stats_t_test_paired (a (Vec F64)) (b (Vec F64)) -> TTestResult
   (let ((n (len a)))
     (when (< n 2)
-      (panic "stats_t_test_paired: at least 2 paired observations are required"))
+      (trap E2017 "stats_t_test_paired: at least 2 paired observations are required"))
     (when (!= n (len b))
-      (panic "stats_t_test_paired: paired samples must have equal length"))
+      (trap E2017 "stats_t_test_paired: paired samples must have equal length"))
     (let ((diffs (for_collect (i (range 0 n))
                    (- (at a i) (at b i)))))
       (stats_t_test_one_sample diffs 0.0))))

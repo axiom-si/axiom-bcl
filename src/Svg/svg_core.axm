@@ -47,15 +47,15 @@
 (defn svg_parse_length (s Str) -> F64
   (let ((t (trim s)))
     (when (= t "")
-      (panic "svg_parse_length: empty length"))
+      (trap E2019 "svg_parse_length: empty length"))
     (let ((core (if (ends_with? t "px") (trim (slice t 0 (- (len t) 2))) t)))
       (match (parse_f64 core)
         ((Some v) v)
-        (None (panic (fmt "svg_parse_length: invalid number '{}'" s)))))))
+        (None (trap E2019 (fmt "svg_parse_length: invalid number '{}'" s)))))))
 
 (defn svg_number (v F64) -> Str
   (when (or (nan? v) (= v inf) (= v (- 0.0 inf)))
-    (panic "svg_number: non-finite numeric attribute"))
+    (trap E2017 "svg_number: non-finite numeric attribute"))
   (if (> (abs v) 1.0e12)
       (str v)
       (let ((scaled (round (* v 1000000.0))))
@@ -104,7 +104,7 @@
 (defn svg_root (nodes (Vec XmlNode)) -> Int
   (let ((r (svg_try_root nodes)))
     (if (< r 0)
-        (panic "svg_root: document has no <svg> root element")
+        (trap E2017 "svg_root: document has no <svg> root element")
         r)))
 
 (defn svg_is_svg (nodes (Vec XmlNode)) -> Bool
@@ -163,12 +163,12 @@
   (let ((vb (svg_attr nodes root "viewBox"))
         (toks (svg_split_tokens vb)))
     (when (not (= (len toks) 4))
-      (panic (fmt "svg_viewbox_tokens: viewBox '{}' must have 4 numbers" vb)))
+      (trap E2017 (fmt "svg_viewbox_tokens: viewBox '{}' must have 4 numbers" vb)))
     (let ((out (Vec F64) (vec 4 0.0)))
       (for (k (range 0 4))
         (match (parse_f64 (trim (at toks k)))
           ((Some v) (set! (at out k) v))
-          (None (panic (fmt "svg_viewbox_tokens: invalid viewBox number '{}'"
+          (None (trap E2017 (fmt "svg_viewbox_tokens: invalid viewBox number '{}'"
                             (at toks k))))))
       out)))
 
@@ -180,7 +180,7 @@
           (let ((vb (svg_attr nodes root "viewBox")))
             (if (!= (trim vb) "")
                 (at (svg_viewbox_tokens nodes root) 2)
-                (panic "svg_width: root <svg> has neither width nor viewBox")))))))
+                (trap E2017 "svg_width: root <svg> has neither width nor viewBox")))))))
 
 (defn svg_height (nodes (Vec XmlNode)) -> F64
   (let ((root (svg_root nodes)))
@@ -190,7 +190,7 @@
           (let ((vb (svg_attr nodes root "viewBox")))
             (if (!= (trim vb) "")
                 (at (svg_viewbox_tokens nodes root) 3)
-                (panic "svg_height: root <svg> has neither height nor viewBox")))))))
+                (trap E2017 "svg_height: root <svg> has neither height nor viewBox")))))))
 
 (defn svg_view_box (nodes (Vec XmlNode)) -> (Vec F64)
   (let ((root (svg_root nodes)))
@@ -200,7 +200,7 @@
           (let ((w (svg_attr nodes root "width"))
                 (h (svg_attr nodes root "height")))
             (when (or (= (trim w) "") (= (trim h) ""))
-              (panic "svg_view_box: root <svg> has neither viewBox nor width/height"))
+              (trap E2017 "svg_view_box: root <svg> has neither viewBox nor width/height"))
             (let ((out (Vec F64) (vec 4 0.0)))
               (set! (at out 2) (svg_parse_length w))
               (set! (at out 3) (svg_parse_length h))
@@ -209,7 +209,7 @@
 (defn svg_parse (text Str) -> (Vec XmlNode)
   (let ((nodes (xml_parse text)))
     (when (not (svg_is_svg nodes))
-      (panic "svg_parse: XML document root element must be <svg>"))
+      (trap E2019 "svg_parse: XML document root element must be <svg>"))
     nodes))
 
 (defn svg_load (path Str) -> (Vec XmlNode)
@@ -217,12 +217,12 @@
 
 (defn svg_serialize (nodes (Vec XmlNode)) -> Str
   (when (not (svg_is_svg nodes))
-    (panic "svg_serialize: document has no <svg> root element"))
+    (trap E2017 "svg_serialize: document has no <svg> root element"))
   (xml_document (xml_serialize nodes)))
 
 (defn svg_write_file (path Str) (nodes (Vec XmlNode)) -> Unit
   (when (= path "")
-    (panic "svg_write_file: path must be non-empty"))
+    (trap E2017 "svg_write_file: path must be non-empty"))
   (write_file path (svg_serialize nodes)))
 
 ; ---------------------------------------------------------------------
@@ -230,7 +230,7 @@
 ; ---------------------------------------------------------------------
 (defn svg_attrs_join (keys (Vec Str)) (values (Vec Str)) -> Str
   (when (!= (len keys) (len values))
-    (panic "svg_attrs_join: key/value length mismatch"))
+    (trap E2017 "svg_attrs_join: key/value length mismatch"))
   (let ((parts (Vec Str) (vec)))
     (for (k (range 0 (len keys)))
       (push! parts
@@ -241,7 +241,7 @@
 (defn svg_append_element (nodes (Vec XmlNode)) (parent Int)
                          (tagName Str) (attrsStr Str) -> Int
   (when (= tagName "")
-    (panic "svg_append_element: tag name must be non-empty"))
+    (trap E2017 "svg_append_element: tag name must be non-empty"))
   (let ((idx (xml_node_count nodes)))
     (push! nodes (XmlNode "element" tagName "" attrsStr parent))
     idx))
@@ -310,7 +310,7 @@
 ; ---------------------------------------------------------------------
 (defn svg_new (width F64) (height F64) -> (Vec XmlNode)
   (when (or (<= width 0.0) (<= height 0.0))
-    (panic "svg_new: width and height must be positive"))
+    (trap E2017 "svg_new: width and height must be positive"))
   (let ((nodes (Vec XmlNode) (vec)))
     (push! nodes (XmlNode "document" "" "" "" -1))
     (let ((keys (Vec Str) (vec))
@@ -324,7 +324,7 @@
 
 (defn svg_points_string (points (Vec F64)) -> Str
   (when (!= (mod (len points) 2) 0)
-    (panic "svg_points_string: points length must be even (x y pairs)"))
+    (trap E2017 "svg_points_string: points length must be even (x y pairs)"))
   (let ((parts (Vec Str) (vec)))
     (for (k (range 0 (div (len points) 2)))
       (push! parts (fmt "{} {}" (svg_number (at points (* 2 k))) (svg_number (at points (+ (* 2 k) 1))))))

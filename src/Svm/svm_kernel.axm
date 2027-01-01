@@ -59,17 +59,17 @@
 
 (defn svm_validate_kernel (kernel Int) (gamma F64) -> Unit
   (when (or (< kernel 0) (> kernel 1))
-    (panic "svm: kernel must be 0 (linear) or 1 (rbf)"))
+    (trap E2017 "svm: kernel must be 0 (linear) or 1 (rbf)"))
   (when (and (= kernel 1) (<= gamma 0.0))
-    (panic "svm: gamma must be positive for RBF kernel")))
+    (trap E2017 "svm: gamma must be positive for RBF kernel")))
 
 ; Full kernel matrix [n x n] row-major.
 (defn svm_kernel_matrix (x (Vec F64)) (n Int) (p Int) (kernel Int) (gamma F64)
       -> (Vec F64)
   (when (or (< n 1) (< p 1))
-    (panic "svm_kernel_matrix: n and p must be positive"))
+    (trap E2017 "svm_kernel_matrix: n and p must be positive"))
   (when (not (= (len x) (* n p)))
-    (panic (fmt "svm_kernel_matrix: x length {} does not match n*p {}" (len x) (* n p))))
+    (trap E2017 (fmt "svm_kernel_matrix: x length {} does not match n*p {}" (len x) (* n p))))
   (svm_validate_kernel kernel gamma)
   (let ((kmat (Vec F64) (vec (* n n) 0.0)))
     (for (i (range 0 n))

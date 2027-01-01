@@ -6,7 +6,7 @@
 (defn transformer_feed_forward (x F64Tensor) (w1 F64Tensor) (b1 F64Tensor) (w2 F64Tensor) (b2 F64Tensor) (activation Int)
   -> F64Tensor
   (when (or (< activation 0) (> activation 2))
-    (panic "transformer_feed_forward: activation must be 0 (relu), 1 (gelu) or 2 (tanh)"))
+    (trap E2017 "transformer_feed_forward: activation must be 0 (relu), 1 (gelu) or 2 (tanh)"))
   (let ((z (tensor_f64_add (tensor_f64_matmul x w1) b1)))
     (let ((h (if (= activation 0) (tensor_f64_relu z)
                  (if (= activation 1) (transformer_gelu z) (tensor_f64_tanh z)))))

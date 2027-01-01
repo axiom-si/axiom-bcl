@@ -31,9 +31,9 @@
 (defn nmf_require_nonneg (v (Vec F64)) (m Int) (n Int) -> Unit
   (for (i (range 0 (len v)))
     (when (< (at v i) 0.0)
-      (panic "nmf: input matrix must be non-negative")))
+      (trap E2017 "nmf: input matrix must be non-negative")))
   (when (not (= (len v) (* m n)))
-    (panic (fmt "nmf: input length {} does not match m*n {}" (len v) (* m n)))))
+    (trap E2017 (fmt "nmf: input length {} does not match m*n {}" (len v) (* m n)))))
 
 (defn nmf_init_flat (v (Vec F64)) (m Int) (n Int) (k Int) (seed Int)
       -> NmfInit
@@ -82,9 +82,9 @@
 
 (defn nmf_reconstruct_flat (w (Vec F64)) (h (Vec F64)) (m Int) (n Int) (k Int) -> (Vec F64)
   (when (not (= (len w) (* m k)))
-    (panic (fmt "nmf_reconstruct: W length {} does not match m*k {}" (len w) (* m k))))
+    (trap E2017 (fmt "nmf_reconstruct: W length {} does not match m*k {}" (len w) (* m k))))
   (when (not (= (len h) (* k n)))
-    (panic (fmt "nmf_reconstruct: H length {} does not match k*n {}" (len h) (* k n))))
+    (trap E2017 (fmt "nmf_reconstruct: H length {} does not match k*n {}" (len h) (* k n))))
   (let ((out (Vec F64) (vec (* m n) 0.0)))
     (for (i (range 0 m))
       (for (j (range 0 n))

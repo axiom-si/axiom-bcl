@@ -50,9 +50,9 @@
 ; ---------------------------------------------------------------------
 (defn mlp_model_init (in_dim Int) (hidden_dim Int) (out_dim Int) (hidden_act Int) (seed Int) -> MlpModel
   (when (or (<= in_dim 0) (<= hidden_dim 0) (<= out_dim 0))
-    (panic "mlp_model_init: dimensions must be positive"))
+    (trap E2013 "mlp_model_init: dimensions must be positive"))
   (when (or (< hidden_act 0) (> hidden_act 1))
-    (panic "mlp_model_init: hidden_act must be 0 (tanh) or 1 (sigmoid)"))
+    (trap E2017 "mlp_model_init: hidden_act must be 0 (tanh) or 1 (sigmoid)"))
   (let ((lim1 (sqrt (/ 6.0 (toF64 (+ in_dim hidden_dim)))))
         (lim2 (sqrt (/ 6.0 (toF64 (+ hidden_dim out_dim)))))
         (w1_flat (Vec F64) (vec))

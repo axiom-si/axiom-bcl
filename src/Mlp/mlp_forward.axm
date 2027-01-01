@@ -7,9 +7,9 @@
   -> MlpCache
   (let ((sx (tensor_f64_shape x)))
     (when (not (= (len sx) 2))
-      (panic "mlp_forward: x must have rank 2 [batch, in_dim]"))
+      (trap E2013 "mlp_forward: x must have rank 2 [batch, in_dim]"))
     (when (= (at sx 0) 0)
-      (panic "mlp_forward: batch must be non-empty"))
+      (trap E2017 "mlp_forward: batch must be non-empty"))
     (let ((w1 (mlp_w1 model))
           (b1 (mlp_b1 model))
           (w2 (mlp_w2 model))
@@ -32,13 +32,13 @@
 ; ---------------------------------------------------------------------
 (defn mlp_one_hot (labels (Vec Int)) (classes Int) -> F64Tensor
   (when (< classes 1)
-    (panic "mlp_one_hot: classes must be positive"))
+    (trap E2017 "mlp_one_hot: classes must be positive"))
   (let ((n (len labels))
         (flat (Vec F64) (vec)))
     (for (i (range 0 n))
       (let ((lbl (at labels i)))
         (when (or (< lbl 0) (>= lbl classes))
-          (panic "mlp_one_hot: label out of range"))
+          (trap E2017 "mlp_one_hot: label out of range"))
         (for (c (range 0 classes))
           (push! flat (if (= c lbl) 1.0 0.0)))))
     (tensor_f64_new [n classes] flat)))

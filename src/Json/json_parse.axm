@@ -29,8 +29,8 @@
                    (and (= (at raw 0) (chr 45)) (> (len raw) 1) (json_is_digit (ord (at raw 1))))))
           (match (parse_f64 text)
             ((Some _v) (json_append nodes "number" text key parent))
-            (None (panic "json: invalid number literal")))
-          (panic "json: invalid number literal")))))
+            (None (trap E2017 "json: invalid number literal")))
+          (trap E2017 "json: invalid number literal")))))
 
 ; ---------------------------------------------------------------------
 ; Recursive-descent value parser
@@ -45,12 +45,12 @@
           (let ((_c (json_parse_value cs n i nodes idx "")))
             (json_skip_ws cs n i)
             (if (>= (at i) n)
-                (panic "json: unterminated array")
+                (trap E2017 "json: unterminated array")
                 (if (= (at cs (at i)) (chr 44))
                     (let () (set! (at i) (+ (at i) 1)) (recur))
                     (if (= (at cs (at i)) (chr 93))
                         (let () (set! (at i) (+ (at i) 1)) idx)
-                        (panic "json: expected ',' or ']' in array")))))))))
+                        (trap E2017 "json: expected ',' or ']' in array")))))))))
 
 (defn json_parse_object (cs (Vec Char)) (n Int) (i (Ref Int)) (nodes (Vec JsonNode)) (parent Int) (key Str) -> Int
   (json_expect cs n i (chr 123))
@@ -64,12 +64,12 @@
             (let ((_c (json_parse_value cs n i nodes idx memberKey)))
               (json_skip_ws cs n i)
               (if (>= (at i) n)
-                  (panic "json: unterminated object")
+                  (trap E2017 "json: unterminated object")
                   (if (= (at cs (at i)) (chr 44))
                       (let () (set! (at i) (+ (at i) 1)) (recur))
                       (if (= (at cs (at i)) (chr 125))
                           (let () (set! (at i) (+ (at i) 1)) idx)
-                          (panic "json: expected ',' or '}' in object"))))))))))
+                          (trap E2017 "json: expected ',' or '}' in object"))))))))))
 
 (defn json_parse_literal (cs (Vec Char)) (n Int) (i (Ref Int)) (nodes (Vec JsonNode)) (parent Int) (key Str) (word Str) (kind Str) -> Int
   (let ((wcs (chars word))
@@ -81,12 +81,12 @@
             (json_append nodes kind word key parent))
           (if (and (< (+ (at i) k) n) (= (at cs (+ (at i) k)) (at wcs k)))
               (recur (+ k 1))
-              (panic (fmt "json: invalid literal, expected '{}'" word)))))))
+              (trap E2017 (fmt "json: invalid literal, expected '{}'" word)))))))
 
 (defn json_parse_value (cs (Vec Char)) (n Int) (i (Ref Int)) (nodes (Vec JsonNode)) (parent Int) (key Str) -> Int
   (json_skip_ws cs n i)
   (if (>= (at i) n)
-      (panic "json: unexpected end of input")
+      (trap E2017 "json: unexpected end of input")
       (let ((code (ord (at cs (at i)))))
         (if (= code 123)
             (json_parse_object cs n i nodes parent key)
@@ -102,7 +102,7 @@
                                 (json_parse_literal cs n i nodes parent key "null" "null")
                                 (if (or (= code 45) (json_is_digit code))
                                     (json_parse_number cs n i nodes parent key)
-                                    (panic "json: unexpected character")))))))))))
+                                    (trap E2017 "json: unexpected character")))))))))))
 
 (defn json_parse (text Str) -> (Vec JsonNode)
   (let ((cs (chars text))
@@ -113,4 +113,4 @@
       (json_skip_ws cs n i)
       (if (= (at i) n)
           nodes
-          (panic "json: trailing characters after root value")))))
+          (trap E2017 "json: trailing characters after root value")))))

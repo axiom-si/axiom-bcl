@@ -8,7 +8,7 @@
 ; ---------------------------------------------------------------------
 (defn gnn_relu_backward (h F64Tensor) (dh F64Tensor) -> F64Tensor
   (let ((sh (tensor_f64_shape h)) (sdh (tensor_f64_shape dh)))
-    (when (not (= sh sdh)) (panic "gnn_relu_backward: shape mismatch"))
+    (when (not (= sh sdh)) (trap E2013 "gnn_relu_backward: shape mismatch"))
     (let ((hf (.values h)) (dhf (.values dh)) (size (tensor_f64_size h)) (dz (Vec F64) (vec)))
       (for (i (range 0 size))
         (push! dz (if (> (at hf i) 0.0) (at dhf i) 0.0)))
@@ -22,7 +22,7 @@
       (let ((ax (.ax cache)) (h1 (.h1 cache)) (ah (.ah cache)) (probs (.probs cache)))
         (let ((sp (tensor_f64_shape probs)) (sy (tensor_f64_shape y)))
           (when (or (not (= (len sy) 2)) (not (= (at sy 0) (at sp 0))) (not (= (at sy 1) (at sp 1))))
-            (panic "gnn_train_step: target shape must be [nodes, classes]"))
+            (trap E2013 "gnn_train_step: target shape must be [nodes, classes]"))
           (let ((n (at sp 0)) (classes (at sp 1)))
             (let ((msum (gnn_mask_sum mask n)))
               (let ((scale (tensor_f64_div (tensor_f64_new [n 1] mask) (tensor_f64_scalar msum))))
@@ -40,6 +40,6 @@
 (defn gnn_fit (m GnnModel)
                 (adj_norm F64Tensor) (x F64Tensor) (y F64Tensor) (mask (Vec F64)) (epochs Int) (lr F64)
   -> GnnModel
-  (when (< epochs 0) (panic "gnn_fit: epochs must be non-negative"))
+  (when (< epochs 0) (trap E2017 "gnn_fit: epochs must be non-negative"))
   (loop ((e 0) (cur m))
     (if (= e epochs) cur (recur (+ e 1) (gnn_train_step cur adj_norm x y mask lr)))))

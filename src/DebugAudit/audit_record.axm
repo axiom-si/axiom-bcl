@@ -56,7 +56,7 @@
   (let ((message (audit_failure_of expr msg)))
     (audit_add_record "Assertion" "wrn" expr message sourceFile line member 0.0 false)
     (if (or throwNow (at audit_throw_on_failure))
-        (panic message)
+        (trap E2017 message)
         false)))
 
 (defn audit_capture_str (name Str) (value Str) -> Unit

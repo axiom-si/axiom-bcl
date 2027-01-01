@@ -28,7 +28,7 @@
               (let ()
                 (set! (at m (at keys i)) (at values i))
                 (recur (+ i 1))))))
-      (panic "audit_snapshot: keys/values length mismatch")))
+      (trap E2017 "audit_snapshot: keys/values length mismatch")))
 
 ; ---------------------------------------------------------------------
 ; Conditional checks and assertions

@@ -50,20 +50,20 @@
 
 (defn img_require_u8 (v Int) (what Str) -> Int
   (when (or (< v 0) (> v 255))
-    (panic (fmt "image: {} value {} is outside byte range 0..255" what v)))
+    (trap E2017 (fmt "image: {} value {} is outside byte range 0..255" what v)))
   v)
 
 (defn img_new (width Int) (height Int) -> Image
   (when (or (< width 1) (< height 1))
-    (panic "image: width and height must be positive"))
+    (trap E2017 "image: width and height must be positive"))
   (let ((pixels (Vec Int) (vec (* width height 3) 0)))
     (Image width height pixels)))
 
 (defn img_from_pixels (width Int) (height Int) (pixels (Vec Int)) -> Image
   (when (or (< width 1) (< height 1))
-    (panic "image: width and height must be positive"))
+    (trap E2017 "image: width and height must be positive"))
   (when (not (= (len pixels) (* width height 3)))
-    (panic (fmt "image: pixel buffer length {} does not match width*height*3 {}" (len pixels) (* width height 3))))
+    (trap E2017 (fmt "image: pixel buffer length {} does not match width*height*3 {}" (len pixels) (* width height 3))))
   (let ((out (Vec Int) (vec (* width height 3) 0)))
     (for (i (range 0 (len pixels)))
       (set! (at out i) (img_require_u8 (at pixels i) "pixel")))
@@ -86,7 +86,7 @@
   (let ((w (img_width img))
         (h (img_height img)))
     (when (or (< x 0) (>= x w) (< y 0) (>= y h))
-      (panic (fmt "image: pixel ({}, {}) out of bounds ({}x{})" x y w h)))
+      (trap E2017 (fmt "image: pixel ({}, {}) out of bounds ({}x{})" x y w h)))
     (let ((p (.pixels img))
           (base (* (+ (* y w) x) 3)))
       (Rgb (at p base) (at p (+ base 1)) (at p (+ base 2))))))
@@ -95,7 +95,7 @@
   (let ((w (img_width img))
         (h (img_height img)))
     (when (or (< x 0) (>= x w) (< y 0) (>= y h))
-      (panic (fmt "image: pixel ({}, {}) out of bounds ({}x{})" x y w h)))
+      (trap E2017 (fmt "image: pixel ({}, {}) out of bounds ({}x{})" x y w h)))
     (let ((p (.pixels img))
           (base (* (+ (* y w) x) 3)))
       (set! (at p base) (img_require_u8 r "red"))

@@ -74,5 +74,5 @@
 
 (defn cli_require (cli (Map Str Str)) (name Str) -> Str
   (if (not (cli_has cli name))
-      (panic (fmt "missing the required argument({}) inside your commandline input!" name))
+      (trap E2018 (fmt "missing the required argument({}) inside your commandline input!" name))
       (cli_get cli name)))

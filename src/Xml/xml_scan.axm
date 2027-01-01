@@ -66,7 +66,7 @@
     (let ((start (at i)))
       (loop ()
         (if (>= (at i) n)
-            (panic "xml: unterminated quoted attribute")
+            (trap E2017 "xml: unterminated quoted attribute")
             (if (= (at cs (at i)) q)
                 (let ((raw (xml_chars_to_str cs start (at i))))
                   (set! (at i) (+ (at i) 1))
@@ -87,13 +87,13 @@
 (defn xml_expect_literal (cs (Vec Char)) (n Int) (i (Ref Int)) (marker Str) -> Unit
   (if (xml_matches cs n i marker)
       (set! (at i) (+ (at i) (len marker)))
-      (panic (fmt "xml: expected '{}'" marker))))
+      (trap E2017 (fmt "xml: expected '{}'" marker))))
 
 (defn xml_read_until (cs (Vec Char)) (n Int) (i (Ref Int)) (marker Str) -> Str
   (let ((start (at i)))
     (loop ()
       (if (>= (at i) n)
-          (panic (fmt "xml: unterminated '{}' section" marker))
+          (trap E2017 (fmt "xml: unterminated '{}' section" marker))
           (if (xml_matches cs n i marker)
               (let ((content (xml_chars_to_str cs start (at i))))
                 (set! (at i) (+ (at i) (len marker)))

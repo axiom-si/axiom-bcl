@@ -5,11 +5,11 @@
 
 (defn snn_cross_entropy (probs F64Tensor) (y F64Tensor) -> F64
   (let ((sp (tensor_f64_shape probs)) (sy (tensor_f64_shape y)))
-    (when (or (not (= (len sp) 2)) (not (= (len sy) 2))) (panic "snn_cross_entropy: rank must be 2"))
+    (when (or (not (= (len sp) 2)) (not (= (len sy) 2))) (trap E2013 "snn_cross_entropy: rank must be 2"))
     (when (or (not (= (at sp 0) (at sy 0))) (not (= (at sp 1) (at sy 1))))
-      (panic "snn_cross_entropy: shape mismatch"))
+      (trap E2013 "snn_cross_entropy: shape mismatch"))
     (let ((n (at sp 0)))
-      (when (< n 1) (panic "snn_cross_entropy: batch must be non-empty"))
+      (when (< n 1) (trap E2017 "snn_cross_entropy: batch must be non-empty"))
       (let ((eps (tensor_f64_full sp 1.0e-12)))
         (let ((logp (tensor_f64_log (tensor_f64_maximum probs eps))))
           (/ (- (tensor_f64_item (tensor_f64_reduce_sum (tensor_f64_mul y logp)))) (toF64 n)))))))
@@ -35,7 +35,7 @@
 (defn snn_accuracy (m SnnModel)
                      (x F64Tensor) (labels (Vec Int)) -> F64
   (let ((pred (snn_predict m x)) (n (len labels)))
-    (when (or (= n 0) (not (= n (len pred)))) (panic "snn_accuracy: label length mismatch"))
+    (when (or (= n 0) (not (= n (len pred)))) (trap E2017 "snn_accuracy: label length mismatch"))
     (/ (toF64 (loop ((i 0) (c 0))
                  (if (= i n) c (recur (+ i 1) (if (= (at pred i) (at labels i)) (+ c 1) c)))))
        (toF64 n))))

@@ -22,7 +22,7 @@
 (defn tensor_f16_item (a F16Tensor) -> U16
   (let ((d (.bits a)))
     (when (not (= (len d) 1))
-      (panic "tensor_f16_item: tensor must contain exactly one element"))
+      (trap E2017 "tensor_f16_item: tensor must contain exactly one element"))
     (at d 0)))
 
 (defn tensor_f16_to_f64 (a F16Tensor) -> F64Tensor

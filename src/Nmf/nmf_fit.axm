@@ -26,11 +26,11 @@
                     (max_iters Int) (tol F64) (seed Int)
       -> NmfResult
   (when (or (< m 1) (< n 1) (< k 1))
-    (panic "nmf_fit: m, n and k must be positive"))
+    (trap E2017 "nmf_fit: m, n and k must be positive"))
   (when (< max_iters 1)
-    (panic "nmf_fit: max_iters must be >= 1"))
+    (trap E2017 "nmf_fit: max_iters must be >= 1"))
   (when (not (= (len v) (* m n)))
-    (panic (fmt "nmf_fit: input length {} does not match m*n {}" (len v) (* m n))))
+    (trap E2017 (fmt "nmf_fit: input length {} does not match m*n {}" (len v) (* m n))))
   (nmf_require_nonneg v m n)
   (let ((init (nmf_init_flat v m n k seed)))
     (let ((w0 (.w init))
@@ -127,7 +127,7 @@
       -> NmfTensorResult
   (let ((sv (tensor_f64_shape v)))
     (when (not (= (len sv) 2))
-      (panic "nmf_fit_tensor: v must have rank 2 [m n]"))
+      (trap E2013 "nmf_fit_tensor: v must have rank 2 [m n]"))
     (let ((m (at sv 0))
           (n (at sv 1)))
       (let ((r (nmf_fit_flat (tensor_f64_to_vec v) m n k max_iters tol seed)))

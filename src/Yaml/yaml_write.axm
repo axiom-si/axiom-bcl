@@ -69,7 +69,7 @@
                     (push! lines (append (yaml_quote (at keys k)) (append ":\n" (yaml_indent_block value))))
                     (push! lines (append (yaml_quote (at keys k)) (append ": " value))))
                 (recur (+ k 1))))))
-      (panic "yaml_object: key/value length mismatch")))
+      (trap E2017 "yaml_object: key/value length mismatch")))
 
 (defn yaml_object_from_pairs (pairs (Vec (Tuple Str Str))) -> Str
   (let ((keys (Vec Str) (vec))

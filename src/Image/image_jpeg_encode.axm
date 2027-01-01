@@ -133,7 +133,7 @@
 
 (defn img_jpeg_bytes_quality (img Image) (quality Int) -> (Vec Int)
   (when (or (< quality 1) (> quality 100))
-    (panic "jpeg: quality must be in [1, 100]"))
+    (trap E2017 "jpeg: quality must be in [1, 100]"))
   (let ((w (img_width img))
         (h (img_height img))
         (pixels (.pixels img)))

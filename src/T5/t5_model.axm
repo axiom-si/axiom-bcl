@@ -48,9 +48,9 @@
 (defn t5_model_init (vocab_size Int) (d_model Int) (d_ff Int) (heads Int) (max_len Int) (num_buckets Int) (max_distance Int) (seed Int)
   -> T5Model
   (when (or (<= vocab_size 0) (<= d_model 0) (<= d_ff 0) (<= heads 0) (<= max_len 0) (<= num_buckets 1) (<= max_distance 1))
-    (panic "t5_model_init: dimensions must be positive (num_buckets/max_distance > 1)"))
+    (trap E2013 "t5_model_init: dimensions must be positive (num_buckets/max_distance > 1)"))
   (when (not (= (mod d_model heads) 0))
-    (panic "t5_model_init: d_model must be divisible by heads"))
+    (trap E2017 "t5_model_init: d_model must be divisible by heads"))
   (let ((le (sqrt (/ 6.0 (toF64 (+ vocab_size d_model)))))
         (la (sqrt (/ 6.0 (toF64 (+ d_model d_model)))))
         (lf (sqrt (/ 6.0 (toF64 (+ d_model d_ff)))))

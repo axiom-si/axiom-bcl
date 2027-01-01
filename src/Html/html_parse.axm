@@ -89,7 +89,7 @@
       (html_skip_ws cs n i)
       (if (and (< (at i) n) (= (at cs (at i)) (chr 62)))
           (set! (at i) (+ (at i) 1))
-          (panic "html: expected '>' in closing tag"))
+          (trap E2017 "html: expected '>' in closing tag"))
       (loop ()
         (if (<= (len stack) 1)
             ()
@@ -104,7 +104,7 @@
     (set! (at i) (+ (at i) 1))
     (let ((tagName (html_lower (html_read_name cs n i))))
       (if (= tagName "")
-          (panic "html: expected tag name after '<'")
+          (trap E2017 "html: expected tag name after '<'")
           (let ((attrStr (html_parse_attrs cs n i))
                 (selfClose (and (< (at i) n) (= (at cs (at i)) (chr 47)))))
             (if (and (< (at i) n) (or (= (at cs (at i)) (chr 62)) (= (at cs (at i)) (chr 47))))
@@ -115,7 +115,7 @@
                     (if (or selfClose (html_is_void tagName))
                         ()
                         (push! stack idx))))
-                (panic "html: expected '>' in opening tag")))))))
+                (trap E2017 "html: expected '>' in opening tag")))))))
 
 (defn html_parse_dispatch (cs (Vec Char)) (n Int) (i (Ref Int))
                           (nodes (Vec HtmlNode)) (stack (Vec Int)) -> Unit

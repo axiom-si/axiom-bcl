@@ -66,7 +66,7 @@
     (let ((start (at i)))
       (loop ()
         (if (>= (at i) n)
-            (panic "html: unterminated quoted attribute")
+            (trap E2017 "html: unterminated quoted attribute")
             (if (= (at cs (at i)) q)
                 (let ((raw (html_chars_to_str cs start (at i))))
                   (set! (at i) (+ (at i) 1))
@@ -87,13 +87,13 @@
 (defn html_expect_literal (cs (Vec Char)) (n Int) (i (Ref Int)) (marker Str) -> Unit
   (if (html_matches cs n i marker)
       (set! (at i) (+ (at i) (len marker)))
-      (panic (fmt "html: expected '{}'" marker))))
+      (trap E2017 (fmt "html: expected '{}'" marker))))
 
 (defn html_read_until (cs (Vec Char)) (n Int) (i (Ref Int)) (marker Str) -> Str
   (let ((start (at i)))
     (loop ()
       (if (>= (at i) n)
-          (panic (fmt "html: unterminated '{}' section" marker))
+          (trap E2017 (fmt "html: unterminated '{}' section" marker))
           (if (html_matches cs n i marker)
               (let ((content (html_chars_to_str cs start (at i))))
                 (set! (at i) (+ (at i) (len marker)))

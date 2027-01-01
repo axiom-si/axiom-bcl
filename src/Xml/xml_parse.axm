@@ -46,11 +46,11 @@
       (xml_skip_ws cs n i)
       (if (and (< (at i) n) (= (at cs (at i)) (chr 62)))
           (set! (at i) (+ (at i) 1))
-          (panic "xml: expected '>' in closing tag"))
+          (trap E2017 "xml: expected '>' in closing tag"))
       (let ((topIdx (at stack (- (len stack) 1))))
         (if (or (<= (len stack) 1)
                 (not (= closeName (.name (at nodes topIdx)))))
-            (panic (fmt "xml: mismatched closing tag '{}'" closeName))
+            (trap E2017 (fmt "xml: mismatched closing tag '{}'" closeName))
             (let () (pop! stack) ()))))))
 
 (defn xml_parse_open (cs (Vec Char)) (n Int) (i (Ref Int))
@@ -59,7 +59,7 @@
     (set! (at i) (+ (at i) 1))
     (let ((tagName (xml_read_name cs n i)))
       (if (= tagName "")
-          (panic "xml: expected tag name after '<'")
+          (trap E2017 "xml: expected tag name after '<'")
           (let ((attrStr (xml_parse_attrs cs n i))
                 (selfClose (and (< (at i) n) (= (at cs (at i)) (chr 47)))))
             (if (and (< (at i) n) (or (= (at cs (at i)) (chr 62)) (= (at cs (at i)) (chr 47))))
@@ -70,7 +70,7 @@
                     (if selfClose
                         ()
                         (push! stack idx))))
-                (panic "xml: expected '>' in opening tag")))))))
+                (trap E2017 "xml: expected '>' in opening tag")))))))
 
 (defn xml_parse_dispatch (cs (Vec Char)) (n Int) (i (Ref Int))
                           (nodes (Vec XmlNode)) (stack (Vec Int)) -> Unit

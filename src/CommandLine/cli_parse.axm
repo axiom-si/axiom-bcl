@@ -301,7 +301,7 @@
                               (let ((key (cli_ascii_lower cur))
                                     (val nxt))
                                 (if (cli_p_find_param_key m np key)
-                                    (panic (fmt "The command line switch key \"{}\" is already been added! Here is your input data: CMD {}." key raw))
+                                    (trap E2017 (fmt "The command line switch key \"{}\" is already been added! Here is your input data: CMD {}." key raw))
                                     ())
                                 (set! (at m (append "__pkey:" (str np))) key)
                                 (set! (at m (append "__pval:" (str np))) val)

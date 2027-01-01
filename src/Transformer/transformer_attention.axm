@@ -11,16 +11,16 @@
   -> TransformerAttentionResult
   (let ((sq (tensor_f64_shape q)) (sk (tensor_f64_shape k)) (sv (tensor_f64_shape v)))
     (when (or (not (= (len sq) 2)) (not (= (len sk) 2)) (not (= (len sv) 2)))
-      (panic "transformer_attention: q, k and v must have rank 2"))
+      (trap E2013 "transformer_attention: q, k and v must have rank 2"))
     (when (or (not (= (at sq 1) (at sk 1))) (not (= (at sk 0) (at sv 0))))
-      (panic "transformer_attention: incompatible q/k/v dimensions"))
+      (trap E2013 "transformer_attention: incompatible q/k/v dimensions"))
     (let ((tk (at sk 0)) (dim (at sq 1)))
       (let ((weights (tensor_f64_softmax (tensor_f64_mul (tensor_f64_matmul q (tensor_f64_transpose k)) (tensor_f64_scalar (/ 1.0 (sqrt (toF64 dim))))))))
         (TransformerAttentionResult (tensor_f64_matmul weights v) weights)))))
 
 (defn transformer_additive_mask (rows Int) (cols Int) (mask (Vec F64)) -> F64Tensor
   (when (not (= (* rows cols) (len mask)))
-    (panic "transformer_additive_mask: mask size must be rows*cols"))
+    (trap E2017 "transformer_additive_mask: mask size must be rows*cols"))
   (tensor_f64_new [rows cols] mask))
 
 (defn transformer_causal_mask (query_len Int) (key_len Int) -> F64Tensor
@@ -34,9 +34,9 @@
   -> TransformerAttentionResult
   (let ((sq (tensor_f64_shape q)) (sk (tensor_f64_shape k)) (sv (tensor_f64_shape v)) (sm (tensor_f64_shape mask)))
     (when (or (not (= (len sq) 2)) (not (= (len sk) 2)) (not (= (len sv) 2)) (not (= (len sm) 2)))
-      (panic "transformer_attention_masked: inputs must have rank 2"))
+      (trap E2013 "transformer_attention_masked: inputs must have rank 2"))
     (when (or (not (= (at sq 1) (at sk 1))) (not (= (at sk 0) (at sv 0))) (not (= (at sq 0) (at sm 0))) (not (= (at sk 0) (at sm 1))))
-      (panic "transformer_attention_masked: incompatible q/k/v/mask dimensions"))
+      (trap E2013 "transformer_attention_masked: incompatible q/k/v/mask dimensions"))
     (let ((dim (at sq 1)))
       (let ((scores (tensor_f64_mul (tensor_f64_matmul q (tensor_f64_transpose k)) (tensor_f64_scalar (/ 1.0 (sqrt (toF64 dim)))))))
         (let ((weights (tensor_f64_softmax (tensor_f64_add scores mask))))
@@ -51,13 +51,13 @@
   -> F64Tensor
   (let ((sq (tensor_f64_shape q)) (sk (tensor_f64_shape k)) (sv (tensor_f64_shape v)))
     (when (or (not (= (len sq) 2)) (not (= (len sk) 2)) (not (= (len sv) 2)))
-      (panic "transformer_multihead_attention: q, k and v must have rank 2"))
-    (when (<= heads 0) (panic "transformer_multihead_attention: heads must be positive"))
+      (trap E2013 "transformer_multihead_attention: q, k and v must have rank 2"))
+    (when (<= heads 0) (trap E2017 "transformer_multihead_attention: heads must be positive"))
     (let ((tq (at sq 0)) (tk (at sk 0)) (dim (at sq 1)))
       (when (or (not (= dim (at sk 1))) (not (= tk (at sv 0))) (not (= dim (at sv 1))))
-        (panic "transformer_multihead_attention: incompatible q/k/v dimensions"))
+        (trap E2013 "transformer_multihead_attention: incompatible q/k/v dimensions"))
       (when (not (= (mod dim heads) 0))
-        (panic "transformer_multihead_attention: hidden dimension must be divisible by heads"))
+        (trap E2013 "transformer_multihead_attention: hidden dimension must be divisible by heads"))
       (let ((dh (div dim heads)))
         (let ((qp (tensor_f64_matmul q wq)) (kp (tensor_f64_matmul k wk)) (vp (tensor_f64_matmul v wv)))
           (let ((combined (Vec F64) (vec (* tq dim) 0.0)))

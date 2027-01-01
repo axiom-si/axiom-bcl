@@ -9,7 +9,7 @@
 (defn tensor_f32_new (shape (Vec Int)) (values (Vec F32)) -> F32Tensor
   (let ((n (tensor_shape_size shape)))
     (when (not (= n (len values)))
-      (panic (fmt "tensor_f32_new: data length {} does not match shape size {}" (len values) n)))
+      (trap E2013 (fmt "tensor_f32_new: data length {} does not match shape size {}" (len values) n)))
     (F32Tensor (tensor_shape_copy shape) (slice values 0 (len values)))))
 
 (defn tensor_f32_zeros (shape (Vec Int)) -> F32Tensor
@@ -38,7 +38,7 @@
 
 (defn tensor_f32_eye (n Int) -> F32Tensor
   (when (< n 0)
-    (panic "tensor_f32_eye: n must be non-negative"))
+    (trap E2017 "tensor_f32_eye: n must be non-negative"))
   (let ((out (Vec F32) (vec (* n n) 0.0f32)))
     (for (i (range 0 n))
       (set! (at out (+ (* i n) i)) 1.0f32))
@@ -46,7 +46,7 @@
 
 (defn tensor_f32_arange (start F32) (stop F32) (step F32) -> F32Tensor
   (when (= step 0.0f32)
-    (panic "tensor_f32_arange: step must be non-zero"))
+    (trap E2017 "tensor_f32_arange: step must be non-zero"))
   (let ((out (Vec F32) (vec)))
     (loop ((x start) (i 0))
       (let ((keep (or (and (> step 0.0f32) (< x stop)) (and (< step 0.0f32) (> x stop)))))
@@ -58,14 +58,14 @@
 
 (defn tensor_f32_from_rows (rows (Vec (Vec F32))) -> F32Tensor
   (when (= (len rows) 0)
-    (panic "tensor_f32_from_rows: at least one row is required"))
+    (trap E2017 "tensor_f32_from_rows: at least one row is required"))
   (let ((nrows (len rows))
         (ncols (len (at rows 0)))
         (out (Vec F32) (vec)))
     (for (r (range 0 nrows))
       (let ((row (at rows r)))
         (when (not (= (len row) ncols))
-          (panic "tensor_f32_from_rows: ragged rows are not allowed"))
+          (trap E2017 "tensor_f32_from_rows: ragged rows are not allowed"))
         (for (c (range 0 ncols))
           (push! out (at row c)))))
     (F32Tensor [nrows ncols] out)))

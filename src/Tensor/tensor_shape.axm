@@ -12,7 +12,7 @@
         acc
         (let ((v (at shape d)))
           (when (< v 0)
-            (panic "tensor: shape dimensions must be non-negative"))
+            (trap E2013 "tensor: shape dimensions must be non-negative"))
           (recur (+ d 1) (* acc v))))))
 
 (defn tensor_shape_copy (shape (Vec Int)) -> (Vec Int)
@@ -56,7 +56,7 @@
                 (push! out sb)
                 (if (= sb 1)
                     (push! out sa)
-                    (panic "tensor: shapes are not broadcast-compatible"))))))
+                    (trap E2013 "tensor: shapes are not broadcast-compatible"))))))
     out))
 
 (defn tensor_bcast_strides (shape (Vec Int)) (target (Vec Int)) -> (Vec Int)
@@ -75,7 +75,7 @@
                 (push! out 0)
                 (if (= s t)
                     (push! out (at nat idx))
-                    (panic "tensor: shapes are not broadcast-compatible"))))))
+                    (trap E2013 "tensor: shapes are not broadcast-compatible"))))))
     out))
 
 (defn tensor_flat_offset (eff (Vec Int)) (oshape (Vec Int)) (ost (Vec Int)) (i Int) -> Int

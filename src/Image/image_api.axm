@@ -34,7 +34,7 @@
       ((= fmt img_fmt_bmp) (img_load_bmp path))
       ((= fmt img_fmt_png) (img_load_png path))
       ((= fmt img_fmt_jpeg) (img_load_jpeg path))
-      (else (panic "image: unknown or unsupported image format")))))
+      (else (trap E2017 "image: unknown or unsupported image format")))))
 
 (defn img_str_lower_ascii (s Str) -> Str
   (let ((cs (chars s))
@@ -51,7 +51,7 @@
       ((or (ends_with? lp ".bmp")) (img_save_bmp path img))
       ((or (ends_with? lp ".png")) (img_save_png path img))
       ((or (ends_with? lp ".jpg") (ends_with? lp ".jpeg")) (img_save_jpeg path img))
-      (else (panic (fmt "image: unsupported output extension for '{}' (use .bmp, .png, .jpg or .jpeg)" path))))))
+      (else (trap E2017 (fmt "image: unsupported output extension for '{}' (use .bmp, .png, .jpg or .jpeg)" path))))))
 
 (defn img_format_unknown -> Int
   img_fmt_unknown)

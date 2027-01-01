@@ -59,16 +59,16 @@
 
 (defn shap_config (exact_limit Int) (n_perms Int) (seed Int) -> ShapConfig
   (when (< exact_limit 0)
-    (panic "shap_config: exact_limit must be non-negative"))
+    (trap E2017 "shap_config: exact_limit must be non-negative"))
   (when (< n_perms 1)
-    (panic "shap_config: n_perms must be >= 1"))
+    (trap E2017 "shap_config: n_perms must be >= 1"))
   (ShapConfig exact_limit n_perms seed))
 
 (defn shap_cfg_validate (cfg ShapConfig) -> Unit
   (when (< (.exact_limit cfg) 0)
-    (panic "shap: exact_limit must be non-negative"))
+    (trap E2017 "shap: exact_limit must be non-negative"))
   (when (< (.n_perms cfg) 1)
-    (panic "shap: n_perms must be >= 1")))
+    (trap E2017 "shap: n_perms must be >= 1")))
 
 (defn shap_pow2_int (e Int) -> Int
   (loop ((k 0) (v 1))
@@ -124,14 +124,14 @@
                       (x (Vec F64)) (n Int)
       -> ShapResult
   (when (or (< n 1) (< m 1) (< p 1))
-    (panic "shap_linear_bg: n, m and p must be positive"))
+    (trap E2017 "shap_linear_bg: n, m and p must be positive"))
   (when (not (= (len bg) (* m p)))
-    (panic (fmt "shap_linear_bg: background length {} does not match m*p {}"
+    (trap E2017 (fmt "shap_linear_bg: background length {} does not match m*p {}"
                 (len bg) (* m p))))
   (when (not (= (len x) (* n p)))
-    (panic (fmt "shap_linear_bg: x length {} does not match n*p {}" (len x) (* n p))))
+    (trap E2017 (fmt "shap_linear_bg: x length {} does not match n*p {}" (len x) (* n p))))
   (when (not (= (len beta) p))
-    (panic (fmt "shap_linear_bg: beta length {} does not match p {}" (len beta) p)))
+    (trap E2017 (fmt "shap_linear_bg: beta length {} does not match p {}" (len beta) p)))
   (let ((mean_bg (Vec F64) (vec p 0.0)))
     (for (j (range 0 p))
       (let ((acc (loop ((b 0) (sacc 0.0))
@@ -164,17 +164,17 @@
                             (x (Vec F64)) (n Int)
       -> ShapResult
   (when (or (< n 1) (< m 1) (< p 1) (< classes 1))
-    (panic "shap_linear_multi_bg: n, m, p and classes must be positive"))
+    (trap E2017 "shap_linear_multi_bg: n, m, p and classes must be positive"))
   (when (not (= (len bg) (* m p)))
-    (panic (fmt "shap_linear_multi_bg: background length {} does not match m*p {}"
+    (trap E2017 (fmt "shap_linear_multi_bg: background length {} does not match m*p {}"
                 (len bg) (* m p))))
   (when (not (= (len x) (* n p)))
-    (panic (fmt "shap_linear_multi_bg: x length {} does not match n*p {}" (len x) (* n p))))
+    (trap E2017 (fmt "shap_linear_multi_bg: x length {} does not match n*p {}" (len x) (* n p))))
   (when (not (= (len weights) (* classes p)))
-    (panic (fmt "shap_linear_multi_bg: weights length {} does not match classes*p {}"
+    (trap E2017 (fmt "shap_linear_multi_bg: weights length {} does not match classes*p {}"
                 (len weights) (* classes p))))
   (when (not (= (len bias) classes))
-    (panic (fmt "shap_linear_multi_bg: bias length {} does not match classes {}"
+    (trap E2017 (fmt "shap_linear_multi_bg: bias length {} does not match classes {}"
                 (len bias) classes)))
   (let ((mean_bg (Vec F64) (vec p 0.0)))
     (for (j (range 0 p))
@@ -396,7 +396,7 @@
         (p (.num_features result))
         (values (.shap_values result)))
     (when (or (< output_index 0) (>= output_index outputs))
-      (panic (fmt "shap_mean_abs_shap: output_index {} out of range [0, {})"
+      (trap E2017 (fmt "shap_mean_abs_shap: output_index {} out of range [0, {})"
                   output_index outputs)))
     (let ((out (Vec F64) (vec p 0.0)))
       (for (j (range 0 p))
@@ -451,7 +451,7 @@
 
 (defn shap_default_feature_names (p Int) -> (Vec Str)
   (when (< p 1)
-    (panic "shap_default_feature_names: p must be positive"))
+    (trap E2017 "shap_default_feature_names: p must be positive"))
   (let ((out (Vec Str) (vec)))
     (for (j (range 0 p))
       (push! out (fmt "feature_{}" j)))
@@ -459,7 +459,7 @@
 
 (defn shap_default_output_names (outputs Int) -> (Vec Str)
   (when (< outputs 1)
-    (panic "shap_default_output_names: outputs must be positive"))
+    (trap E2017 "shap_default_output_names: outputs must be positive"))
   (let ((out (Vec Str) (vec)))
     (for (o (range 0 outputs))
       (push! out (fmt "output_{}" o)))

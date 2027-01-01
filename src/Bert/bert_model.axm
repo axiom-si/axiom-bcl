@@ -42,9 +42,9 @@
 (defn bert_model_init (vocab_size Int) (max_positions Int) (hidden Int) (intermediate Int) (heads Int) (classes Int) (seed Int)
   -> BertModel
   (when (or (<= vocab_size 0) (<= max_positions 0) (<= hidden 0) (<= intermediate 0) (<= heads 0) (<= classes 0))
-    (panic "bert_model_init: all dimensions must be positive"))
+    (trap E2013 "bert_model_init: all dimensions must be positive"))
   (when (not (= (mod hidden heads) 0))
-    (panic "bert_model_init: hidden must be divisible by heads"))
+    (trap E2017 "bert_model_init: hidden must be divisible by heads"))
   (let ((lim_v (sqrt (/ 6.0 (toF64 (+ vocab_size hidden)))))
         (lim_p (sqrt (/ 6.0 (toF64 (+ max_positions hidden)))))
         (lim_s (sqrt (/ 6.0 (toF64 (+ 2 hidden)))))

@@ -7,21 +7,21 @@
 ; Labels, loss, prediction
 ; ---------------------------------------------------------------------
 (defn cnn_one_hot (labels (Vec Int)) (classes Int) -> F64Tensor
-  (when (< classes 1) (panic "cnn_one_hot: classes must be positive"))
+  (when (< classes 1) (trap E2017 "cnn_one_hot: classes must be positive"))
   (let ((n (len labels)) (flat (Vec F64) (vec)))
     (for (i (range 0 n))
       (let ((lbl (at labels i)))
-        (when (or (< lbl 0) (>= lbl classes)) (panic "cnn_one_hot: label out of range"))
+        (when (or (< lbl 0) (>= lbl classes)) (trap E2017 "cnn_one_hot: label out of range"))
         (for (c (range 0 classes)) (push! flat (if (= c lbl) 1.0 0.0)))))
     (tensor_f64_new [n classes] flat)))
 
 (defn cnn_cross_entropy (probs F64Tensor) (y F64Tensor) -> F64
   (let ((sp (tensor_f64_shape probs)) (sy (tensor_f64_shape y)))
-    (when (or (not (= (len sp) 2)) (not (= (len sy) 2))) (panic "cnn_cross_entropy: rank must be 2"))
+    (when (or (not (= (len sp) 2)) (not (= (len sy) 2))) (trap E2013 "cnn_cross_entropy: rank must be 2"))
     (when (or (not (= (at sp 0) (at sy 0))) (not (= (at sp 1) (at sy 1))))
-      (panic "cnn_cross_entropy: shape mismatch"))
+      (trap E2013 "cnn_cross_entropy: shape mismatch"))
     (let ((batch (at sp 0)))
-      (when (< batch 1) (panic "cnn_cross_entropy: batch must be non-empty"))
+      (when (< batch 1) (trap E2017 "cnn_cross_entropy: batch must be non-empty"))
       (let ((eps (tensor_f64_full sp 1.0e-12)))
         (let ((logp (tensor_f64_log (tensor_f64_maximum probs eps))))
           (let ((s (tensor_f64_item (tensor_f64_reduce_sum (tensor_f64_mul y logp)))))
@@ -45,7 +45,7 @@
 
 (defn cnn_accuracy (model CnnModel) (x F64Tensor) (labels (Vec Int)) -> F64
   (let ((pred (cnn_predict model x)) (n (len labels)))
-    (when (or (= n 0) (not (= n (len pred)))) (panic "cnn_accuracy: label length mismatch"))
+    (when (or (= n 0) (not (= n (len pred)))) (trap E2017 "cnn_accuracy: label length mismatch"))
     (/ (toF64 (loop ((i 0) (c 0))
                  (if (= i n) c (recur (+ i 1) (if (= (at pred i) (at labels i)) (+ c 1) c)))))
        (toF64 n))))

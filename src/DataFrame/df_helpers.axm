@@ -37,12 +37,12 @@
 (defn df_parse_f64_or_panic (s Str) -> F64
   (match (parse_f64 s)
     ((Some x) x)
-    (None (panic (fmt "df: cell '{}' is not a valid F64 value" s)))))
+    (None (trap E2017 (fmt "df: cell '{}' is not a valid F64 value" s)))))
 
 (defn df_parse_int_or_panic (s Str) -> Int
   (match (parse_int s)
     ((Some x) x)
-    (None (panic (fmt "df: cell '{}' is not a valid Int value" s)))))
+    (None (trap E2017 (fmt "df: cell '{}' is not a valid Int value" s)))))
 
 (defn df_flip_ordering (o Ordering) -> Ordering
   (if (= o Lt) Gt (if (= o Gt) Lt Eq)))
@@ -50,7 +50,7 @@
 (defn df_require_col (df DataFrame) (column_name Str) -> Int
   (let ((idx (df_col_index df column_name)))
     (if (< idx 0)
-        (panic (fmt "df: column '{}' does not exist" column_name))
+        (trap E2017 (fmt "df: column '{}' does not exist" column_name))
         idx)))
 
 (defn df_remove_at_str (xs (Vec Str)) (idx Int) -> (Vec Str)

@@ -22,7 +22,7 @@
     (let ((start (at i)))
       (loop ()
         (if (>= (at i) n)
-            (panic "yaml: unterminated quoted string in flow collection")
+            (trap E2017 "yaml: unterminated quoted string in flow collection")
             (if (= (at cs (at i)) q)
                 (let ((raw (yaml_chars_to_str cs start (at i))))
                   (set! (at i) (+ (at i) 1))

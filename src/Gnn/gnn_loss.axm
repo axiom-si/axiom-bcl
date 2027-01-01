@@ -5,9 +5,9 @@
 
 (defn gnn_cross_entropy (probs F64Tensor) (y F64Tensor) (mask (Vec F64)) -> F64
   (let ((sp (tensor_f64_shape probs)) (sy (tensor_f64_shape y)))
-    (when (or (not (= (len sp) 2)) (not (= (len sy) 2))) (panic "gnn_cross_entropy: rank must be 2"))
+    (when (or (not (= (len sp) 2)) (not (= (len sy) 2))) (trap E2013 "gnn_cross_entropy: rank must be 2"))
     (when (or (not (= (at sp 0) (at sy 0))) (not (= (at sp 1) (at sy 1))))
-      (panic "gnn_cross_entropy: shape mismatch"))
+      (trap E2013 "gnn_cross_entropy: shape mismatch"))
     (let ((n (at sp 0)) (msum (gnn_mask_sum mask (at sp 0))))
       (let ((eps (tensor_f64_full sp 1.0e-12)))
         (let ((logp (tensor_f64_log (tensor_f64_maximum probs eps))))
@@ -36,7 +36,7 @@
 (defn gnn_accuracy (m GnnModel)
                      (adj_norm F64Tensor) (x F64Tensor) (labels (Vec Int)) (mask (Vec F64)) -> F64
   (let ((pred (gnn_predict m adj_norm x)) (n (len labels)))
-    (when (or (= n 0) (not (= n (len pred)))) (panic "gnn_accuracy: label length mismatch"))
+    (when (or (= n 0) (not (= n (len pred)))) (trap E2017 "gnn_accuracy: label length mismatch"))
     (let ((msum (gnn_mask_sum mask n)))
       (let ((correct (loop ((i 0) (c 0.0))
                        (if (= i n) c

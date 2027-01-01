@@ -44,7 +44,7 @@
           (recur (+ i 1) (mod (+ (* h 257) (ord (at cs i))) 2147483647))))))
 
 (defn nlp_map_new (capacity Int) -> NlpMap
-  (when (< capacity 2) (panic "nlp: map capacity must be at least 2"))
+  (when (< capacity 2) (trap E2017 "nlp: map capacity must be at least 2"))
   (let ((buckets (Vec Int) (vec capacity -1))
         (nexts (Vec Int) (vec))
         (keys (Vec Str) (vec))

@@ -15,7 +15,7 @@
             (dims (.dims h))
             (vars (.vars h)))
         (when (= (len vars) 0)
-          (panic "netcdf: file contains no variables"))
+          (trap E2017 "netcdf: file contains no variables"))
         (let ((rowdim (nc_find_rowdim dims vars)))
           (let ((nrow (nc_dim_len_resolved dims numrecs rowdim))
                 (recstride (nc_record_stride dims vars))

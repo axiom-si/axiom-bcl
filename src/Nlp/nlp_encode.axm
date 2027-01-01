@@ -40,7 +40,7 @@
     (for (i (range 0 (len ids)))
       (let ((id (at ids i)))
         (when (or (< id 0) (>= id (len tokens)) (<= (len (at tokens id)) 0))
-          (panic (fmt "nlp_decode: invalid token id {}" id)))
+          (trap E2017 (fmt "nlp_decode: invalid token id {}" id)))
         (let ((tok (at tokens id)))
           (if (= (nlp_map_get amap tok -1) id)
               (let ()
@@ -67,12 +67,12 @@
 ; Sequence utilities
 ; ---------------------------------------------------------------------
 (defn nlp_truncate_ids (ids (Vec Int)) (max_len Int) -> (Vec Int)
-  (when (<= max_len 0) (panic "nlp_truncate_ids: max_len must be positive"))
+  (when (<= max_len 0) (trap E2017 "nlp_truncate_ids: max_len must be positive"))
   (let ((n (if (> (len ids) max_len) max_len (len ids))))
     (slice ids 0 n)))
 
 (defn nlp_pad_ids (ids (Vec Int)) (max_len Int) (pad_id Int) -> (Vec Int)
-  (when (<= max_len 0) (panic "nlp_pad_ids: max_len must be positive"))
+  (when (<= max_len 0) (trap E2017 "nlp_pad_ids: max_len must be positive"))
   (let ((base (nlp_truncate_ids ids max_len)) (out (Vec Int) (vec)))
     (for (i (range 0 max_len))
       (if (< i (len base)) (push! out (at base i)) (push! out pad_id)))
@@ -85,7 +85,7 @@
     out))
 
 (defn nlp_sliding_windows (ids (Vec Int)) (window_size Int) (stride Int) -> (Vec (Vec Int))
-  (when (or (<= window_size 0) (<= stride 0)) (panic "nlp_sliding_windows: window_size and stride must be positive"))
+  (when (or (<= window_size 0) (<= stride 0)) (trap E2017 "nlp_sliding_windows: window_size and stride must be positive"))
   (let ((n (len ids)) (out (Vec (Vec Int)) (vec)))
     (if (= n 0) out
         (let ((starts (loop ((s 0) (acc (Vec Int) (vec)))

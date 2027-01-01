@@ -42,7 +42,7 @@
                                    (if (> v best) r bi)
                                    (if (> v best) v best)))))))
         (when (< (abs (at m (+ (* pivot p) col))) 1.0e-14)
-          (panic "linreg: singular or ill-conditioned design matrix"))
+          (trap E2017 "linreg: singular or ill-conditioned design matrix"))
         (when (!= pivot col)
           (for (c (range 0 p))
             (let ((tmp (at m (+ (* col p) c))))

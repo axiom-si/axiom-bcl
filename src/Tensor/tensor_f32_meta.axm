@@ -25,5 +25,5 @@
 (defn tensor_f32_item (a F32Tensor) -> F32
   (let ((d (.values a)))
     (when (not (= (len d) 1))
-      (panic "tensor_f32_item: tensor must contain exactly one element"))
+      (trap E2017 "tensor_f32_item: tensor must contain exactly one element"))
     (at d 0)))

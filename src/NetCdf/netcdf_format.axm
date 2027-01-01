@@ -71,7 +71,7 @@
 
 (defn nc_bytes_need (b (Vec Int)) (off Int) (count Int) -> Unit
   (if (or (< off 0) (< count 0) (> (+ off count) (len b)))
-      (panic (fmt "netcdf: truncated or malformed file (need {} bytes at offset {})" count off))
+      (trap E2019 (fmt "netcdf: truncated or malformed file (need {} bytes at offset {})" count off))
       ()))
 
 (defn nc_type_size (tp Int) -> Int
@@ -82,7 +82,7 @@
     ((= tp nc_type_int) 4)
     ((= tp nc_type_float) 4)
     ((= tp nc_type_double) 8)
-    (else (panic (fmt "netcdf: unsupported nc_type {}" tp)))))
+    (else (trap E2017 (fmt "netcdf: unsupported nc_type {}" tp)))))
 
 ; ---------------------------------------------------------------------
 ; Header parsing
@@ -91,7 +91,7 @@
   (nc_bytes_need b pos 4)
   (let ((n (bytes_get_u32 b pos)))
     (when (> (+ pos 4 n) (len b))
-      (panic "netcdf: truncated name in header"))
+      (trap E2017 "netcdf: truncated name in header"))
     (let ((s (bytes_slice_str b (+ pos 4) n))
           (pad (nc_pad4 n)))
       (tuple s (+ pos 4 n pad)))))
@@ -116,7 +116,7 @@
               (if (= k n)
                   p
                   (recur (+ k 1) (nc_skip_attr b p))))
-            (panic (fmt "netcdf: invalid attribute list tag {}" tag))))))
+            (trap E2017 (fmt "netcdf: invalid attribute list tag {}" tag))))))
 
 (defn nc_read_dims (b (Vec Int)) (pos Int) -> (Tuple (Vec NcDim) Int)
   (nc_bytes_need b pos 8)
@@ -136,7 +136,7 @@
                       (let ((dl (bytes_get_u32 b p1)))
                         (push! out (NcDim nm dl))
                         (recur (+ k 1) (+ p1 4) out))))))
-            (panic (fmt "netcdf: invalid dimension list tag {}" tag))))))
+            (trap E2013 (fmt "netcdf: invalid dimension list tag {}" tag))))))
 
 (defn nc_read_var_entry (b (Vec Int)) (p Int) (ver Int)
       -> (Tuple NcVar Int)
@@ -178,7 +178,7 @@
                   (let ((re (nc_read_var_entry b p ver)))
                     (push! out (at re 0))
                     (recur (+ k 1) (at re 1) out))))
-            (panic (fmt "netcdf: invalid variable list tag {}" tag))))))
+            (trap E2017 (fmt "netcdf: invalid variable list tag {}" tag))))))
 
 ; Header tuple: (version numrecs dims vars)
 ;   dim  = (name length)                  length 0 means unlimited (record) dim
@@ -186,10 +186,10 @@
 (defn nc_parse_header (b (Vec Int)) -> NcHeader
   (nc_bytes_need b 0 8)
   (if (or (!= (bytes_get_u8 b 0) 67) (!= (bytes_get_u8 b 1) 68) (!= (bytes_get_u8 b 2) 70))
-      (panic "netcdf: not a NetCDF classic file (missing CDF magic)")
+      (trap E2018 "netcdf: not a NetCDF classic file (missing CDF magic)")
       (let ((ver (bytes_get_u8 b 3)))
         (if (and (!= ver 1) (!= ver 2))
-            (panic (fmt "netcdf: unsupported NetCDF format version {} (only classic CDF-1/CDF-2 are supported)" ver))
+            (trap E2017 (fmt "netcdf: unsupported NetCDF format version {} (only classic CDF-1/CDF-2 are supported)" ver))
             (let ((numrecs (bytes_get_u32 b 4)))
               (let ((rd (nc_read_dims b 8)))
                 (let ((dims (at rd 0))

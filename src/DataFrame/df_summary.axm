@@ -12,15 +12,15 @@
 (defn df_col_mean_f64 (df DataFrame) (col Int) -> F64
   (let ((xs (df_col_f64 df col)))
     (when (= (len xs) 0)
-      (panic "df_col_mean_f64: column is empty"))
+      (trap E2017 "df_col_mean_f64: column is empty"))
     (/ (sum xs) (toF64 (len xs)))))
 
 (defn df_col_min_f64 (df DataFrame) (col Int) -> F64
   (match (min_of (df_col_f64 df col))
     ((Some x) x)
-    (None (panic "df_col_min_f64: column is empty"))))
+    (None (trap E2017 "df_col_min_f64: column is empty"))))
 
 (defn df_col_max_f64 (df DataFrame) (col Int) -> F64
   (match (max_of (df_col_f64 df col))
     ((Some x) x)
-    (None (panic "df_col_max_f64: column is empty"))))
+    (None (trap E2017 "df_col_max_f64: column is empty"))))

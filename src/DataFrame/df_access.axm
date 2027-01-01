@@ -31,7 +31,7 @@
 
 (defn df_col (df DataFrame) (col Int) -> (Vec Str)
   (when (or (< col 0) (>= col (df_ncol df)))
-    (panic (fmt "df_col: column index {} out of range" col)))
+    (trap E2017 (fmt "df_col: column index {} out of range" col)))
   (map (fn (row) (at row col)) (.rows df)))
 
 (defn df_col_by_name (df DataFrame) (column_name Str) -> (Vec Str)

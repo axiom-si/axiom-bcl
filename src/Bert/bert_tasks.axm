@@ -27,11 +27,11 @@
         out))))
 
 (defn bert_apply_mlm_mask (ids (Vec Int)) (positions (Vec Int)) (mask_id Int) -> (Vec Int)
-  (when (< mask_id 0) (panic "bert_apply_mlm_mask: invalid mask id"))
+  (when (< mask_id 0) (trap E2017 "bert_apply_mlm_mask: invalid mask id"))
   (let ((out (slice ids 0 (len ids))))
     (for (i (range 0 (len positions)))
       (let ((p (at positions i)))
         (when (or (< p 0) (>= p (len out)))
-          (panic "bert_apply_mlm_mask: position out of range"))
+          (trap E2017 "bert_apply_mlm_mask: position out of range"))
         (set! (at out p) mask_id)))
     out))

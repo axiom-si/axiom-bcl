@@ -14,7 +14,7 @@
       (let ((probs (.probs cache)) (s1t (.s1t cache)) (u1t (.u1t cache)) (u2t (.u2t cache)))
         (let ((sp (tensor_f64_shape probs)))
           (when (or (not (= (len sy) 2)) (not (= (at sy 0) (at sp 0))) (not (= (at sy 1) (at sp 1))))
-            (panic "snn_train_step: target shape must be [batch, classes]"))
+            (trap E2013 "snn_train_step: target shape must be [batch, classes]"))
           (let ((n (at sx 0)) (timesteps (at sx 1)) (in_dim (at sx 2)) (out_dim (at sp 1)))
             (let ((hidden (at (tensor_f64_shape s1t) 2)) (beta (snn_beta m)) (theta (snn_threshold m))
                   (probsf (.values probs)) (yf (.values y)) (u1f (.values u1t)) (u2f (.values u2t))
@@ -68,6 +68,6 @@
 (defn snn_fit (m SnnModel)
                 (x F64Tensor) (y F64Tensor) (epochs Int) (lr F64)
   -> SnnModel
-  (when (< epochs 0) (panic "snn_fit: epochs must be non-negative"))
+  (when (< epochs 0) (trap E2017 "snn_fit: epochs must be non-negative"))
   (loop ((e 0) (cur m))
     (if (= e epochs) cur (recur (+ e 1) (snn_train_step cur x y lr)))))

@@ -48,7 +48,7 @@
 
 (defn rk45_check_dim (v (Vec F64)) (d Int) (where Str) -> Unit
   (when (!= (len v) d)
-    (panic (fmt "{}: RHS returned length {} but state dimension is {}"
+    (trap E2013 (fmt "{}: RHS returned length {} but state dimension is {}"
                 where (len v) d))))
 
 ; y + h * sum_k weights[k] * stages[k]
@@ -93,17 +93,17 @@
 
 (defn rk45_validate_outputs (t0 F64) (t_out (Vec F64)) -> Unit
   (when (< (len t_out) 1)
-    (panic "rk45_solve: t_out must be non-empty"))
+    (trap E2017 "rk45_solve: t_out must be non-empty"))
   (when (not (rk45_is_finite t0))
-    (panic "rk45_solve: t0 must be finite"))
+    (trap E2017 "rk45_solve: t0 must be finite"))
   (for (k (range 0 (len t_out)))
     (let ((tv (at t_out k)))
       (when (not (rk45_is_finite tv))
-        (panic "rk45_solve: t_out must contain finite times"))
+        (trap E2017 "rk45_solve: t_out must contain finite times"))
       (when (< tv t0)
-        (panic (fmt "rk45_solve: output time {} is before t0={}" tv t0)))
+        (trap E2017 (fmt "rk45_solve: output time {} is before t0={}" tv t0)))
       (when (and (> k 0) (<= tv (at t_out (- k 1))))
-        (panic "rk45_solve: t_out must be strictly increasing")))))
+        (trap E2017 "rk45_solve: t_out must be strictly increasing")))))
 
 (defn rk45_solve (rhs (-> F64 (Vec F64) (Vec F64)))
                  (t0 F64) (y0 (Vec F64)) (t_out (Vec F64))
@@ -111,15 +111,15 @@
       -> Rk45Result
   (let ((d (len y0)))
     (when (< d 1)
-      (panic "rk45_solve: y0 must be non-empty"))
+      (trap E2017 "rk45_solve: y0 must be non-empty"))
     (when (or (<= rtol 0.0) (<= atol 0.0))
-      (panic "rk45_solve: rtol and atol must be positive"))
+      (trap E2017 "rk45_solve: rtol and atol must be positive"))
     (when (<= h_init 0.0)
-      (panic "rk45_solve: h_init must be positive"))
+      (trap E2017 "rk45_solve: h_init must be positive"))
     (when (< max_steps 1)
-      (panic "rk45_solve: max_steps must be >= 1"))
+      (trap E2017 "rk45_solve: max_steps must be >= 1"))
     (when (not (rk45_finite_vec y0))
-      (panic "rk45_solve: y0 must be finite"))
+      (trap E2017 "rk45_solve: y0 must be finite"))
     (rk45_validate_outputs t0 t_out)
     (let ((nout (len t_out))
           (states (Vec F64) (vec))
@@ -142,7 +142,7 @@
             (let ((target (at t_out (at idx))))
               (while (< (at t) target)
                 (when (>= (+ (at steps) (at rejected)) max_steps)
-                  (panic "rk45_solve: maximum number of steps exceeded"))
+                  (trap E2017 "rk45_solve: maximum number of steps exceeded"))
                 (let ((remaining (- target (at t))))
                   (let ((near_end (<= (- remaining (min (at h) remaining))
                                       (* 1.0e-13 (max 1.0 (abs target))))))
@@ -233,7 +233,7 @@
                                         (let ((fac_c (min 0.5 (max 0.1 (rk45_step_factor er 0.9)))))
                                           (set! (at h) (* hcur fac_c)))
                                         (when (< (at h) (* 1.0e-14 (max 1.0 (abs tcur))))
-                                          (panic "rk45_solve: step size underflow"))))))))))))))
+                                          (trap E2017 "rk45_solve: step size underflow"))))))))))))))
               ; output at target
               (for (j (range 0 d))
                 (push! states (at y j)))

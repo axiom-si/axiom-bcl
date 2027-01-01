@@ -34,13 +34,13 @@
 (defn stats_mean (xs (Vec F64)) -> F64
   (let ((n (len xs)))
     (when (= n 0)
-      (panic "stats_mean: empty sample"))
+      (trap E2017 "stats_mean: empty sample"))
     (/ (sum xs) (toF64 n))))
 
 (defn stats_variance (xs (Vec F64)) -> F64
   (let ((n (len xs)))
     (when (< n 2)
-      (panic "stats_variance: at least 2 values are required"))
+      (trap E2017 "stats_variance: at least 2 values are required"))
     (let ((mean_val (stats_mean xs)))
       (let ((ss (loop ((i 0) (acc 0.0))
                   (if (= i n)

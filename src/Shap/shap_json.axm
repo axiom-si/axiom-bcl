@@ -203,23 +203,23 @@
         (p (.num_features result))
         (method_code (.method result)))
     (when (or (< n 1) (< outputs 1) (< p 1))
-      (panic "shap_to_json: result dimensions must be positive"))
+      (trap E2013 "shap_to_json: result dimensions must be positive"))
     (when (not (= (len base_vec) outputs))
-      (panic "shap_to_json: base_values length mismatch"))
+      (trap E2017 "shap_to_json: base_values length mismatch"))
     (when (not (= (len shap_vals) (* n outputs p)))
-      (panic "shap_to_json: shap_values length mismatch"))
+      (trap E2017 "shap_to_json: shap_values length mismatch"))
     (when (not (= (len preds) (* n outputs)))
-      (panic "shap_to_json: predictions length mismatch"))
+      (trap E2017 "shap_to_json: predictions length mismatch"))
     (when (not (= (len x) (* n p)))
-      (panic (fmt "shap_to_json: x length {} does not match n*p {}" (len x) (* n p))))
+      (trap E2017 (fmt "shap_to_json: x length {} does not match n*p {}" (len x) (* n p))))
     (when (not (= (len feature_names) p))
-      (panic (fmt "shap_to_json: feature_names length {} does not match p {}"
+      (trap E2017 (fmt "shap_to_json: feature_names length {} does not match p {}"
                   (len feature_names) p)))
     (when (not (= (len output_names) outputs))
-      (panic (fmt "shap_to_json: output_names length {} does not match outputs {}"
+      (trap E2017 (fmt "shap_to_json: output_names length {} does not match outputs {}"
                   (len output_names) outputs)))
     (when (< background_size 0)
-      (panic "shap_to_json: background_size must be non-negative"))
+      (trap E2017 "shap_to_json: background_size must be non-negative"))
     (let ((out_items (Vec Str) (vec)))
       (for (o (range 0 outputs))
         (push! out_items
@@ -247,7 +247,7 @@
       (x (Vec F64)) (feature_names (Vec Str)) (output_names (Vec Str))
       (model_type Str) (output_space Str) (background_size Int) -> Unit
   (when (= path "")
-    (panic "shap_write_json: path must be non-empty"))
+    (trap E2017 "shap_write_json: path must be non-empty"))
   (write_file path
               (shap_to_json result x feature_names output_names
                             model_type output_space background_size)))

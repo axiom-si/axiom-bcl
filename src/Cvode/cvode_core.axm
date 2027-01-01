@@ -44,7 +44,7 @@
 
 (defn cvode_check_dim (v (Vec F64)) (d Int) (where Str) -> Unit
   (when (!= (len v) d)
-    (panic (fmt "{}: RHS returned length {} but state dimension is {}"
+    (trap E2013 (fmt "{}: RHS returned length {} but state dimension is {}"
                 where (len v) d))))
 
 (defn cvode_copy_vec (v (Vec F64)) (d Int) -> (Vec F64)
@@ -83,7 +83,7 @@
   (let ((m (len nodes_rel))
         (weights (Vec F64) (vec (len nodes_rel) 0.0)))
     (when (< m 2)
-      (panic "cvode_deriv_weights: at least 2 nodes are required"))
+      (trap E2017 "cvode_deriv_weights: at least 2 nodes are required"))
     (for (j (range 0 m))
       (let ((poly (Vec F64) (vec m 0.0))
             (deg (ref 0))
@@ -111,7 +111,7 @@
         (h (- b a))
         (weights (Vec F64) (vec (len nodes_abs) 0.0)))
     (when (< m 1)
-      (panic "cvode_integral_weights: at least 1 node is required"))
+      (trap E2017 "cvode_integral_weights: at least 1 node is required"))
     (for (j (range 0 m))
       (let ((poly (Vec F64) (vec m 0.0))
             (deg (ref 0))
@@ -217,14 +217,14 @@
 
 (defn cvode_validate_outputs (t0 F64) (t_out (Vec F64)) -> Unit
   (when (< (len t_out) 1)
-    (panic "cvode_solve: t_out must be non-empty"))
+    (trap E2017 "cvode_solve: t_out must be non-empty"))
   (when (not (cvode_is_finite t0))
-    (panic "cvode_solve: t0 must be finite"))
+    (trap E2017 "cvode_solve: t0 must be finite"))
   (for (k (range 0 (len t_out)))
     (let ((tv (at t_out k)))
       (when (not (cvode_is_finite tv))
-        (panic "cvode_solve: t_out must contain finite times"))
+        (trap E2017 "cvode_solve: t_out must contain finite times"))
       (when (< tv t0)
-        (panic (fmt "cvode_solve: output time {} is before t0={}" tv t0)))
+        (trap E2017 (fmt "cvode_solve: output time {} is before t0={}" tv t0)))
       (when (and (> k 0) (<= tv (at t_out (- k 1))))
-        (panic "cvode_solve: t_out must be strictly increasing")))))
+        (trap E2017 "cvode_solve: t_out must be strictly increasing")))))

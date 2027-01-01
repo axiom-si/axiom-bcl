@@ -78,7 +78,7 @@
                               i
                               (recur (+ i 1)))))))
           (if (< idx 0)
-              (panic (fmt "netcdf: dimension '{}' does not exist" name))
+              (trap E2013 (fmt "netcdf: dimension '{}' does not exist" name))
               (nc_dim_len_resolved dims numrecs idx)))))))
 
 ; ---------------------------------------------------------------------

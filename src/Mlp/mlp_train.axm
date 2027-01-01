@@ -15,12 +15,12 @@
     (let ((sx (tensor_f64_shape x))
           (sy (tensor_f64_shape y)))
       (when (or (not (= (len sx) 2)) (not (= (len sy) 2)))
-        (panic "mlp_train_step: x and y must have rank 2"))
+        (trap E2013 "mlp_train_step: x and y must have rank 2"))
       (when (not (= (at sx 0) (at sy 0)))
-        (panic "mlp_train_step: batch size mismatch between x and y"))
+        (trap E2017 "mlp_train_step: batch size mismatch between x and y"))
       (let ((batch (at sx 0)))
         (when (< batch 1)
-          (panic "mlp_train_step: batch must be non-empty"))
+          (trap E2017 "mlp_train_step: batch must be non-empty"))
         (let ((cache (mlp_forward_cache model x)))
           (let ((a1 (.a1 cache))
                 (probs (.probs cache)))
@@ -37,7 +37,7 @@
 
 (defn mlp_fit (model MlpModel) (x F64Tensor) (y F64Tensor) (epochs Int) (lr F64) -> MlpModel
   (when (< epochs 0)
-    (panic "mlp_fit: epochs must be non-negative"))
+    (trap E2017 "mlp_fit: epochs must be non-negative"))
   (loop ((e 0) (m model))
     (if (= e epochs)
         m

@@ -9,19 +9,19 @@
 (defn cli_p_parse_int (name Str) (raw Str) -> Int
   (match (parse_int raw)
     ((Some n) n)
-    (None (panic (fmt "invalid Int value for argument '{}': '{}'" name raw)))))
+    (None (trap E2017 (fmt "invalid Int value for argument '{}': '{}'" name raw)))))
 
 (defn cli_p_parse_f64 (name Str) (raw Str) -> F64
   (match (parse_f64 raw)
     ((Some x) x)
-    (None (panic (fmt "invalid F64 value for argument '{}': '{}'" name raw)))))
+    (None (trap E2017 (fmt "invalid F64 value for argument '{}': '{}'" name raw)))))
 
 (defn cli_p_parse_bool (name Str) (raw Str) -> Bool
   (let ((t (cli_ascii_lower (trim raw))))
     (cond
       ((or (= t "true") (= t "1") (= t "yes") (= t "y") (= t "on") (= t "t")) true)
       ((or (= t "false") (= t "0") (= t "no") (= t "n") (= t "off") (= t "f") (= t "")) false)
-      (else (panic (fmt "invalid Boolean value for argument '{}': '{}'" name raw))))))
+      (else (trap E2017 (fmt "invalid Boolean value for argument '{}': '{}'" name raw))))))
 
 (defn cli_parse_bool (text Str) -> Bool
   (cli_p_parse_bool "value" text))

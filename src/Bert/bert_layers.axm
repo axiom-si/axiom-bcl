@@ -6,9 +6,9 @@
 (defn bert_embedding (m BertModel) (ids (Vec Int)) (segment_ids (Vec Int))
   -> F64Tensor
   (let ((n (len ids)))
-    (when (<= n 0) (panic "bert_embedding: input must contain at least one token"))
-    (when (> n (.max_positions m)) (panic "bert_embedding: input exceeds max_positions"))
-    (when (not (= n (len segment_ids))) (panic "bert_embedding: segment_ids length mismatch"))
+    (when (<= n 0) (trap E2017 "bert_embedding: input must contain at least one token"))
+    (when (> n (.max_positions m)) (trap E2017 "bert_embedding: input exceeds max_positions"))
+    (when (not (= n (len segment_ids))) (trap E2017 "bert_embedding: segment_ids length mismatch"))
     (let ((ps (.params m)) (positions (Vec Int) (vec)))
       (for (i (range 0 n)) (push! positions i))
       (let ((tok (transformer_embedding (at ps 0) ids))

@@ -23,11 +23,11 @@
           (if (< ind indent)
               ()
               (if (> ind indent)
-                  (panic "yaml: unexpected indentation in mapping")
+                  (trap E2017 "yaml: unexpected indentation in mapping")
                   (let ((trimmed (yaml_trim line))
                         (colon (yaml_find_colon line)))
                     (if (or (< colon 0) (starts_with? trimmed "- "))
-                        (panic "yaml: expected 'key: value' in mapping")
+                        (trap E2017 "yaml: expected 'key: value' in mapping")
                         (let ((mapKey (yaml_unquote_key (yaml_chars_to_str (chars line) (+ ind 0) colon)))
                               (rest (yaml_trim (slice line (+ colon 1) (len line)))))
                           (set! (at i) (+ (at i) 1))
@@ -50,7 +50,7 @@
           (if (< ind indent)
               ()
               (if (> ind indent)
-                  (panic "yaml: unexpected indentation in sequence")
+                  (trap E2017 "yaml: unexpected indentation in sequence")
                   (let ((trimmed (yaml_trim line)))
                     (if (or (= trimmed "-") (starts_with? trimmed "- "))
                         (let ((rest (yaml_trim (slice trimmed (if (= trimmed "-") 1 2) (len trimmed))))
@@ -74,7 +74,7 @@
                                     (yaml_parse_map_items lines i nodes objIdx (+ indent 2)))
                                   (yaml_append_value nodes rest "" arrIdx)))
                           (recur))
-                        (panic "yaml: expected '-' in sequence")))))))))
+                        (trap E2017 "yaml: expected '-' in sequence")))))))))
 
 (defn yaml_parse_node (lines (Vec Str)) (i (Ref Int))
                        (nodes (Vec YamlNode)) (parent Int) (key Str) -> Unit
@@ -118,4 +118,4 @@
           (set! (at i) (yaml_first_content lines (at i)))
           (if (>= (at i) (len lines))
               nodes
-              (panic "yaml: trailing content after root document"))))))
+              (trap E2017 "yaml: trailing content after root document"))))))

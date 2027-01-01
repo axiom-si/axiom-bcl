@@ -44,7 +44,7 @@
 
 (defn tensor_select_cuda -> Unit
   (when (not (cuda_available?))
-    (panic (fmt "tensor_set_backend: CUDA is unavailable: {}" (cuda_status))))
+    (trap E2017 (fmt "tensor_set_backend: CUDA is unavailable: {}" (cuda_status))))
   (set! (at tensor_backend_mode) "cuda"))
 
 (defn tensor_set_backend (mode Str) -> Unit
@@ -52,7 +52,7 @@
     ((= mode "cpu") (set! (at tensor_backend_mode) "cpu"))
     ((= mode "auto") (set! (at tensor_backend_mode) "auto"))
     ((= mode "cuda") (tensor_select_cuda))
-    (else (panic (fmt "tensor_set_backend: unknown backend '{}'; use cpu, cuda or auto" mode)))))
+    (else (trap E2017 (fmt "tensor_set_backend: unknown backend '{}'; use cpu, cuda or auto" mode)))))
 
 (defn tensor_cuda_selected -> Bool
   (let ((mode (at tensor_backend_mode)))

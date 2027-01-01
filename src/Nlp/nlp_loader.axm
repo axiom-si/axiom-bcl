@@ -74,18 +74,18 @@
   -> NlpTokenizer
   (let ((nodes (json_parse (read_file tokenizer_json_path))))
     (let ((model_idx (nlp_opt_int (json_get nodes 0 "model") -1)))
-      (when (< model_idx 0) (panic "nlp_tokenizer_load: missing model object"))
+      (when (< model_idx 0) (trap E2018 "nlp_tokenizer_load: missing model object"))
       (let ((vocab_idx (nlp_opt_int (json_get nodes model_idx "vocab") -1))
             (merges_idx (nlp_opt_int (json_get nodes model_idx "merges") -1))
             (added_idx (nlp_opt_int (json_get nodes 0 "added_tokens") -1)))
-        (when (< vocab_idx 0) (panic "nlp_tokenizer_load: missing model.vocab"))
-        (when (< merges_idx 0) (panic "nlp_tokenizer_load: missing model.merges"))
+        (when (< vocab_idx 0) (trap E2018 "nlp_tokenizer_load: missing model.vocab"))
+        (when (< merges_idx 0) (trap E2018 "nlp_tokenizer_load: missing model.merges"))
         (let ((pairs (Vec (Tuple Str Int)) (vec)) (maxid (Ref Int) (ref -1)))
           (let ((vmap (nlp_load_map_from_vocab nodes vocab_idx pairs maxid))
                 (mmap (nlp_load_merges nodes merges_idx))
                 (amap (nlp_load_added nodes added_idx vmap pairs maxid)))
             (let ((total (+ (at maxid) 1)))
-              (when (<= total 0) (panic "nlp_tokenizer_load: empty vocabulary"))
+              (when (<= total 0) (trap E2017 "nlp_tokenizer_load: empty vocabulary"))
               (let ((tokens (Vec Str) (vec total "")))
                 (for (i (range 0 (len pairs)))
                   (let ((p (at pairs i)))
@@ -120,7 +120,7 @@
 (defn nlp_id_to_token (t NlpTokenizer) (id Int) -> Str
   (let ((tokens (.id_to_token t)))
     (when (or (< id 0) (>= id (len tokens)) (<= (len (at tokens id)) 0))
-      (panic (fmt "nlp_id_to_token: invalid token id {}" id)))
+      (trap E2017 (fmt "nlp_id_to_token: invalid token id {}" id)))
     (at tokens id)))
 
 (defn nlp_token_to_id (t NlpTokenizer) (token Str) -> Int

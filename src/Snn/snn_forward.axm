@@ -26,14 +26,14 @@
   -> SnnCache
   (let ((sx (tensor_f64_shape x)) (sw1 (tensor_f64_shape (snn_w1 m))) (sw2 (tensor_f64_shape (snn_w2 m))))
     (when (not (= (len sx) 3))
-      (panic "snn_forward: input spikes must have rank 3 [batch, timesteps, in_dim]"))
+      (trap E2013 "snn_forward: input spikes must have rank 3 [batch, timesteps, in_dim]"))
     (when (or (not (= (len sw1) 2)) (not (= (len sw2) 2)))
-      (panic "snn_forward: model weights must have rank 2"))
+      (trap E2013 "snn_forward: model weights must have rank 2"))
     (let ((n (at sx 0)) (timesteps (at sx 1)) (in_dim (at sx 2)))
       (when (or (<= n 0) (<= timesteps 0) (<= in_dim 0))
-        (panic "snn_forward: batch, timesteps and input dimension must be positive"))
+        (trap E2013 "snn_forward: batch, timesteps and input dimension must be positive"))
       (when (or (not (= in_dim (at sw1 0))) (not (= (at sw1 1) (at sw2 0))))
-        (panic "snn_forward: model dimensions do not match input"))
+        (trap E2013 "snn_forward: model dimensions do not match input"))
       (let ((hidden (at sw1 1)) (out_dim (at sw2 1))
             (beta (snn_beta m)) (theta (snn_threshold m)))
         (let ((xflat (tensor_f64_reshape x [(* n timesteps) in_dim])))
@@ -72,10 +72,10 @@
 ; Labels, loss, prediction
 ; ---------------------------------------------------------------------
 (defn snn_one_hot (labels (Vec Int)) (classes Int) -> F64Tensor
-  (when (< classes 1) (panic "snn_one_hot: classes must be positive"))
+  (when (< classes 1) (trap E2017 "snn_one_hot: classes must be positive"))
   (let ((n (len labels)) (flat (Vec F64) (vec)))
     (for (i (range 0 n))
       (let ((lbl (at labels i)))
-        (when (or (< lbl 0) (>= lbl classes)) (panic "snn_one_hot: label out of range"))
+        (when (or (< lbl 0) (>= lbl classes)) (trap E2017 "snn_one_hot: label out of range"))
         (for (c (range 0 classes)) (push! flat (if (= c lbl) 1.0 0.0)))))
     (tensor_f64_new [n classes] flat)))

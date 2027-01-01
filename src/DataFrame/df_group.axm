@@ -8,7 +8,7 @@
 ; ---------------------------------------------------------------------
 (defn df_group_count (df DataFrame) (col Int) -> DataFrame
   (when (or (< col 0) (>= col (df_ncol df)))
-    (panic (fmt "df_group_count: column index {} out of range" col)))
+    (trap E2017 (fmt "df_group_count: column index {} out of range" col)))
   (let ((headers (.columns df))
         (group_rows (group_by (fn (row) (at row col)) (.rows df))))
     (let ((new_headers [ (at headers col) "count" ])
@@ -18,9 +18,9 @@
 
 (defn df_group_mean_f64 (df DataFrame) (group_col Int) (value_col Int) -> DataFrame
   (when (or (< group_col 0) (>= group_col (df_ncol df)))
-    (panic (fmt "df_group_mean_f64: group column index {} out of range" group_col)))
+    (trap E2017 (fmt "df_group_mean_f64: group column index {} out of range" group_col)))
   (when (or (< value_col 0) (>= value_col (df_ncol df)))
-    (panic (fmt "df_group_mean_f64: value column index {} out of range" value_col)))
+    (trap E2017 (fmt "df_group_mean_f64: value column index {} out of range" value_col)))
   (let ((headers (.columns df))
         (group_rows (group_by (fn (row) (at row group_col)) (.rows df))))
     (let ((new_headers [ (at headers group_col) "mean" ])

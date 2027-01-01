@@ -17,7 +17,7 @@
   (or (and (>= b 33) (<= b 126)) (and (>= b 161) (<= b 172)) (and (>= b 174) (<= b 255))))
 
 (defn nlp_byte_to_unicode_char (b Int) -> Char
-  (when (or (< b 0) (> b 255)) (panic "nlp_byte_to_unicode_char: byte out of range"))
+  (when (or (< b 0) (> b 255)) (trap E2017 "nlp_byte_to_unicode_char: byte out of range"))
   (if (nlp_byte_visible? b)
       (chr b)
       (chr (+ 256 (loop ((x 0) (k 0))
@@ -26,7 +26,7 @@
 
 (defn nlp_nonvisible_byte_at (k Int) -> Int
   (loop ((x 0) (seen 0))
-    (if (> x 255) (panic "nlp_unicode_char_to_byte: invalid GPT-2 byte character")
+    (if (> x 255) (trap E2017 "nlp_unicode_char_to_byte: invalid GPT-2 byte character")
         (if (nlp_byte_visible? x)
             (recur (+ x 1) seen)
             (if (= seen k) x (recur (+ x 1) (+ seen 1)))))))
@@ -37,7 +37,7 @@
         cp
         (if (>= cp 256)
             (nlp_nonvisible_byte_at (- cp 256))
-            (panic "nlp_unicode_char_to_byte: character is not a GPT-2 byte token")))))
+            (trap E2017 "nlp_unicode_char_to_byte: character is not a GPT-2 byte token")))))
 
 (defn nlp_utf8_bytes (s Str) -> (Vec Int)
   (let ((cs (chars s)) (out (Vec Int) (vec)))

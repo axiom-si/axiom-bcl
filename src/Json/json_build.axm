@@ -28,7 +28,7 @@
           (if (= k (len keys))
               (append (append "{" (join "," parts)) "}")
               (let () (push! parts (append (json_quote (at keys k)) (append ":" (at values k)))) (recur (+ k 1))))))
-      (panic "json_object: key/value length mismatch")))
+      (trap E2017 "json_object: key/value length mismatch")))
 
 (defn json_object_from_pairs (pairs (Vec (Tuple Str Str))) -> Str
   (let ((keys (Vec Str) (vec))

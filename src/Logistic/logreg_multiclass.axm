@@ -27,15 +27,15 @@
 (defn logreg_predict_proba_multiclass (x (Vec F64)) (n Int) (p Int) (classes Int)
                                        (weights (Vec F64)) (bias (Vec F64)) -> (Vec F64)
   (when (or (< n 1) (< p 1) (< classes 2))
-    (panic "logreg_predict_proba_multiclass: requires n >= 1, p >= 1, classes >= 2"))
+    (trap E2017 "logreg_predict_proba_multiclass: requires n >= 1, p >= 1, classes >= 2"))
   (when (not (= (len x) (* n p)))
-    (panic (fmt "logreg_predict_proba_multiclass: x length {} does not match n*p {}"
+    (trap E2017 (fmt "logreg_predict_proba_multiclass: x length {} does not match n*p {}"
                 (len x) (* n p))))
   (when (not (= (len weights) (* classes p)))
-    (panic (fmt "logreg_predict_proba_multiclass: weights length {} does not match classes*p {}"
+    (trap E2017 (fmt "logreg_predict_proba_multiclass: weights length {} does not match classes*p {}"
                 (len weights) (* classes p))))
   (when (not (= (len bias) classes))
-    (panic (fmt "logreg_predict_proba_multiclass: bias length {} does not match classes {}"
+    (trap E2017 (fmt "logreg_predict_proba_multiclass: bias length {} does not match classes {}"
                 (len bias) classes)))
   (let ((out (Vec F64) (vec (* n classes) 0.0)))
     (for (i (range 0 n))
@@ -80,12 +80,12 @@
 (defn logreg_accuracy_multiclass (x (Vec F64)) (labels (Vec Int)) (n Int) (p Int)
                                   (classes Int) (weights (Vec F64)) (bias (Vec F64)) -> F64
   (when (not (= (len labels) n))
-    (panic (fmt "logreg_accuracy_multiclass: labels length {} does not match n {}"
+    (trap E2017 (fmt "logreg_accuracy_multiclass: labels length {} does not match n {}"
                 (len labels) n)))
   (for (i (range 0 n))
     (let ((lbl (at labels i)))
       (when (or (< lbl 0) (>= lbl classes))
-        (panic "logreg_accuracy_multiclass: label out of range"))))
+        (trap E2017 "logreg_accuracy_multiclass: label out of range"))))
   (let ((preds (logreg_predict_multiclass x n p classes weights bias))
         (hits (loop ((i 0) (acc 0))
                  (if (= i n)
@@ -96,19 +96,19 @@
 (defn logreg_log_loss_multiclass (labels (Vec Int)) (proba (Vec F64)) (n Int) (classes Int)
       -> F64
   (when (or (< n 1) (< classes 2))
-    (panic "logreg_log_loss_multiclass: requires n >= 1 and classes >= 2"))
+    (trap E2017 "logreg_log_loss_multiclass: requires n >= 1 and classes >= 2"))
   (when (not (= (len labels) n))
-    (panic (fmt "logreg_log_loss_multiclass: labels length {} does not match n {}"
+    (trap E2017 (fmt "logreg_log_loss_multiclass: labels length {} does not match n {}"
                 (len labels) n)))
   (when (not (= (len proba) (* n classes)))
-    (panic (fmt "logreg_log_loss_multiclass: proba length {} does not match n*classes {}"
+    (trap E2017 (fmt "logreg_log_loss_multiclass: proba length {} does not match n*classes {}"
                 (len proba) (* n classes))))
   (let ((total (loop ((i 0) (acc 0.0))
                  (if (= i n)
                      acc
                      (let ((lbl (at labels i)))
                        (when (or (< lbl 0) (>= lbl classes))
-                         (panic "logreg_log_loss_multiclass: label out of range"))
+                         (trap E2017 "logreg_log_loss_multiclass: label out of range"))
                        (let ((pv (min (- 1.0 1.0e-15)
                                       (max 1.0e-15 (at proba (+ (* i classes) lbl))))))
                          (recur (+ i 1) (+ acc (- 0.0 (log pv))))))))))
@@ -201,21 +201,21 @@
                              (l2 F64) (max_iters Int) (tol F64)
       -> LogRegMultiResult
   (when (or (< n 1) (< p 1) (< classes 2))
-    (panic "logreg_fit_multiclass: requires n >= 1, p >= 1, classes >= 2"))
+    (trap E2017 "logreg_fit_multiclass: requires n >= 1, p >= 1, classes >= 2"))
   (when (< l2 0.0)
-    (panic "logreg_fit_multiclass: l2 must be non-negative"))
+    (trap E2017 "logreg_fit_multiclass: l2 must be non-negative"))
   (when (< max_iters 1)
-    (panic "logreg_fit_multiclass: max_iters must be >= 1"))
+    (trap E2017 "logreg_fit_multiclass: max_iters must be >= 1"))
   (when (< tol 0.0)
-    (panic "logreg_fit_multiclass: tol must be non-negative"))
+    (trap E2017 "logreg_fit_multiclass: tol must be non-negative"))
   (when (not (= (len x) (* n p)))
-    (panic (fmt "logreg_fit_multiclass: x length {} does not match n*p {}" (len x) (* n p))))
+    (trap E2017 (fmt "logreg_fit_multiclass: x length {} does not match n*p {}" (len x) (* n p))))
   (when (not (= (len labels) n))
-    (panic (fmt "logreg_fit_multiclass: labels length {} does not match n {}" (len labels) n)))
+    (trap E2017 (fmt "logreg_fit_multiclass: labels length {} does not match n {}" (len labels) n)))
   (for (i (range 0 n))
     (let ((lbl (at labels i)))
       (when (or (< lbl 0) (>= lbl classes))
-        (panic "logreg_fit_multiclass: label out of range"))))
+        (trap E2017 "logreg_fit_multiclass: label out of range"))))
   (let ((xbar (Vec F64) (vec p 0.0))
         (scale (Vec F64) (vec p 0.0)))
     (for (j (range 0 p))
@@ -308,11 +308,11 @@
       -> LogRegMultiTensorResult
   (let ((sx (tensor_f64_shape x)))
     (when (not (= (len sx) 2))
-      (panic "logreg_fit_multiclass_tensor: x must have rank 2 [n p]"))
+      (trap E2013 "logreg_fit_multiclass_tensor: x must have rank 2 [n p]"))
     (let ((n (at sx 0))
           (p (at sx 1)))
       (when (not (= (len labels) n))
-        (panic (fmt "logreg_fit_multiclass_tensor: labels length {} does not match x rows {}"
+        (trap E2017 (fmt "logreg_fit_multiclass_tensor: labels length {} does not match x rows {}"
                     (len labels) n)))
       (let ((r (logreg_fit_multiclass (tensor_f64_to_vec x) labels n p classes
                                       l2 max_iters tol)))
@@ -326,24 +326,24 @@
         (sw (tensor_f64_shape weights))
         (sb (tensor_f64_shape bias)))
     (when (not (= (len sx) 2))
-      (panic "logreg_predict_proba_multiclass_tensor: x must have rank 2 [n p]"))
+      (trap E2013 "logreg_predict_proba_multiclass_tensor: x must have rank 2 [n p]"))
     (when (not (= (len sw) 2))
-      (panic "logreg_predict_proba_multiclass_tensor: weights must have rank 2 [classes p]"))
+      (trap E2013 "logreg_predict_proba_multiclass_tensor: weights must have rank 2 [classes p]"))
     (when (not (= (len sb) 1))
-      (panic "logreg_predict_proba_multiclass_tensor: bias must have rank 1 [classes]"))
+      (trap E2013 "logreg_predict_proba_multiclass_tensor: bias must have rank 1 [classes]"))
     (let ((n (at sx 0))
           (p (at sx 1))
           (wc (at sw 0))
           (wp (at sw 1))
           (nb (at sb 0)))
       (when (not (= wc classes))
-        (panic (fmt "logreg_predict_proba_multiclass_tensor: weights rows {} does not match classes {}"
+        (trap E2017 (fmt "logreg_predict_proba_multiclass_tensor: weights rows {} does not match classes {}"
                     wc classes)))
       (when (not (= wp p))
-        (panic (fmt "logreg_predict_proba_multiclass_tensor: weights cols {} does not match p {}"
+        (trap E2017 (fmt "logreg_predict_proba_multiclass_tensor: weights cols {} does not match p {}"
                     wp p)))
       (when (not (= nb classes))
-        (panic (fmt "logreg_predict_proba_multiclass_tensor: bias length {} does not match classes {}"
+        (trap E2017 (fmt "logreg_predict_proba_multiclass_tensor: bias length {} does not match classes {}"
                     nb classes)))
       (tensor_f64_new [n classes]
                       (logreg_predict_proba_multiclass (tensor_f64_to_vec x) n p classes

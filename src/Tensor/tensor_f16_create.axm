@@ -6,7 +6,7 @@
 (defn tensor_f16_new (shape (Vec Int)) (values (Vec U16)) -> F16Tensor
   (let ((n (tensor_shape_size shape)))
     (when (not (= n (len values)))
-      (panic (fmt "tensor_f16_new: data length {} does not match shape size {}" (len values) n)))
+      (trap E2013 (fmt "tensor_f16_new: data length {} does not match shape size {}" (len values) n)))
     (F16Tensor (tensor_shape_copy shape) (slice values 0 (len values)))))
 
 (defn tensor_f16_zeros (shape (Vec Int)) -> F16Tensor
@@ -35,7 +35,7 @@
 
 (defn tensor_f16_eye (n Int) -> F16Tensor
   (when (< n 0)
-    (panic "tensor_f16_eye: n must be non-negative"))
+    (trap E2017 "tensor_f16_eye: n must be non-negative"))
   (let ((out (Vec U16) (vec (* n n) 0u16)))
     (for (i (range 0 n))
       (set! (at out (+ (* i n) i)) 15360u16))
@@ -48,7 +48,7 @@
         (st (f16_decode (f16_encode step)))
         (out (Vec U16) (vec)))
     (when (= st 0.0)
-      (panic "tensor_f16_arange: step is zero in FP16"))
+      (trap E2017 "tensor_f16_arange: step is zero in FP16"))
     (loop ((x s0) (i 0))
       (let ((keep (or (and (> st 0.0) (< x s1)) (and (< st 0.0) (> x s1)))))
         (if keep
@@ -59,14 +59,14 @@
 
 (defn tensor_f16_from_rows (rows (Vec (Vec U16))) -> F16Tensor
   (when (= (len rows) 0)
-    (panic "tensor_f16_from_rows: at least one row is required"))
+    (trap E2017 "tensor_f16_from_rows: at least one row is required"))
   (let ((nrows (len rows))
         (ncols (len (at rows 0)))
         (out (Vec U16) (vec)))
     (for (r (range 0 nrows))
       (let ((row (at rows r)))
         (when (not (= (len row) ncols))
-          (panic "tensor_f16_from_rows: ragged rows are not allowed"))
+          (trap E2017 "tensor_f16_from_rows: ragged rows are not allowed"))
         (for (c (range 0 ncols))
           (push! out (at row c)))))
     (F16Tensor [nrows ncols] out)))

@@ -48,39 +48,39 @@
 ; ---------------------------------------------------------------------
 (defn gfx_rgb (r Int) (g Int) (b Int) -> Str
   (when (or (< r 0) (> r 255) (< g 0) (> g 255) (< b 0) (> b 255))
-    (panic "gfx_rgb: RGB components must be in [0, 255]"))
+    (trap E2017 "gfx_rgb: RGB components must be in [0, 255]"))
   (fmt "rgb({},{},{})" r g b))
 
 (defn gfx_rgba (r Int) (g Int) (b Int) (a F64) -> Str
   (when (or (< r 0) (> r 255) (< g 0) (> g 255) (< b 0) (> b 255))
-    (panic "gfx_rgba: RGB components must be in [0, 255]"))
+    (trap E2017 "gfx_rgba: RGB components must be in [0, 255]"))
   (when (or (< a 0.0) (> a 1.0))
-    (panic "gfx_rgba: alpha must be in [0, 1]"))
+    (trap E2017 "gfx_rgba: alpha must be in [0, 1]"))
   (fmt "rgba({},{},{},{})" r g b (svg_number a)))
 
 (defn gfx_pen (color Str) (width F64) -> Pen
   (when (= color "")
-    (panic "gfx_pen: color must be non-empty"))
+    (trap E2017 "gfx_pen: color must be non-empty"))
   (when (<= width 0.0)
-    (panic "gfx_pen: width must be positive"))
+    (trap E2017 "gfx_pen: width must be positive"))
   (Pen color width ""))
 
 (defn gfx_pen_dash (color Str) (width F64) (dasharray Str) -> Pen
   (when (= color "")
-    (panic "gfx_pen_dash: color must be non-empty"))
+    (trap E2017 "gfx_pen_dash: color must be non-empty"))
   (when (<= width 0.0)
-    (panic "gfx_pen_dash: width must be positive"))
+    (trap E2017 "gfx_pen_dash: width must be positive"))
   (when (= dasharray "")
-    (panic "gfx_pen_dash: dasharray must be non-empty"))
+    (trap E2017 "gfx_pen_dash: dasharray must be non-empty"))
   (Pen color width dasharray))
 
 (defn gfx_font_style (family Str) (size F64) (style Int) -> Font
   (when (= family "")
-    (panic "gfx_font_style: family must be non-empty"))
+    (trap E2017 "gfx_font_style: family must be non-empty"))
   (when (<= size 0.0)
-    (panic "gfx_font_style: size must be positive"))
+    (trap E2017 "gfx_font_style: size must be positive"))
   (when (or (< style 0) (> style 3))
-    (panic "gfx_font_style: style must be 0, 1, 2 or 3"))
+    (trap E2017 "gfx_font_style: style must be 0, 1, 2 or 3"))
   (Font family size style))
 
 (defn gfx_font (family Str) (size F64) (bold Bool) (italic Bool) -> Font
@@ -96,7 +96,7 @@
 (defn gfx_new (width F64) (height F64)
       -> Graphics
   (when (or (<= width 0.0) (<= height 0.0))
-    (panic "gfx_new: width and height must be positive"))
+    (trap E2017 "gfx_new: width and height must be positive"))
   (Graphics (svg_new width height) width height
          (ref 0.0) (ref 0.0) (ref 0.0) (ref 1.0) (ref 1.0)))
 
@@ -146,7 +146,7 @@
       (g Graphics)
       (sx F64) (sy F64) -> Unit
   (when (or (= sx 0.0) (= sy 0.0))
-    (panic "gfx_scale_transform: scale factors must be non-zero"))
+    (trap E2017 "gfx_scale_transform: scale factors must be non-zero"))
   (let ((rsx (.scale_x g))
         (rsy (.scale_y g)))
     (set! (at rsx) (* (at rsx) sx))
@@ -209,7 +209,7 @@
 
 (defn gfx_points_string (points (Vec F64)) -> Str
   (when (or (!= (mod (len points) 2) 0) (< (len points) 4))
-    (panic "gfx_points_string: points must contain at least 2 (x y) pairs"))
+    (trap E2017 "gfx_points_string: points must contain at least 2 (x y) pairs"))
   (let ((parts (Vec Str) (vec)))
     (for (k (range 0 (div (len points) 2)))
       (push! parts (fmt "{} {}" (svg_number (at points (* 2 k))) (svg_number (at points (+ (* 2 k) 1))))))
@@ -222,7 +222,7 @@
       (g Graphics)
       (color Str) -> Unit
   (when (= color "")
-    (panic "gfx_clear: color must be non-empty"))
+    (trap E2017 "gfx_clear: color must be non-empty"))
   (let ((nodes (.nodes g)))
     (let ((idx (svg_add_rect nodes (svg_root nodes) 0.0 0.0 (.width g) (.height g)
                              color "none" 0.0)))
@@ -268,7 +268,7 @@
       (g Graphics)
       (brush Str) (points (Vec F64)) -> Unit
   (when (= brush "")
-    (panic "gfx_fill_polygon: brush must be non-empty"))
+    (trap E2017 "gfx_fill_polygon: brush must be non-empty"))
   (let ((keys (Vec Str) (vec))
         (vals (Vec Str) (vec)))
     (push! keys "points") (push! vals (gfx_points_string points))
@@ -280,7 +280,7 @@
       (g Graphics)
       (pen Pen) (x F64) (y F64) (width F64) (height F64) -> Unit
   (when (or (< width 0.0) (< height 0.0))
-    (panic "gfx_draw_rectangle: width and height must be non-negative"))
+    (trap E2017 "gfx_draw_rectangle: width and height must be non-negative"))
   (let ((keys (Vec Str) (vec))
         (vals (Vec Str) (vec)))
     (push! keys "x") (push! vals (svg_number x))
@@ -295,9 +295,9 @@
       (g Graphics)
       (brush Str) (x F64) (y F64) (width F64) (height F64) -> Unit
   (when (= brush "")
-    (panic "gfx_fill_rectangle: brush must be non-empty"))
+    (trap E2017 "gfx_fill_rectangle: brush must be non-empty"))
   (when (or (< width 0.0) (< height 0.0))
-    (panic "gfx_fill_rectangle: width and height must be non-negative"))
+    (trap E2017 "gfx_fill_rectangle: width and height must be non-negative"))
   (let ((keys (Vec Str) (vec))
         (vals (Vec Str) (vec)))
     (push! keys "x") (push! vals (svg_number x))
@@ -312,7 +312,7 @@
       (g Graphics)
       (pen Pen) (x F64) (y F64) (width F64) (height F64) -> Unit
   (when (or (< width 0.0) (< height 0.0))
-    (panic "gfx_draw_ellipse: width and height must be non-negative"))
+    (trap E2017 "gfx_draw_ellipse: width and height must be non-negative"))
   (let ((keys (Vec Str) (vec))
         (vals (Vec Str) (vec)))
     (push! keys "cx") (push! vals (svg_number (+ x (/ width 2.0))))
@@ -327,9 +327,9 @@
       (g Graphics)
       (brush Str) (x F64) (y F64) (width F64) (height F64) -> Unit
   (when (= brush "")
-    (panic "gfx_fill_ellipse: brush must be non-empty"))
+    (trap E2017 "gfx_fill_ellipse: brush must be non-empty"))
   (when (or (< width 0.0) (< height 0.0))
-    (panic "gfx_fill_ellipse: width and height must be non-negative"))
+    (trap E2017 "gfx_fill_ellipse: width and height must be non-negative"))
   (let ((keys (Vec Str) (vec))
         (vals (Vec Str) (vec)))
     (push! keys "cx") (push! vals (svg_number (+ x (/ width 2.0))))
@@ -344,7 +344,7 @@
       (g Graphics)
       (pen Pen) (cx F64) (cy F64) (r F64) -> Unit
   (when (< r 0.0)
-    (panic "gfx_draw_circle: radius must be non-negative"))
+    (trap E2017 "gfx_draw_circle: radius must be non-negative"))
   (let ((keys (Vec Str) (vec))
         (vals (Vec Str) (vec)))
     (push! keys "cx") (push! vals (svg_number cx))
@@ -358,9 +358,9 @@
       (g Graphics)
       (brush Str) (cx F64) (cy F64) (r F64) -> Unit
   (when (= brush "")
-    (panic "gfx_fill_circle: brush must be non-empty"))
+    (trap E2017 "gfx_fill_circle: brush must be non-empty"))
   (when (< r 0.0)
-    (panic "gfx_fill_circle: radius must be non-negative"))
+    (trap E2017 "gfx_fill_circle: radius must be non-negative"))
   (let ((keys (Vec Str) (vec))
         (vals (Vec Str) (vec)))
     (push! keys "cx") (push! vals (svg_number cx))
@@ -374,7 +374,7 @@
       (g Graphics)
       (pen Pen) (d Str) -> Unit
   (when (= d "")
-    (panic "gfx_draw_path: path data must be non-empty"))
+    (trap E2017 "gfx_draw_path: path data must be non-empty"))
   (let ((keys (Vec Str) (vec))
         (vals (Vec Str) (vec)))
     (push! keys "d") (push! vals d)
@@ -388,9 +388,9 @@
       (g Graphics)
       (brush Str) (d Str) -> Unit
   (when (= brush "")
-    (panic "gfx_fill_path: brush must be non-empty"))
+    (trap E2017 "gfx_fill_path: brush must be non-empty"))
   (when (= d "")
-    (panic "gfx_fill_path: path data must be non-empty"))
+    (trap E2017 "gfx_fill_path: path data must be non-empty"))
   (let ((keys (Vec Str) (vec))
         (vals (Vec Str) (vec)))
     (push! keys "d") (push! vals d)
@@ -406,7 +406,7 @@
       (text Str)
       (font Font) (brush Str) (x F64) (y F64) -> Unit
   (when (= brush "")
-    (panic "gfx_draw_string: brush must be non-empty"))
+    (trap E2017 "gfx_draw_string: brush must be non-empty"))
   (let ((keys (Vec Str) (vec))
         (vals (Vec Str) (vec)))
     (push! keys "x") (push! vals (svg_number x))
@@ -422,7 +422,7 @@
       (text Str)
       (font Font) (brush Str) (cx F64) (cy F64) -> Unit
   (when (= brush "")
-    (panic "gfx_draw_string_centered: brush must be non-empty"))
+    (trap E2017 "gfx_draw_string_centered: brush must be non-empty"))
   (let ((keys (Vec Str) (vec))
         (vals (Vec Str) (vec)))
     (push! keys "x") (push! vals (svg_number cx))

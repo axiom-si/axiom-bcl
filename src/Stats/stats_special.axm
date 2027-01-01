@@ -8,7 +8,7 @@
 ; ---------------------------------------------------------------------
 (defn stats_lgamma (x F64) -> F64
   (when (<= x 0.0)
-    (panic "stats_lgamma: argument must be positive"))
+    (trap E2017 "stats_lgamma: argument must be positive"))
   (let ((xx (if (< x 0.5) (+ x 1.0) x))
         (shift (if (< x 0.5) (- 0.0 (log x)) 0.0))
         (z (- xx 1.0))
@@ -101,9 +101,9 @@
 
 (defn stats_gammp (a F64) (x F64) -> F64
   (when (<= a 0.0)
-    (panic "stats_gammp: shape a must be positive"))
+    (trap E2013 "stats_gammp: shape a must be positive"))
   (when (< x 0.0)
-    (panic "stats_gammp: x must be non-negative"))
+    (trap E2017 "stats_gammp: x must be non-negative"))
   (if (= x 0.0)
       0.0
       (let ((pref (exp (+ (- 0.0 x) (* a (log x)) (- (stats_lgamma a))))))
@@ -123,9 +123,9 @@
 
 (defn stats_gammq (a F64) (x F64) -> F64
   (when (<= a 0.0)
-    (panic "stats_gammq: shape a must be positive"))
+    (trap E2013 "stats_gammq: shape a must be positive"))
   (when (< x 0.0)
-    (panic "stats_gammq: x must be non-negative"))
+    (trap E2017 "stats_gammq: x must be non-negative"))
   (if (= x 0.0)
       1.0
       (let ((pref (exp (+ (- 0.0 x) (* a (log x)) (- (stats_lgamma a))))))

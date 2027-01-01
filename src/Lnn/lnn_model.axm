@@ -70,9 +70,9 @@
 (defn lnn_model_init (in_dim Int) (hidden_dim Int) (out_dim Int) (dt F64) (seed Int)
   -> LnnModel
   (when (or (<= in_dim 0) (<= hidden_dim 0) (<= out_dim 0))
-    (panic "lnn_model_init: dimensions must be positive"))
+    (trap E2013 "lnn_model_init: dimensions must be positive"))
   (when (or (<= dt 0.0) (> dt 1.0))
-    (panic "lnn_model_init: dt must be in (0, 1]"))
+    (trap E2017 "lnn_model_init: dt must be in (0, 1]"))
   (let ((lim_i (sqrt (/ 6.0 (toF64 (+ in_dim hidden_dim)))))
         (lim_r (sqrt (/ 6.0 (toF64 (+ hidden_dim hidden_dim)))))
         (lim_o (sqrt (/ 6.0 (toF64 (+ hidden_dim out_dim)))))

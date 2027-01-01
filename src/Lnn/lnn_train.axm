@@ -12,7 +12,7 @@
   -> LnnGrad
   (let ((sx (tensor_f64_shape x)) (sy (tensor_f64_shape y)) (sp (tensor_f64_shape (.probs cache))))
     (when (or (not (= (len sy) 2)) (not (= (at sy 0) (at sp 0))) (not (= (at sy 1) (at sp 1))))
-      (panic "lnn_train_step: target shape must be [batch, classes]"))
+      (trap E2013 "lnn_train_step: target shape must be [batch, classes]"))
     (let ((n (at sx 0)) (timesteps (at sx 1)) (din (at sx 2)) (hid (at (tensor_f64_shape (.hstate cache)) 2)) (out_dim (at sp 1)) (dt (lnn_dt m))
           (probsf (.values (.probs cache))) (yf (.values y)) (hf (.values (.hstate cache))) (zf (.values (.zt cache))) (gf (.values (.gt cache)))
           (meanf (.values (.meanh cache))) (recf (.values (lnn_wrec m))) (ugf (.values (lnn_ugate m))) (woutf (.values (lnn_wout m)))
@@ -83,6 +83,6 @@
 (defn lnn_fit (m LnnModel)
                 (x F64Tensor) (y F64Tensor) (epochs Int) (lr F64)
   -> LnnModel
-  (when (< epochs 0) (panic "lnn_fit: epochs must be non-negative"))
+  (when (< epochs 0) (trap E2017 "lnn_fit: epochs must be non-negative"))
   (loop ((e 0) (cur m))
     (if (= e epochs) cur (recur (+ e 1) (lnn_train_step cur x y lr)))))
