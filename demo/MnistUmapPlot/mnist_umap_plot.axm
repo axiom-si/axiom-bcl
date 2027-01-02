@@ -53,7 +53,11 @@
   (let ((args (command_line_args))
         (data_dir (if (> (len args) 0) (at args 0) default_data_dir))
         (svg_path (if (> (len args) 1) (at args 1) default_svg_path))
-        (limit (if (> (len args) 2) (at args 2) 0)))
+        (limit (if (> (len args) 2)
+                 (match (parse_int (at args 2))
+                   ((Some v) v)
+                   (None 0))
+                 0)))
     ; Full MNIST train split by default (limit > 0 only for diagnostics).
     (let ((ds (mnist_load_dataset data_dir "train" limit 1 2))
           (imgs (.imgs ds))
