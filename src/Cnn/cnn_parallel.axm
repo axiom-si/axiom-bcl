@@ -122,8 +122,7 @@
                             (if (= cob coblocks)
                                 ()
                                 (do
-                                  (let ((pos (+ obase (* (+ (* (* oh wc) ow) co)
-                                                         (* cob 4))))
+                                  (let ((pos (+ obase (* (+ (* (* oh wc) ow) co) (* cob 4))))
                                         (wof (* cob 4)))
                                     (v4_store convb pos (v4_load bb wof))
                                     (loop ((r 0))
@@ -140,19 +139,21 @@
                                                           (do
                                                             (let ((xv (v4_splat
                                                                         (at xb
-                                                                            (+ xbase
-                                                                               (* (+ (* (+ (* (+ oh k) r) w) (+ ow c)) ci)
-                                                                                  kk)))))
+                                                                          (+ xbase
+                                                                            (* (+ (* (+ (* (+ oh k) r) w)
+                                                                                   (+ ow c))
+                                                                                 ci)
+                                                                               kk))))
                                                                   (wv (v4_load wb
-                                                                              (+ (* (* (+ (* (+ (* r k) c) ci) kk) co)
-                                                                                 wof))))
+                                                                        (+ (* (+ (* (+ (* r k) c) ci) kk) co)
+                                                                           wof))))
                                                               (v4_store convb pos
                                                                         (+ (v4_load convb pos)
                                                                            (* xv wv)))))
                                                             (recur (+ kk 1)))))
                                                     (recur (+ c 1)))))
                                             (recur (+ r 1)))))
-                                    (recur (+ cob 1))))))
+                                    (recur (+ cob 1)))))
                           (recur (+ ow 1)))))
                   (recur (+ oh 1)))))))))))
 
@@ -394,7 +395,7 @@
                                                       (if (> b3 b0) i3 i0)))))
                                         (set! (at dz ai)
                                               (+ (at dz ai) (at pooledb (+ pidx ch)))))
-                                      (recur (+ ch 1)))))
+                                      (recur (+ ch 1)))))))
                           (recur (+ pw 1)))))
                   (recur (+ ph 1)))))))))
     (loop ((i 0))
