@@ -1,7 +1,7 @@
 ; AXIOM BCL: Xml - xml_render (split from xml.axm)
 
 (use str [chars join parse_int ord chr starts_with?])
-(use coll [len slice append push! keys map])
+(use coll [len slice append push! keys map range])
 
 ; ---------------------------------------------------------------------
 ; Serialization and builders
@@ -23,12 +23,35 @@
                 (if (= kind "cdata") (append "<![CDATA[" (append (xml_text nodes i) "]]>"))
                     ""))))))
 
+; Linear-time DOM serialization: build an adjacency bucket per parent once,
+; then concatenate fragments with join (string-builder backed) instead of
+; repeated quadratic string append or repeated full-table child scans.
+(defn xml_write_buckets (nodes (Vec XmlNode)) (buckets (Vec (Vec Int)))
+                         (i Int) -> Str
+  (let ((kind (xml_kind nodes i)))
+    (if (= kind "element")
+        (let ((name (xml_name nodes i))
+              (attrs (xml_attrs nodes i))
+              (kids (at buckets i))
+              (body (join "" (for_collect (c kids)
+                                          (xml_write_buckets nodes buckets c)))))
+          (append (append "<" (append name attrs))
+                  (append ">" (append body (append "</" (append name ">"))))))
+        (if (= kind "text") (xml_escape (xml_text nodes i))
+            (if (= kind "comment") (append "<!--" (append (xml_text nodes i) "-->"))
+                (if (= kind "cdata") (append "<![CDATA[" (append (xml_text nodes i) "]]>"))
+                    ""))))))
+
 (defn xml_serialize (nodes (Vec XmlNode)) -> Str
-  (let ((kids (xml_child_indices nodes 0)))
-    (loop ((k 0) (out ""))
-      (if (= k (len kids))
-          out
-          (recur (+ k 1) (append out (xml_write_node nodes (at kids k))))))))
+  (let ((n (len nodes))
+        (buckets (for_collect (_p (range 0 n))
+                              (let ((b (Vec Int) (vec))) b))))
+    (for (idx (range 1 n))
+      (let ((p (xml_parent nodes idx)))
+        (when (and (>= p 0) (< p n))
+          (push! (at buckets p) idx))))
+    (join "" (for_collect (r (at buckets 0))
+                          (xml_write_buckets nodes buckets r)))))
 
 (defn xml_pretty_node (nodes (Vec XmlNode)) (i Int) (indent Int) -> Str
   (let ((kind (xml_kind nodes i))

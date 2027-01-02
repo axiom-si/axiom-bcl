@@ -1,0 +1,276 @@
+; AXIOM BCL: Umap - umap3_parallel
+; SIMD + parallel 3D UMAP for full-scale datasets (e.g. all 60,000 MNIST samples).
+;
+; Strategy (landmark / Nyström UMAP):
+;   1. Select m landmarks evenly across all n samples.
+;   2. (V4 F64) SIMD squared-distance kernels + __par_for worker threads build
+;      the m x m landmark distance matrix.
+;   3. Fuzzy simplicial-set graph (kNN smooth membership + fuzzy union) on the
+;      landmarks, optimized in 3D with parallel gradient accumulation.
+;   4. Chunked out-of-sample projection of every one of the n samples:
+;      SIMD distances to landmarks, UMAP fuzzy membership weights, weighted
+;      average of landmark 3D coordinates.
+;
+; Complexity: O(n * m * d / (4 * threads)) SIMD-parallel distance work and
+; O(m^2) embedding optimization, so full MNIST is tractable in seconds instead
+; of the O(n^2 * d) memory blow-up of dense pairwise tensors.
+
+(use coll [vec len push! range])
+(use math [sqrt exp log abs])
+(use str [fmt])
+
+(def umap_p_a F64 1.5769434603113077)
+(def umap_p_b F64 0.8950608781227859)
+(def umap_chunk Int 1024)
+
+; ---------------------------------------------------------------------
+; SIMD (V4 F64) squared Euclidean distance
+; ---------------------------------------------------------------------
+(defn umap3_sqdist_simd (x (Vec F64)) (xo Int)
+                         (lm (Vec F64)) (lo Int) (d Int) -> F64
+  (when (or (< xo 0) (< lo 0) (< d 4) (!= (mod d 4) 0))
+    (trap E2017 "umap3_sqdist_simd: requires d >= 4 and divisible by 4"))
+  (let ((blocks (div d 4))
+        (vacc (loop ((b 0) (s (v4 0.0 0.0 0.0 0.0)))
+                (if (= b blocks)
+                    s
+                    (let ((off (* b 4))
+                          (diff (- (v4_load x (+ xo off))
+                                   (v4_load lm (+ lo off)))))
+                      (recur (+ b 1) (+ s (* diff diff))))))))
+    (hsum vacc)))
+
+; Fill rows [0, rows) of a (rows x m) distance matrix in parallel.
+(defn umap3_dist_block (x (Vec F64)) (lm (Vec F64))
+                        (m Int) (d Int) (out (Vec F64))
+                        (row_base Int) (rows Int) -> Unit
+  (when (or (< rows 1) (< m 1) (!= (len out) (* rows m)))
+    (trap E2017 "umap3_dist_block: invalid distance buffer size"))
+  (__par_for 0 rows
+    (fn ((i Int))
+      (let ((xo (* (+ row_base i) d)))
+        (for (j (range 0 m))
+          (set! (at out (+ (* i m) j))
+                (umap3_sqdist_simd x xo lm (* j d) d)))))))
+
+; ---------------------------------------------------------------------
+; Fuzzy simplicial-set graph from a flat squared-distance matrix
+; ---------------------------------------------------------------------
+(defn umap3_fuzzy_graph_fast (dists (Vec F64)) (m Int) (k Int) -> (Vec F64)
+  (when (or (< m 2) (< k 2) (> k (- m 1)) (!= (len dists) (* m m)))
+    (trap E2017 "umap3_fuzzy_graph_fast: invalid m, k or distance matrix"))
+  (let ((directed (Vec F64) (vec (* m m) 0.0))
+        (wmat (Vec F64) (vec (* m m) 0.0))
+        (target (/ (log (toF64 k)) (log 2.0))))
+    (__par_for 0 m
+      (fn ((i Int))
+        (let ((used (Vec Int) (vec m 0))
+              (nb (Vec Int) (vec))
+              (sd (Vec F64) (vec)))
+          (for (t (range 0 k))
+            (let ((best (loop ((j 0) (best_j -1) (best_d 1.0e300))
+                         (if (= j m)
+                             (tuple best_j best_d)
+                             (if (or (= j i) (!= (at used j) 0))
+                                 (recur (+ j 1) best_j best_d)
+                                 (let ((dv (at dists (+ (* i m) j))))
+                                   (if (or (= best_j -1) (< dv best_d))
+                                       (recur (+ j 1) j dv)
+                                       (recur (+ j 1) best_j best_d))))))))
+              (set! (at used (at best 0)) 1)
+              (push! nb (at best 0))
+              (push! sd (at best 1))))
+          (let ((rho (sqrt (at sd 0)))
+                (sigma (loop ((it 0) (low 0.0) (high -1.0) (sig 1.0))
+                         (if (>= it 64)
+                             sig
+                             (let ((s (loop ((t 0) (acc 0.0))
+                                        (if (= t k)
+                                            acc
+                                            (let ((gap (if (> (sqrt (at sd t)) rho)
+                                                           (- (sqrt (at sd t)) rho)
+                                                           0.0)))
+                                              (recur (+ t 1) (+ acc (exp (- (/ gap sig))))))))))
+                               (if (< (abs (- s target)) 1.0e-5)
+                                   sig
+                                   (if (> s target)
+                                       (recur (+ it 1) low sig (/ (+ low sig) 2.0))
+                                       (if (< high 0.0)
+                                           (recur (+ it 1) sig high (* sig 2.0))
+                                           (recur (+ it 1) sig high (/ (+ sig high) 2.0))))))))))
+            (for (t (range 0 k))
+              (let ((gap (if (> (sqrt (at sd t)) rho)
+                             (- (sqrt (at sd t)) rho)
+                             0.0)))
+                (set! (at directed (+ (* i m) (at nb t)))
+                      (exp (- (/ gap sigma))))))))))
+    (__par_for 0 m
+      (fn ((i Int))
+        (for (j (range (+ i 1) m))
+          (let ((vij (at directed (+ (* i m) j)))
+                (vji (at directed (+ (* j m) i)))
+                (w (+ (+ vij vji) (- 0.0 (* vij vji)))))
+            (set! (at wmat (+ (* i m) j)) w)
+            (set! (at wmat (+ (* j m) i)) w)))))
+    wmat))
+
+; ---------------------------------------------------------------------
+; Parallel 3D fuzzy cross-entropy optimization with SIMD distance term
+; ---------------------------------------------------------------------
+(defn umap3_grad_simd (yflat (Vec F64)) (gflat (Vec F64))
+                       (n Int) (i Int) -> UmapGrad3
+  (let ((yi0 (at yflat (* i 3)))
+        (yi1 (at yflat (+ (* i 3) 1)))
+        (yi2 (at yflat (+ (* i 3) 2))))
+    (loop ((j 0) (gx 0.0) (gy 0.0) (gz 0.0))
+      (if (= j n)
+          (UmapGrad3 gx gy gz)
+          (if (= j i)
+              (recur (+ j 1) gx gy gz)
+              (let ((dx (- yi0 (at yflat (* j 3))))
+                    (dy (- yi1 (at yflat (+ (* j 3) 1))))
+                    (dz (- yi2 (at yflat (+ (* j 3) 2))))
+                    (d2 (hsum (* (v4 dx dy dz 0.0) (v4 dx dy dz 0.0)))))
+                (let ((d2s (if (< d2 1.0e-12) 1.0e-12 d2))
+                      (w (at gflat (+ (* i n) j))))
+                  (let ((powb (exp (* umap_p_b (log d2s))))
+                        (q (/ 1.0 (+ 1.0 (* umap_p_a powb)))))
+                    (let ((ratio (/ (- w q) (+ (- 1.0 q) 1.0e-12)))
+                          (coef (* (* (* 2.0 umap_p_a) umap_p_b) (/ powb d2s) q ratio)))
+                      (recur (+ j 1)
+                             (+ gx (* coef dx))
+                             (+ gy (* coef dy))
+                             (+ gz (* coef dz))))))))))))
+
+(defn umap3_optimize_par (gflat (Vec F64)) (n Int) (max_iters Int)
+                          (learning_rate F64) (seed Int) -> UmapResult
+  (when (or (< n 2) (< max_iters 1) (<= learning_rate 0.0))
+    (trap E2017 "umap3_optimize_par: invalid parameters"))
+  (let ((yflat (Vec F64) (vec))
+        (vflat (Vec F64) (vec (* 3 n) 0.0))
+        (gbuf (Vec F64) (vec (* 3 n) 0.0)))
+    (loop ((k 0) (st (mod seed 2147483648)))
+      (if (= k (* 3 n))
+          true
+          (let ((nxt (umap_rng_next st))
+                (u (- (* (/ (toF64 (at nxt 1)) 32768.0) 2.0) 1.0)))
+            (push! yflat (* u 0.1))
+            (recur (+ k 1) (at nxt 0)))))
+    (for (iter (range 0 max_iters))
+      (__par_for 0 n
+        (fn ((i Int))
+          (let ((g (umap3_grad_simd yflat gflat n i))
+                (norm (sqrt (+ (+ (* (.gx g) (.gx g)) (* (.gy g) (.gy g)))
+                               (* (.gz g) (.gz g)))))
+                (scale (if (> norm 1.0) (/ 1.0 norm) 1.0)))
+            (set! (at gbuf (* i 3)) (* (.gx g) scale))
+            (set! (at gbuf (+ (* i 3) 1)) (* (.gy g) scale))
+            (set! (at gbuf (+ (* i 3) 2)) (* (.gz g) scale)))))
+      (for (i (range 0 n))
+        (let ((vx (- (* 0.9 (at vflat (* i 3))) (* learning_rate (at gbuf (* i 3)))))
+              (vy (- (* 0.9 (at vflat (+ (* i 3) 1))) (* learning_rate (at gbuf (+ (* i 3) 1)))))
+              (vz (- (* 0.9 (at vflat (+ (* i 3) 2))) (* learning_rate (at gbuf (+ (* i 3) 2))))))
+          (set! (at vflat (* i 3)) vx)
+          (set! (at vflat (+ (* i 3) 1)) vy)
+          (set! (at vflat (+ (* i 3) 2)) vz)
+          (set! (at yflat (* i 3)) (+ (at yflat (* i 3)) vx))
+          (set! (at yflat (+ (* i 3) 1)) (+ (at yflat (+ (* i 3) 1)) vy))
+          (set! (at yflat (+ (* i 3) 2)) (+ (at yflat (+ (* i 3) 2)) vz)))))
+    (UmapResult yflat (umap3_loss yflat gflat n))))
+
+; ---------------------------------------------------------------------
+; Out-of-sample projection of one sample onto landmark 3D embedding
+; ---------------------------------------------------------------------
+(defn umap3_project_row (x (Vec F64)) (xo Int)
+                         (lm (Vec F64)) (ylm (Vec F64))
+                         (dists (Vec F64)) (doff Int) (m Int) (d Int) (k Int)
+                         (yout (Vec F64)) (yi Int) -> Unit
+  (let ((used (Vec Int) (vec m 0))
+        (nb (Vec Int) (vec))
+        (sd (Vec F64) (vec))
+        (target (/ (log (toF64 k)) (log 2.0))))
+    (for (j (range 0 m))
+      (set! (at dists (+ doff j)) (umap3_sqdist_simd x xo lm (* j d) d)))
+    (for (t (range 0 k))
+      (let ((best (loop ((j 0) (best_j -1) (best_d 1.0e300))
+                   (if (= j m)
+                       (tuple best_j best_d)
+                       (if (!= (at used j) 0)
+                           (recur (+ j 1) best_j best_d)
+                           (let ((dv (at dists (+ doff j))))
+                             (if (or (= best_j -1) (< dv best_d))
+                                 (recur (+ j 1) j dv)
+                                 (recur (+ j 1) best_j best_d))))))))
+        (set! (at used (at best 0)) 1)
+        (push! nb (at best 0))
+        (push! sd (at best 1))))
+    (let ((rho (sqrt (at sd 0)))
+          (sigma (loop ((it 0) (low 0.0) (high -1.0) (sig 1.0))
+                   (if (>= it 64)
+                       sig
+                       (let ((s (loop ((t 0) (acc 0.0))
+                                  (if (= t k)
+                                      acc
+                                      (let ((gap (if (> (sqrt (at sd t)) rho)
+                                                     (- (sqrt (at sd t)) rho)
+                                                     0.0)))
+                                        (recur (+ t 1) (+ acc (exp (- (/ gap sig))))))))))
+                         (if (< (abs (- s target)) 1.0e-5)
+                             sig
+                             (if (> s target)
+                                 (recur (+ it 1) low sig (/ (+ low sig) 2.0))
+                                 (if (< high 0.0)
+                                     (recur (+ it 1) sig high (* sig 2.0))
+                                     (recur (+ it 1) sig high (/ (+ sig high) 2.0))))))))))
+      (let ((weights (Vec F64) (vec))
+            (wsum (ref 0.0)))
+        (for (t (range 0 k))
+          (let ((gap (if (> (sqrt (at sd t)) rho)
+                         (- (sqrt (at sd t)) rho)
+                         0.0))
+                (w (exp (- (/ gap sigma)))))
+            (push! weights w)
+            (set! (at wsum) (+ (at wsum) w))))
+        (let ((denom (if (> (at wsum) 1.0e-12) (at wsum) 1.0)))
+          (for (c (range 0 3))
+            (let ((acc (ref 0.0)))
+              (for (t (range 0 k))
+                (set! (at acc)
+                      (+ (at acc)
+                         (* (at weights t)
+                            (at ylm (+ (* (at nb t) 3) c))))))
+              (set! (at yout (+ (* yi 3) c)) (/ (at acc) denom)))))))))
+
+; ---------------------------------------------------------------------
+; Public entry point: full-data 3D UMAP with SIMD + parallel execution
+; ---------------------------------------------------------------------
+(defn umap_fit3_parallel (x (Vec F64)) (n Int) (d Int) (m Int)
+                          (n_neighbors Int) (max_iters Int)
+                          (learning_rate F64) (seed Int) -> UmapResult
+  (when (or (< n 2) (< d 4) (!= (mod d 4) 0)
+            (< m 2) (> m n) (< n_neighbors 2) (> n_neighbors (- m 1)))
+    (trap E2017 "umap_fit3_parallel: invalid n, d (multiple of 4), m or n_neighbors"))
+  (when (not (= (len x) (* n d)))
+    (trap E2017 (fmt "umap_fit3_parallel: data length {} does not match n*d {}" (len x) (* n d))))
+  (let ((stride (div n m))
+        (lm (Vec F64) (vec))
+        (yall (Vec F64) (vec (* 3 n) 0.0)))
+    (for (i (range 0 m))
+      (let ((src (* (min (- n 1) (* i stride)) d)))
+        (for (j (range 0 d))
+          (push! lm (at x (+ src j))))))
+    (let ((dm_lm (Vec F64) (vec (* m m) 0.0)))
+      (umap3_dist_block lm lm m m d dm_lm 0 m)
+      (let ((gflat (umap3_fuzzy_graph_fast dm_lm m n_neighbors))
+            (res (umap3_optimize_par gflat m max_iters learning_rate seed))
+            (ylm (.embedding res)))
+        (for (base (range 0 n umap_chunk))
+          (let ((rows (min umap_chunk (- n base)))
+                (dists (Vec F64) (vec (* rows m) 0.0)))
+            (umap3_dist_block x lm n m d dists base rows)
+            (__par_for 0 rows
+              (fn ((i Int))
+                (umap3_project_row x (* (+ base i) d) lm ylm
+                                   dists (* i m) m d n_neighbors
+                                   yall (+ base i)))))))
+        (UmapResult yall (.loss res))))))

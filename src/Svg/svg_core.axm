@@ -91,7 +91,11 @@
     out))
 
 (defn svg_try_root (nodes (Vec XmlNode)) -> Int
-  (let ((kids (svg_child_indices_of nodes 0)))
+  (if (and (>= (len nodes) 2)
+           (= (xml_kind nodes 1) "element")
+           (= (xml_name nodes 1) "svg"))
+      1
+      (let ((kids (svg_child_indices_of nodes 0)))
     (loop ((k 0) (found -1))
       (if (or (>= found 0) (= k (len kids)))
           found
@@ -99,7 +103,7 @@
             (if (and (= (xml_kind nodes c) "element")
                      (= (xml_name nodes c) "svg"))
                 (recur (+ k 1) c)
-                (recur (+ k 1) found)))))))
+                (recur (+ k 1) found))))))))
 
 (defn svg_root (nodes (Vec XmlNode)) -> Int
   (let ((r (svg_try_root nodes)))

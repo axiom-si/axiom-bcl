@@ -68,26 +68,22 @@
 
 (defn plot3_project (points (Vec PlotPoint3)) (b (Vec F64)) -> Plot3Projected
   (let ((norm (Vec F64) (vec))
-        (depths (Vec F64) (vec))
-        (umin (ref 1.0e300))
-        (umax (ref (- 0.0 1.0e300)))
-        (vmin (ref 1.0e300))
-        (vmax (ref (- 0.0 1.0e300))))
+        (depths (Vec F64) (vec)))
     (for (p points)
       (let ((nx (plot_axis_norm (.x p) (at b 0) (at b 1)))
             (ny (plot_axis_norm (.y p) (at b 2) (at b 3)))
-            (nz (plot_axis_norm (.z p) (at b 4) (at b 5)))
-            (u (plot_proj_u nx ny))
-            (v (plot_proj_v nx ny nz)))
+            (nz (plot_axis_norm (.z p) (at b 4) (at b 5))))
         (push! norm nx)
         (push! norm ny)
         (push! norm nz)
-        (push! depths (plot_proj_depth nx ny nz))
-        (set! (at umin) (min u (at umin)))
-        (set! (at umax) (max u (at umax)))
-        (set! (at vmin) (min v (at vmin)))
-        (set! (at vmax) (max v (at vmax)))))
-    (Plot3Projected norm depths (at umin) (at umax) (at vmin) (at vmax))))
+        (push! depths (plot_proj_depth nx ny nz))))
+    ; Projection bounds of the enclosing wireframe cube [-1,1]^3:
+    ;   u = 0.8660254*(x-y) in [-sqrt(3), sqrt(3)]
+    ;   v = 0.5*(x+y) - 0.85*z in [-1.85, 1.85]
+    ; Using the cube bounds (not the data bounds) keeps the frame, points and
+    ; legend aligned inside the canvas.
+    (Plot3Projected norm depths (- 0.0 1.7320508075688772) 1.7320508075688772
+                    (- 0.0 1.85) 1.85)))
 
 (defn plot3_draw_frame (g Graphics) (cx F64) (cy F64)
                         (uc F64) (vc F64) (scale F64) -> Unit
@@ -144,10 +140,10 @@
     (let ((proj (plot3_project points (plot3_bounds points)))
           (left 88.0)
           (top 66.0)
-          (right (- width 210.0))
+          (right (- width 215.0))
           (bottom (- height 72.0)))
-      (let ((scale (min (/ (- right left) (max 0.1 (- (.umax proj) (.umin proj))))
-                        (/ (- bottom top) (max 0.1 (- (.vmax proj) (.vmin proj))))))
+      (let ((scale (* 0.90 (min (/ (- right left) (max 0.1 (- (.umax proj) (.umin proj))))
+                                (/ (- bottom top) (max 0.1 (- (.vmax proj) (.vmin proj)))))))
             (cx (/ (+ left right) 2.0))
             (cy (/ (+ top bottom) 2.0))
             (uc (/ (+ (.umin proj) (.umax proj)) 2.0))

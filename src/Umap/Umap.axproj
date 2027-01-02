@@ -18,7 +18,10 @@
     "umap_fit_tensor",
     "umap_fit",
     "umap_fit3_tensor",
-    "umap_fit3"
+    "umap_fit3",
+    "umap3_sqdist_simd",
+    "umap3_dist_block",
+    "umap_fit3_parallel"
   ],
   "references": [ "../Tensor/Tensor.axproj" ]
 }
