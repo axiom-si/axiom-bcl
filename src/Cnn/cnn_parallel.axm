@@ -152,7 +152,7 @@
                                                             (recur (+ kk 1)))))
                                                     (recur (+ c 1)))))
                                             (recur (+ r 1)))))
-                                    (recur (+ cob 1)))))
+                                    (recur (+ cob 1))))))
                           (recur (+ ow 1)))))
                   (recur (+ oh 1))))))))))))
 
