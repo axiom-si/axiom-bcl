@@ -30,7 +30,7 @@ $psi.RedirectStandardError = $true
 $psi.CreateNoWindow = $true
 
 $proc = [System.Diagnostics.Process]::Start($psi)
-Write-Host ("[memory-guard] started pid=" + $proc.Id + " limit=" + $LimitMb + " MB")
+Write-Host ("[memory-guard] started pid=" + $proc.Id + " limit=" + $LimitMb + " MB (physical working set)")
 
 $peakMb = 0.0
 $killed = $false
@@ -41,10 +41,10 @@ $errTask = $proc.StandardError.ReadToEndAsync()
 while (-not $proc.HasExited) {
     try {
         $proc.Refresh()
-        $mb = [math]::Round($proc.PrivateMemorySize64 / 1MB, 1)
+        $mb = [math]::Round($proc.WorkingSet64 / 1MB, 1)
         if ($mb -gt $peakMb) { $peakMb = $mb }
         Write-Host ("[memory-guard] pid=" + $proc.Id + " mem=" + $mb + " MB (peak " + $peakMb + " MB)")
-        if ($proc.PrivateMemorySize64 -gt $limitBytes) {
+        if ($proc.WorkingSet64 -gt $limitBytes) {
             Write-Host ("[memory-guard] LIMIT EXCEEDED (" + $mb + " MB > " + $LimitMb + " MB), killing process")
             try { $proc.Kill($true) } catch { $proc.Kill() }
             $killed = $true
