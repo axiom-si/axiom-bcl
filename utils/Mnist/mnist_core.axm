@@ -42,6 +42,22 @@
 ; ---------------------------------------------------------------------
 ; In-memory IDX parsing
 ; ---------------------------------------------------------------------
+; Allocation-free inner pooling loop: no range Vec, no ref cell.
+(defn mnist_pool_pixel (buf (Vec Int)) (rows Int) (cols Int)
+                        (i Int) (r Int) (c Int) (pool Int) -> F64
+  (let ((denom (toF64 (* pool pool 255))))
+    (/ (loop ((br 0) (acc 0.0))
+         (if (= br pool)
+             acc
+             (recur (+ br 1)
+                    (loop ((bc 0) (a2 acc))
+                      (if (= bc pool)
+                          a2
+                          (let ((off (+ 16 (+ (* (+ (* i rows) (+ (* r pool) br)) cols)
+                                              (+ (* c pool) bc)))))
+                            (recur (+ bc 1) (+ a2 (toF64 (at buf off))))))))))
+       denom)))
+
 (defn mnist_parse_images (buf (Vec Int)) (max_count Int) (stride Int) (pool Int) -> MnistImages
   (when (or (< (len buf) 16) (< stride 1) (< pool 1))
     (trap E2017 "mnist_parse_images: invalid buffer or stride/pool"))
@@ -59,24 +75,24 @@
       (trap E2017 "mnist_parse_images: byte length does not match IDX3 header"))
     (let ((out_rows (div rows pool))
           (out_cols (div cols pool))
-          (denom (* (toF64 pool) (toF64 pool) 255.0))
-          (pixels (Vec F64) (vec))
-          (kept (ref 0)))
-      (for (i (range 0 n))
-        (when (and (= (mod i stride) 0)
-                   (or (<= max_count 0) (< (at kept) max_count)))
-          (for (r (range 0 out_rows))
-            (for (c (range 0 out_cols))
-              (let ((acc (ref 0.0)))
-                (for (br (range 0 pool))
-                  (for (bc (range 0 pool))
-                    (let ((src_r (+ (* r pool) br))
-                          (src_c (+ (* c pool) bc))
-                          (off (+ 16 (+ (* (+ (* i rows) src_r) cols) src_c))))
-                      (set! (at acc) (+ (at acc) (toF64 (at buf off)))))))
-                (push! pixels (/ (at acc) denom)))))
-          (set! (at kept) (+ (at kept) 1))))
-      (MnistImages (at kept) out_rows out_cols pixels))))
+          (avail (+ (div (- n 1) stride) 1))
+          (total (if (> max_count 0) (min max_count avail) avail))
+          (pixels (Vec F64) (vec (* (* total out_rows) out_cols) 0.0)))
+      (loop ((k 0) (outidx 0))
+        (if (= k total)
+            (MnistImages total out_rows out_cols pixels)
+            (let ((i (* k stride))
+                  (nextidx (loop ((r 0) (idx outidx))
+                             (if (= r out_rows)
+                                 idx
+                                 (recur (+ r 1)
+                                        (loop ((c 0) (j idx))
+                                          (if (= c out_cols)
+                                              j
+                                              (do (set! (at pixels j)
+                                                        (mnist_pool_pixel buf rows cols i r c pool))
+                                                  (recur (+ c 1) (+ j 1))))))))))
+              (recur (+ k 1) nextidx)))))))
 
 (defn mnist_parse_labels (buf (Vec Int)) (max_count Int) (stride Int) -> MnistLabels
   (when (or (< (len buf) 8) (< stride 1))
@@ -87,12 +103,14 @@
       (trap E2017 (fmt "mnist_parse_labels: expected magic 2049, got {}" magic)))
     (when (!= (len buf) (+ 8 n))
       (trap E2017 "mnist_parse_labels: byte length does not match IDX1 header"))
-    (let ((out (Vec Int) (vec)))
-      (for (i (range 0 n))
-        (when (and (= (mod i stride) 0)
-                   (or (<= max_count 0) (< (len out) max_count)))
-          (push! out (at buf (+ 8 i)))))
-      (MnistLabels (len out) out))))
+    (let ((avail (+ (div (- n 1) stride) 1))
+          (total (if (> max_count 0) (min max_count avail) avail))
+          (out (Vec Int) (vec total 0)))
+      (loop ((k 0))
+        (if (= k total)
+            (MnistLabels total out)
+            (do (set! (at out k) (at buf (+ 8 (* k stride))))
+                (recur (+ k 1))))))))
 
 ; ---------------------------------------------------------------------
 ; File loading

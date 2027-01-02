@@ -370,6 +370,20 @@
     (push! keys "stroke") (push! vals "none")
     (let ((idx (gfx_append_draw g "circle" keys vals))) ())))
 
+; Low-allocation circle fill for large point clouds: avoids per-point Vec keys
+; and pen/attribute copies while preserving the current Graphics transform.
+(defn gfx_fill_circle_fast
+      (g Graphics)
+      (brush Str) (cx F64) (cy F64) (r F64) -> Unit
+  (let ((tr (gfx_transform_value g))
+        (attrs (fmt " cx=\"{}\" cy=\"{}\" r=\"{}\" fill=\"{}\" stroke=\"none\""
+                    (svg_number cx) (svg_number cy) (svg_number r) brush)))
+    (let ((full (if (= tr "")
+                    attrs
+                    (append attrs (fmt " transform=\"{}\"" tr))))
+          (idx (svg_append_element (.nodes g) (svg_root (.nodes g)) "circle" full)))
+      ())))
+
 (defn gfx_draw_path
       (g Graphics)
       (pen Pen) (d Str) -> Unit

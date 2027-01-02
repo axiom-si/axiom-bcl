@@ -40,6 +40,7 @@
     "gfx_fill_ellipse",
     "gfx_draw_circle",
     "gfx_fill_circle",
+    "gfx_fill_circle_fast",
     "gfx_draw_path",
     "gfx_fill_path",
     "gfx_draw_string",
