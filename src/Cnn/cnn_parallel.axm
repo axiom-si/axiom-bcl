@@ -105,17 +105,16 @@
                          (xbase Int) (obase Int) (pos Int) (wof Int)
                          (oh Int) (ow Int) (r Int) (c Int) (kk Int)
                          (w Int) (ci Int) (k Int) (co Int) -> Unit
-  (let ((xv (v4_splat (at xb
-                        (+ xbase
-                          (* (+ (* (+ (* (+ oh r) w)
-                                 (+ ow c))
-                               ci)
-                             kk)))))
-        (wv (v4_load wb
-              (+ (* (+ (* (+ (* r k) c) ci) kk) co)
-                wof))))
+  (let ((xr (+ oh r))
+        (xc (+ ow c))
+        (x_off (+ (* xr w) xc))
+        (x_idx (+ xbase (+ (* x_off ci) kk)))
+        (rkc (* (+ (* r k) c) ci))
+        (wk (* (+ rkc kk) co))
+        (w_idx (+ wk wof))
+        (xv (v4_splat (at xb x_idx)))
+        (wv (v4_load wb w_idx)))
     (v4_store convb pos (+ (v4_load convb pos) (* xv wv)))))
-
 (defn cnn_par_conv_pixel (xb (Arr F64)) (convb (Arr F64))
                            (wb (Arr F64)) (bb (Arr F64))
                            (h Int) (w Int) (ci Int) (k Int) (co Int)
@@ -150,7 +149,7 @@
                                                 (if (= kk ci)
                                                     ()
                                                     (do
-                                                      (cnn_par_conv_acc xb convb wb bb
+                                                      (cnn_par_conv_acc xb convb wb
                                                                         xbase obase pos wof
                                                                         oh ow r c kk
                                                                         w ci k co)
