@@ -554,16 +554,20 @@
                     ()
                     (do
                       (let ((obase (* i cls)))
-                        (let ((bj (loop ((kk 1) (bidx 0) (bv (at probsb obase)))
+                        (let ((bv (loop ((kk 1) (m (at probsb obase)))
                                     (if (= kk cls)
-                                        bidx
+                                        m
                                         (recur (+ kk 1)
-                                               (if (> (at probsb (+ obase kk)) bv)
-                                                   kk
-                                                   bidx)
-                                               (if (> (at probsb (+ obase kk)) bv)
-                                                   (at probsb (+ obase kk))
-                                                   bv))))))))
+                                               (max m (at probsb (+ obase kk))))))))
+                          (let ((bj (loop ((kk 0) (bidx 0))
+                                      (if (= kk cls)
+                                          bidx
+                                          (recur (+ kk 1)
+                                                 (if (= (at probsb (+ obase kk)) bv)
+                                                     kk
+                                                     bidx))))))
+                            (push! out bj)))
+                      (recur (+ i 1)))))))
 (defn cnn_par_accuracy (xs (Arr F64)) (labels (Vec Int)) (n Int)
                         (sh CnnParShapes) (model CnnParModel)
                         (batch Int) -> F64
