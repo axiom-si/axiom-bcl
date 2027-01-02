@@ -142,7 +142,7 @@
                                                                         (at xb
                                                                             (+ xbase
                                                                                (* (+ (* (+ (* (+ oh k) r) w) (+ ow c)) ci)
-                                                                                  kk))))
+                                                                                  kk)))))
                                                                   (wv (v4_load wb
                                                                               (+ (* (* (+ (* (+ (* r k) c) ci) kk) co)
                                                                                  wof))))
@@ -154,7 +154,7 @@
                                             (recur (+ r 1)))))
                                     (recur (+ cob 1))))))
                           (recur (+ ow 1)))))
-                  (recur (+ oh 1))))))))))))
+                  (recur (+ oh 1)))))))))))
 
 (defn cnn_par_relu_inplace (a (Arr F64)) (n Int) -> Unit
   (loop ((i 0))
