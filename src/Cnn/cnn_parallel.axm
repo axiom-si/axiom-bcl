@@ -392,7 +392,7 @@
             (if (> (at convb i) 0.0)
                 ()
                 (set! (at dz i) 0.0))
-            (recur (+ i 1)))))))
+            (recur (+ i 1))))))
 (defn cnn_par_conv_backward (xb (Arr F64)) (dz (Arr F64))
                              (dw (Arr F64)) (db (Arr F64))
                              (bnum Int) (sh CnnParShapes) -> Unit
