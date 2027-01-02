@@ -1,10 +1,12 @@
-; AXIOM demo: MNIST -> 3D UMAP -> class-colored 3D scatter SVG.
+; AXIOM demo: full MNIST -> SIMD+parallel 3D UMAP -> class-colored 3D scatter SVG.
 ;
 ; Pipeline:
-;   1. mnist_load_dataset reads the IDX3 images and IDX1 labels of a split.
-;   2. umap_fit3 reduces the pooled 14x14 pixel vectors to 3 dimensions.
-;   3. plot_scatter3d colors each point by its MNIST digit class (0..9).
-;   4. gfx_write_file exports the resulting SVG.
+;   1. mnist_load_dataset loads ALL 60,000 MNIST train images (14x14 pooled)
+;      and their digit labels from the IDX3/IDX1 files.
+;   2. umap_fit3_parallel reduces the full dataset to 3D using (V4 F64) SIMD
+;      distance kernels and __par_for worker-thread parallelism.
+;   3. plot_scatter3d colors each projected point by its MNIST digit class (0..9).
+;   4. gfx_write_file exports the resulting SVG to bcl/docs/mnist_umap_3d.svg.
 ;
 ; Optional command line arguments:
 ;   argv[0] = MNIST dataset directory
@@ -16,7 +18,7 @@
 (use test [assert!])
 
 (def default_data_dir Str "G:/axiom-lang/bcl/data/mnist_dataset")
-(def default_svg_path Str "G:/axiom-lang/bcl/demo/MnistUmapPlot/bin/mnist_umap_3d.svg")
+(def default_svg_path Str "G:/axiom-lang/bcl/docs/mnist_umap_3d.svg")
 
 (defn demo_checks -> Bool
   (assert! (mnist_selftest))
@@ -51,29 +53,25 @@
   (let ((args (command_line_args))
         (data_dir (if (> (len args) 0) (at args 0) default_data_dir))
         (svg_path (if (> (len args) 1) (at args 1) default_svg_path)))
-    ; 300 deterministic samples from the 10k MNIST test split, 2x2 pool to 14x14.
-    (let ((ds (mnist_load_dataset data_dir "test" 300 30 2))
+    ; Full MNIST train split: 60,000 samples, 2x2 pooled to 14x14 (196 dims).
+    (let ((ds (mnist_load_dataset data_dir "train" 0 1 2))
           (imgs (.imgs ds))
           (labs (.labels (.labs ds)))
           (n (.count imgs))
           (d (* (.rows imgs) (.cols imgs)))
-          (flat (mnist_image_row imgs 0)))
-      (for (i (range 1 n))
-        (let ((row (mnist_image_row imgs i)))
-          (for (j (range 0 d))
-            (push! flat (at row j)))))
+          (pixels (Arr F64) (arr (* n d) 0.0)))
+      (mnist_pixels_arr imgs pixels)
       (println (fmt "MNIST: n={} d={} classes={}" n d (len (mnist_class_counts (.labs ds) 10))))
-      (let ((res (umap_fit3 flat n d 12 60 0.2 42))
+      (let ((res (umap_fit3_parallel pixels n d 512 12 80 0.2 42))
             (emb (.embedding res))
-            (xs (Vec F64) (vec))
-            (ys (Vec F64) (vec))
-            (zs (Vec F64) (vec)))
+            (points (Vec PlotPoint3) (vec)))
         (for (i (range 0 n))
-          (push! xs (at emb (* i 3)))
-          (push! ys (at emb (+ (* i 3) 1)))
-          (push! zs (at emb (+ (* i 3) 2))))
-        (let ((points (plot_points3_from_flat xs ys zs labs)))
-          (plot_scatter3d svg_path 1100.0 780.0
-                          "MNIST 3D UMAP (digit classes)" points 10 2.6)
-          (println (fmt "UMAP 3D: loss={} -> {}" (.loss res) svg_path)))))
+          (push! points (PlotPoint3
+                          (at emb (* i 3))
+                          (at emb (+ (* i 3) 1))
+                          (at emb (+ (* i 3) 2))
+                          (at labs i))))
+        (plot_scatter3d svg_path 1400.0 1000.0
+                        "MNIST 3D UMAP (60,000 samples, digit classes)" points 10 1.4)
+        (println (fmt "UMAP 3D (SIMD+parallel): loss={} -> {}" (.loss res) svg_path))))
     0))

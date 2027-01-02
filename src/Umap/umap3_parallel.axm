@@ -26,8 +26,8 @@
 ; ---------------------------------------------------------------------
 ; SIMD (V4 F64) squared Euclidean distance
 ; ---------------------------------------------------------------------
-(defn umap3_sqdist_simd (x (Vec F64)) (xo Int)
-                         (lm (Vec F64)) (lo Int) (d Int) -> F64
+(defn umap3_sqdist_simd (x (Arr F64)) (xo Int)
+                         (lm (Arr F64)) (lo Int) (d Int) -> F64
   (when (or (< xo 0) (< lo 0) (< d 4) (!= (mod d 4) 0))
     (trap E2017 "umap3_sqdist_simd: requires d >= 4 and divisible by 4"))
   (let ((blocks (div d 4))
@@ -41,7 +41,7 @@
     (hsum vacc)))
 
 ; Fill rows [0, rows) of a (rows x m) distance matrix in parallel.
-(defn umap3_dist_block (x (Vec F64)) (lm (Vec F64))
+(defn umap3_dist_block (x (Arr F64)) (lm (Arr F64))
                         (m Int) (d Int) (out (Vec F64))
                         (row_base Int) (rows Int) -> Unit
   (when (or (< rows 1) (< m 1) (!= (len out) (* rows m)))
@@ -181,8 +181,8 @@
 ; ---------------------------------------------------------------------
 ; Out-of-sample projection of one sample onto landmark 3D embedding
 ; ---------------------------------------------------------------------
-(defn umap3_project_row (x (Vec F64)) (xo Int)
-                         (lm (Vec F64)) (ylm (Vec F64))
+(defn umap3_project_row (x (Arr F64)) (xo Int)
+                         (lm (Arr F64)) (ylm (Vec F64))
                          (dists (Vec F64)) (doff Int) (m Int) (d Int) (k Int)
                          (yout (Vec F64)) (yi Int) -> Unit
   (let ((used (Vec Int) (vec m 0))
@@ -244,7 +244,7 @@
 ; ---------------------------------------------------------------------
 ; Public entry point: full-data 3D UMAP with SIMD + parallel execution
 ; ---------------------------------------------------------------------
-(defn umap_fit3_parallel (x (Vec F64)) (n Int) (d Int) (m Int)
+(defn umap_fit3_parallel (x (Arr F64)) (n Int) (d Int) (m Int)
                           (n_neighbors Int) (max_iters Int)
                           (learning_rate F64) (seed Int) -> UmapResult
   (when (or (< n 2) (< d 4) (!= (mod d 4) 0)
@@ -253,21 +253,23 @@
   (when (not (= (len x) (* n d)))
     (trap E2017 (fmt "umap_fit3_parallel: data length {} does not match n*d {}" (len x) (* n d))))
   (let ((stride (div n m))
-        (lm (Vec F64) (vec))
+        (lm (Arr F64) (arr (* m d) 0.0))
         (yall (Vec F64) (vec (* 3 n) 0.0)))
-    (for (i (range 0 m))
-      (let ((src (* (min (- n 1) (* i stride)) d)))
-        (for (j (range 0 d))
-          (push! lm (at x (+ src j))))))
+    (__par_for 0 m
+      (fn ((i Int))
+        (let ((src (* (min (- n 1) (* i stride)) d))
+              (dst (* i d)))
+          (for (j (range 0 d))
+            (set! (at lm (+ dst j)) (at x (+ src j)))))))
     (let ((dm_lm (Vec F64) (vec (* m m) 0.0)))
-      (umap3_dist_block lm lm m m d dm_lm 0 m)
+      (umap3_dist_block lm lm m d dm_lm 0 m)
       (let ((gflat (umap3_fuzzy_graph_fast dm_lm m n_neighbors))
             (res (umap3_optimize_par gflat m max_iters learning_rate seed))
             (ylm (.embedding res)))
         (for (base (range 0 n umap_chunk))
           (let ((rows (min umap_chunk (- n base)))
                 (dists (Vec F64) (vec (* rows m) 0.0)))
-            (umap3_dist_block x lm n m d dists base rows)
+            (umap3_dist_block x lm m d dists base rows)
             (__par_for 0 rows
               (fn ((i Int))
                 (umap3_project_row x (* (+ base i) d) lm ylm

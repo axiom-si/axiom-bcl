@@ -20,6 +20,7 @@
     "mnist_load_dataset",
     "mnist_image_pixel",
     "mnist_image_row",
+    "mnist_pixels_arr",
     "mnist_label_at",
     "mnist_class_counts",
     "mnist_selftest"

@@ -134,6 +134,14 @@
   (let ((sz (* (.rows img) (.cols img))))
     (slice (.pixels img) (* i sz) (+ (* i sz) sz))))
 
+(defn mnist_pixels_arr (img MnistImages) (out (Arr F64)) -> Unit
+  (let ((src (.pixels img))
+        (n (len src)))
+    (when (!= (len out) n)
+      (trap E2017 "mnist_pixels_arr: output buffer length mismatch"))
+    (for (i (range 0 n))
+      (set! (at out i) (at src i)))))
+
 (defn mnist_label_at (ds MnistDataset) (i Int) -> Int
   (let ((labs (.labels (.labs ds))))
     (at labs i)))
