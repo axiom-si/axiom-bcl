@@ -2,7 +2,7 @@
 #
 # Usage:
 #   powershell -File .\run-memory-guard.ps1 -Exe .\bin\MnistCnnPlot.exe `
-#              -Args "G:/axiom-lang/bcl/data/mnist_dataset","G:/axiom-lang/bcl/docs",0,0,5,32,0.02 `
+#              -Args "G:/axiom-lang/bcl/data/mnist_dataset","G:/axiom-lang/bcl/docs",0,0,3,32,0.05 `
 #              [-LimitMb 72000] [-PollMs 500]
 #
 # The child process is polled every -PollMs milliseconds; the moment its
