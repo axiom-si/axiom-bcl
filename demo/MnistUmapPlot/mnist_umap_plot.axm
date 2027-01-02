@@ -1,0 +1,79 @@
+; AXIOM demo: MNIST -> 3D UMAP -> class-colored 3D scatter SVG.
+;
+; Pipeline:
+;   1. mnist_load_dataset reads the IDX3 images and IDX1 labels of a split.
+;   2. umap_fit3 reduces the pooled 14x14 pixel vectors to 3 dimensions.
+;   3. plot_scatter3d colors each point by its MNIST digit class (0..9).
+;   4. gfx_write_file exports the resulting SVG.
+;
+; Optional command line arguments:
+;   argv[0] = MNIST dataset directory
+;   argv[1] = output SVG file path
+
+(use coll [vec len push! range])
+(use str [fmt])
+(use io [println])
+(use test [assert!])
+
+(def default_data_dir Str "G:/axiom-lang/bcl/data/mnist_dataset")
+(def default_svg_path Str "G:/axiom-lang/bcl/demo/MnistUmapPlot/bin/mnist_umap_3d.svg")
+
+(defn demo_checks -> Bool
+  (assert! (mnist_selftest))
+  (let ((s1 (PlotSeries "a" (plot_color 0) [1.0 2.0 3.0] [2.0 4.0 6.0]))
+        (s2 (PlotSeries "b" (plot_color 1) [1.0 2.0 3.0] [3.0 1.0 5.0]))
+        (ser [s1 s2]))
+    (let ((svg_scatter (gfx_to_svg (plot_scatter_gfx 640.0 420.0 "scatter" "x" "y" ser 3.0)))
+          (svg_line (gfx_to_svg (plot_line_gfx 640.0 420.0 "line" "x" "y" ser 2.0 true)))
+          (svg_hist (gfx_to_svg (plot_histogram_gfx 640.0 420.0 "hist" "x" "density"
+                                                     ser 8 true)))
+          (svg_bar (gfx_to_svg (plot_bar_gfx 640.0 420.0 "bar" "cat" "value"
+                                             ["g1" "g2" "g3"] ser)))
+          (svg_pie (gfx_to_svg (plot_pie_gfx 640.0 420.0 "pie" ["a" "b" "c"] [3.0 5.0 2.0])))
+          (svg_violin (gfx_to_svg (plot_violin_gfx 640.0 420.0 "violin" "group" "value"
+                                                   ser 16)))
+          (svg_jitter (gfx_to_svg (plot_jitter_gfx 640.0 420.0 "jitter" "group" "value"
+                                                   ser 3.0 7)))
+          (pts (plot_points3_from_flat [0.0 1.0 2.0] [1.0 0.0 1.0] [2.0 1.0 0.0] [3 5 9]))
+          (svg_3d (gfx_to_svg (plot_scatter3d_gfx 640.0 420.0 "3d" pts 10 3.0))))
+      (assert! (> (len svg_scatter) 100))
+      (assert! (> (len svg_line) 100))
+      (assert! (> (len svg_hist) 100))
+      (assert! (> (len svg_bar) 100))
+      (assert! (> (len svg_pie) 100))
+      (assert! (> (len svg_violin) 100))
+      (assert! (> (len svg_jitter) 100))
+      (assert! (> (len svg_3d) 100))))
+  true)
+
+(defn main -> Int
+  (demo_checks)
+  (let ((args (command_line_args))
+        (data_dir (if (> (len args) 0) (at args 0) default_data_dir))
+        (svg_path (if (> (len args) 1) (at args 1) default_svg_path)))
+    ; 300 deterministic samples from the 10k MNIST test split, 2x2 pool to 14x14.
+    (let ((ds (mnist_load_dataset data_dir "test" 300 30 2))
+          (imgs (.imgs ds))
+          (labs (.labels (.labs ds)))
+          (n (.count imgs))
+          (d (* (.rows imgs) (.cols imgs)))
+          (flat (mnist_image_row imgs 0)))
+      (for (i (range 1 n))
+        (let ((row (mnist_image_row imgs i)))
+          (for (j (range 0 d))
+            (push! flat (at row j)))))
+      (println (fmt "MNIST: n={} d={} classes={}" n d (len (mnist_class_counts (.labs ds) 10))))
+      (let ((res (umap_fit3 flat n d 12 60 0.2 42))
+            (emb (.embedding res))
+            (xs (Vec F64) (vec))
+            (ys (Vec F64) (vec))
+            (zs (Vec F64) (vec)))
+        (for (i (range 0 n))
+          (push! xs (at emb (* i 3)))
+          (push! ys (at emb (+ (* i 3) 1)))
+          (push! zs (at emb (+ (* i 3) 2))))
+        (let ((points (plot_points3_from_flat xs ys zs labs)))
+          (plot_scatter3d svg_path 1100.0 780.0
+                          "MNIST 3D UMAP (digit classes)" points 10 2.6)
+          (println (fmt "UMAP 3D: loss={} -> {}" (.loss res) svg_path)))))
+    0))

@@ -1,0 +1,20 @@
+{
+  "$schema": "https://axiom-lang.local/schema/axproj-1.0.json",
+  "name": "MnistUmapPlot",
+  "version": "1.0.0",
+  "description": "AXIOM demo: load MNIST IDX dataset via Axiom.Utils.Mnist, reduce to 3D with Axiom.BCL.Umap (umap_fit3), color each projected digit by its class label and export a 3D scatter SVG via Axiom.BCL.Plot.",
+  "author": "AXIOM demo",
+  "outputType": "executable",
+  "outputName": "MnistUmapPlot",
+  "outputDirectory": "bin",
+  "targetTriple": "x86_64-pc-windows-msvc",
+  "sources": {
+    "include": [ "**/*.axm" ],
+    "exclude": [ "bin/**", "obj/**" ]
+  },
+  "references": [
+    "../../utils/Mnist/Mnist.axproj",
+    "../../src/Umap/Umap.axproj",
+    "../../src/Plot/Plot.axproj"
+  ]
+}
