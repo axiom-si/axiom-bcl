@@ -1,27 +1,81 @@
-; AXIOM demo: full MNIST -> SIMD+parallel 3D UMAP -> class-colored 3D scatter SVG.
+; AXIOM demo: full MNIST -> 3D dimensionality reduction (UMAP / PCA / t-SNE)
+; -> class-colored 3D scatter SVG for each algorithm.
 ;
 ; Pipeline:
-;   1. mnist_load_dataset loads ALL 60,000 MNIST train images (14x14 pooled)
-;      and their digit labels from the IDX3/IDX1 files.
-;   2. umap_fit3_parallel reduces the full dataset to 3D using (V4 F64) SIMD
-;      distance kernels and __par_for worker-thread parallelism.
+;   1. mnist_load_dataset loads ALL 60,000 MNIST train images (14x14 pooled,
+;      196 dims) and their digit labels from the IDX3/IDX1 files.
+;   2. Three SIMD + parallel 3D projections are computed on the full dataset:
+;        - umap_fit3_parallel  (Axiom.BCL.Umap landmark UMAP)
+;        - pca3_fit_parallel   (Axiom.BCL.Pca covariance + power iteration)
+;        - tsne3_fit_parallel  (Axiom.BCL.Tsne landmark t-SNE)
 ;   3. plot_scatter3d colors each projected point by its MNIST digit class (0..9).
-;   4. gfx_write_file exports the resulting SVG to bcl/docs/mnist_umap_3d.svg.
+;   4. SVG files are exported to bcl/docs:
+;        mnist_umap_3d.svg, mnist_pca_3d.svg, mnist_tsne_3d.svg
 ;
 ; Optional command line arguments:
 ;   argv[0] = MNIST dataset directory
-;   argv[1] = output SVG file path
+;   argv[1] = output directory for the SVG files
+;   argv[2] = sample limit (0 = full dataset; >0 only for diagnostics)
 
-(use coll [vec len push! range])
+(use coll [vec arr len push! range])
 (use str [fmt])
 (use io [println flush!])
 (use test [assert!])
 
 (def default_data_dir Str "G:/axiom-lang/bcl/data/mnist_dataset")
-(def default_svg_path Str "G:/axiom-lang/bcl/docs/mnist_umap_3d.svg")
+(def default_out_dir Str "G:/axiom-lang/bcl/docs")
+
+(defn demo_synth_data (n Int) (d Int) -> (Arr F64)
+  (let ((x (Arr F64) (arr (* n d) 0.0)))
+    (loop ((i 0))
+      (if (= i n)
+          ()
+          (do
+            (let ((base (* i d))
+                  (a (toF64 (mod i 29)))
+                  (b (toF64 (mod (* i 7) 23)))
+                  (c (toF64 (mod (* i 13) 19))))
+              (set! (at x (+ base 0)) a)
+              (set! (at x (+ base 1)) (* 0.5 b))
+              (set! (at x (+ base 2)) (* 0.25 c))
+              (loop ((j 3))
+                (if (= j d)
+                    ()
+                    (do (set! (at x (+ base j)) (* 0.01 (toF64 (mod (+ (* i 5) j) 11))))
+                        (recur (+ j 1))))))
+            (recur (+ i 1)))))
+    x))
+
+(defn demo_pca_check -> Bool
+  (let ((x (demo_synth_data 64 8)))
+    (let ((r1 (pca3_fit_parallel x 64 8))
+          (r2 (pca3_fit_parallel x 64 8)))
+      (assert! (= (len (.scores r1)) 192))
+      (assert! (= (len (.components r1)) 24))
+      (assert! (= (len (.means r1)) 8))
+      (assert! (= (len (.explained r1)) 3))
+      (assert! (> (at (.explained r1) 0) (at (.explained r1) 1)))
+      (assert! (> (at (.explained r1) 1) (at (.explained r1) 2)))
+      (assert! (> (at (.explained r1) 0) 0.5))
+      (for (i (range 0 192))
+        (assert! (= (at (.scores r1) i) (at (.scores r2) i))))))
+  true)
+
+(defn demo_tsne_check -> Bool
+  (let ((x (demo_synth_data 48 8)))
+    (let ((r1 (tsne3_fit_parallel x 48 8 24 5.0 60 20.0 7))
+          (r2 (tsne3_fit_parallel x 48 8 24 5.0 60 20.0 7)))
+      (assert! (= (len (.embedding r1)) 144))
+      (assert! (not (nan? (.loss r1))))
+      (assert! (>= (.loss r1) 0.0))
+      (for (i (range 0 144))
+        (assert! (= (at (.embedding r1) i) (at (.embedding r2) i))))))
+  true)
 
 (defn demo_checks -> Bool
   (assert! (mnist_selftest))
+  (assert! (demo_pca_check))
+  (assert! (demo_tsne_check))
   (let ((s1 (PlotSeries "a" (plot_color 0) [1.0 2.0 3.0] [2.0 4.0 6.0]))
         (s2 (PlotSeries "b" (plot_color 1) [1.0 2.0 3.0] [3.0 1.0 5.0]))
         (ser [s1 s2]))
@@ -48,38 +102,74 @@
       (assert! (> (len svg_3d) 100))))
   true)
 
+(defn plot_embedding3d (path Str) (title Str) (emb (Vec F64)) (labs (Vec Int))
+                        (n Int) (radius F64) (iso Bool) -> Unit
+  (let ((points (Vec PlotPoint3) (vec)))
+    (loop ((i 0))
+      (if (= i n)
+          ()
+          (do
+            (push! points (PlotPoint3
+                            (at emb (* i 3))
+                            (at emb (+ (* i 3) 1))
+                            (at emb (+ (* i 3) 2))
+                            (at labs i)))
+            (recur (+ i 1)))))
+    (if iso
+        (plot_scatter3d_iso path 1400.0 1000.0 title points 10 radius)
+        (plot_scatter3d path 1400.0 1000.0 title points 10 radius))))
+
 (defn main -> Int
   (demo_checks)
   (let ((args (command_line_args))
         (data_dir (if (> (len args) 0) (at args 0) default_data_dir))
-        (svg_path (if (> (len args) 1) (at args 1) default_svg_path))
+        (out_dir (if (> (len args) 1) (at args 1) default_out_dir))
         (limit (if (> (len args) 2)
                  (match (parse_int (at args 2))
                    ((Some v) v)
                    (None 0))
                  0)))
-    ; Full MNIST train split by default (limit > 0 only for diagnostics).
-    (let ((ds (mnist_load_dataset data_dir "train" limit 1 2))
-          (imgs (.imgs ds))
-          (labs (.labels (.labs ds)))
-          (n (.count imgs))
-          (d (* (.rows imgs) (.cols imgs)))
-          (pixels (Arr F64) (arr (* n d) 0.0)))
-      (do (println (fmt "stage: dataset loaded n={} d={}" n d)) (flush!))
-      (mnist_pixels_arr imgs pixels)
-      (do (println (fmt "MNIST: n={} d={} classes={}" n d (len (mnist_class_counts (.labs ds) 10)))) (flush!))
-      (let ((res (umap_fit3_parallel pixels n d 512 12 80 0.2 42))
-            (emb (.embedding res))
-            (points (Vec PlotPoint3) (vec)))
-        (do (println "stage: umap done") (flush!))
-        (for (i (range 0 n))
-          (push! points (PlotPoint3
-                          (at emb (* i 3))
-                          (at emb (+ (* i 3) 1))
-                          (at emb (+ (* i 3) 2))
-                          (at labs i))))
-        (do (println "stage: points built") (flush!))
-        (plot_scatter3d svg_path 1400.0 1000.0
-                        "MNIST 3D UMAP (digit classes)" points 10 1.4)
-        (println (fmt "UMAP 3D (SIMD+parallel): loss={} -> {}" (.loss res) svg_path))))
-    0))
+    (let ((umap_path (append out_dir "/mnist_umap_3d.svg"))
+          (pca_path (append out_dir "/mnist_pca_3d.svg"))
+          (tsne_path (append out_dir "/mnist_tsne_3d.svg")))
+      ; Full MNIST train split by default (limit > 0 only for diagnostics).
+      (let ((ds (mnist_load_dataset data_dir "train" limit 1 2))
+            (imgs (.imgs ds))
+            (labs (.labels (.labs ds)))
+            (n (.count imgs))
+            (d (* (.rows imgs) (.cols imgs)))
+            (pixels (Arr F64) (arr (* n d) 0.0)))
+        (do (println (fmt "stage: dataset loaded n={} d={}" n d)) (flush!))
+        (mnist_pixels_arr imgs pixels)
+        (do (println (fmt "MNIST: n={} d={} classes={}" n d
+                          (len (mnist_class_counts (.labs ds) 10)))) (flush!))
+        ; --- UMAP ---
+        (let ((ures (umap_fit3_parallel pixels n d 512 12 80 0.2 42)))
+          (do (println "stage: umap done") (flush!))
+          (plot_embedding3d umap_path
+                            (fmt "MNIST 3D UMAP ({} samples, digit classes)" n)
+                            (.embedding ures) labs n 1.4 false)
+          (do (println (fmt "UMAP 3D (SIMD+parallel): loss={} -> {}"
+                            (.loss ures) umap_path)) (flush!)))
+        ; --- PCA ---
+        (let ((pres (pca3_fit_parallel pixels n d)))
+          (do (println (fmt "stage: pca done explained=[{} {} {}]"
+                            (at (.explained pres) 0)
+                            (at (.explained pres) 1)
+                            (at (.explained pres) 2)))
+              (flush!))
+          (plot_embedding3d pca_path
+                            (fmt "MNIST 3D PCA ({} samples, digit classes)" n)
+                            (.scores pres) labs n 1.4 true)
+          (do (println (fmt "PCA 3D (SIMD+parallel) -> {}" pca_path)) (flush!)))
+        ; --- t-SNE ---
+        (let ((tres (tsne3_fit_parallel pixels n d 512 30.0 100 50.0 42)))
+          (do (println "stage: tsne done") (flush!))
+          (plot_embedding3d tsne_path
+                            (fmt "MNIST 3D t-SNE ({} samples, digit classes)" n)
+                            (.embedding tres) labs n 1.4 false)
+          (do (println (fmt "t-SNE 3D (SIMD+parallel): kl={} -> {}"
+                            (.loss tres) tsne_path)) (flush!)))
+        (println "all reductions complete")
+        (flush!)
+        0))))

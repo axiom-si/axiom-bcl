@@ -16,7 +16,9 @@
     "tsne_pairwise_d2",
     "tsne_affinities",
     "tsne_fit_tensor",
-    "tsne_fit"
+    "tsne_fit",
+    "tsne3_sqdist_simd",
+    "tsne3_fit_parallel"
   ],
   "references": [ "../Tensor/Tensor.axproj" ]
 }

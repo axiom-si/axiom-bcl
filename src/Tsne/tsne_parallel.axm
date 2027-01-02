@@ -1,0 +1,388 @@
+; AXIOM BCL: Tsne - tsne_parallel
+; SIMD + parallel 3D t-SNE for full-scale datasets (60,000 MNIST samples).
+;
+; Strategy (landmark t-SNE + out-of-sample projection, consistent with the
+; landmark approach used for UMAP):
+;   1. Select m landmarks evenly across all n samples.
+;   2. (V4 F64) SIMD squared-distance kernels + __par_for build the m x m
+;      landmark distance matrix.
+;   3. Perplexity-calibrated Gaussian affinities p_{j|i} (binary search per
+;      row, parallel over rows), symmetrized P = (p_ij + p_ji) / (2m).
+;   4. Parallel 3D gradient descent on KL(P || Q) with early exaggeration 12
+;      (momentum 0.5) for the first third of iterations, then exag 1 (0.8).
+;   5. Chunked out-of-sample projection of all n samples: kNN to landmarks and
+;      Student-t kernel weights w = 1/(1+d2) averaged over landmark 3D positions.
+;
+; All hot loops use loop/recur accumulators and preallocated scratch buffers
+; (the runtime has no GC). Requires d >= 4 and d % 4 == 0.
+
+(use coll [vec arr len push! range])
+(use math [sqrt exp log abs])
+(use str [fmt])
+
+(record TsneGrad3 ()
+  (gx F64)
+  (gy F64)
+  (gz F64))
+
+(record Tsne3Result ()
+  (embedding (Vec F64))
+  (loss F64))
+
+(def tsne_chunk Int 1024)
+(def tsne_exag F64 12.0)
+
+; ---------------------------------------------------------------------
+; SIMD (V4 F64) squared Euclidean distance
+; ---------------------------------------------------------------------
+(defn tsne3_sqdist_simd (x (Arr F64)) (xo Int)
+                         (lm (Arr F64)) (lo Int) (d Int) -> F64
+  (when (or (< xo 0) (< lo 0) (< d 4) (!= (mod d 4) 0))
+    (trap E2017 "tsne3_sqdist_simd: requires d >= 4 and divisible by 4"))
+  (let ((blocks (div d 4)))
+    (hsum (loop ((b 0) (s (v4 0.0 0.0 0.0 0.0)))
+            (if (= b blocks)
+                s
+                (let ((off (* b 4))
+                      (diff (- (v4_load x (+ xo off))
+                               (v4_load lm (+ lo off)))))
+                  (recur (+ b 1) (+ s (* diff diff)))))))))
+
+; Fill rows [0, rows) of a (rows x m) squared-distance matrix in parallel.
+(defn tsne3_dist_block (x (Arr F64)) (lm (Arr F64))
+                        (m Int) (d Int) (out (Vec F64))
+                        (row_base Int) (rows Int) -> Unit
+  (when (or (< rows 1) (< m 1) (!= (len out) (* rows m)))
+    (trap E2017 "tsne3_dist_block: invalid distance buffer size"))
+  (__par_for 0 rows
+    (fn ((i Int))
+      (let ((xo (* (+ row_base i) d)))
+        (loop ((j 0))
+          (if (< j m)
+              (do (set! (at out (+ (* i m) j))
+                        (tsne3_sqdist_simd x xo lm (* j d) d))
+                  (recur (+ j 1)))
+              ()))))))
+
+; ---------------------------------------------------------------------
+; Perplexity-calibrated Gaussian affinities (parallel over rows)
+; ---------------------------------------------------------------------
+(defn tsne3_row_sw (d2flat (Vec F64)) (base Int) (row Int)
+                    (m Int) (beta F64) (min_d F64) -> F64
+  (loop ((j 0) (acc 0.0))
+    (if (= j m)
+        acc
+        (if (= j row)
+            (recur (+ j 1) acc)
+            (let ((v (- (at d2flat (+ base j)) min_d)))
+              (recur (+ j 1) (+ acc (exp (- (* beta v))))))))))
+
+(defn tsne3_row_sd (d2flat (Vec F64)) (base Int) (row Int)
+                    (m Int) (beta F64) (min_d F64) -> F64
+  (loop ((j 0) (acc 0.0))
+    (if (= j m)
+        acc
+        (if (= j row)
+            (recur (+ j 1) acc)
+            (let ((v (- (at d2flat (+ base j)) min_d)))
+              (recur (+ j 1) (+ acc (* (exp (- (* beta v))) v))))))))
+
+(defn tsne3_row_entropy (d2flat (Vec F64)) (base Int) (row Int)
+                         (m Int) (beta F64) (min_d F64) -> F64
+  (let ((sw (tsne3_row_sw d2flat base row m beta min_d)))
+    (let ((sd (tsne3_row_sd d2flat base row m beta min_d)))
+      (let ((sw2 (if (> sw 1.0e-300) sw 1.0e-300)))
+        (+ (log sw2) (* beta (/ sd sw2)))))))
+
+(defn tsne3_affinity_row (d2flat (Vec F64)) (m Int) (row Int)
+                         (perplexity F64) (pcond (Vec F64)) -> Unit
+  (let ((base (* row m))
+        (target (log perplexity)))
+    (let ((min_d (loop ((j 0) (md 1.0e300))
+                   (if (= j m)
+                       md
+                       (if (= j row)
+                           (recur (+ j 1) md)
+                           (recur (+ j 1)
+                                  (let ((v (at d2flat (+ base j))))
+                                    (if (< v md) v md))))))))
+      (let ((beta (loop ((it 0) (low 0.0) (high -1.0) (b 1.0))
+                    (if (>= it 100)
+                        b
+                        (let ((h (tsne3_row_entropy d2flat base row m b min_d)))
+                          (if (< (abs (- h target)) 1.0e-5)
+                              b
+                              (if (> h target)
+                                  (if (< high 0.0)
+                                      (recur (+ it 1) b high (* b 2.0))
+                                      (recur (+ it 1) b high (/ (+ b high) 2.0)))
+                                  (recur (+ it 1) low b (/ (+ low b) 2.0)))))))))
+        (let ((sw (loop ((j 0) (acc 0.0))
+                     (if (= j m)
+                         acc
+                         (if (= j row)
+                             (recur (+ j 1) acc)
+                             (let ((v (- (at d2flat (+ base j)) min_d)))
+                               (recur (+ j 1) (+ acc (exp (- (* beta v)))))))))))
+          (let ((inv (if (> sw 1.0e-300) (/ 1.0 sw) 1.0)))
+            (loop ((j 0))
+              (if (= j m)
+                  ()
+                  (do
+                    (if (!= j row)
+                        (let ((v (- (at d2flat (+ base j)) min_d)))
+                          (set! (at pcond (+ base j)) (* (exp (- (* beta v))) inv)))
+                        ())
+                    (recur (+ j 1)))))))))))
+
+(defn tsne3_affinities_par (d2flat (Vec F64)) (m Int)
+                           (perplexity F64) (pcond (Vec F64)) -> Unit
+  (__par_for 0 m
+    (fn ((i Int))
+      (tsne3_affinity_row d2flat m i perplexity pcond))))
+
+(defn tsne3_symmetrize_par (pcond (Vec F64)) (m Int)
+                           (pmat (Vec F64)) -> Unit
+  (let ((scale (/ 1.0 (* 2.0 (toF64 m)))))
+    (__par_for 0 m
+      (fn ((i Int))
+        (let ((ibase (* i m)))
+          (loop ((j 0))
+            (if (< j m)
+                (do (set! (at pmat (+ ibase j))
+                          (* scale (+ (at pcond (+ ibase j))
+                                      (at pcond (+ (* j m) i)))))
+                    (recur (+ j 1)))
+                ())))))))
+
+; ---------------------------------------------------------------------
+; 3D t-SNE optimizer on landmarks
+; ---------------------------------------------------------------------
+(defn tsne3_z (d2flat (Vec F64)) (m Int) -> F64
+  (loop ((i 0) (acc 0.0))
+    (if (= i m)
+        acc
+        (let ((ibase (* i m)))
+          (recur (+ i 1)
+                 (loop ((j (+ i 1)) (a2 acc))
+                   (if (= j m)
+                       a2
+                       (let ((d2 (/ 1.0 (+ 1.0 (at d2flat (+ ibase j))))))
+                         (recur (+ j 1) (+ a2 d2))))))))))
+
+(defn tsne3_grad_simd (yflat (Vec F64)) (pmat (Vec F64))
+                       (m Int) (i Int) (exag F64) (z F64) -> TsneGrad3
+  (let ((yi0 (at yflat (* i 3)))
+        (yi1 (at yflat (+ (* i 3) 1)))
+        (yi2 (at yflat (+ (* i 3) 2)))
+        (ibase (* i m))
+        (iz (/ 1.0 (* 2.0 (if (> z 1.0e-300) z 1.0e-300))))
+        (four (* 4.0 exag))
+        (four_one (* 4.0 iz)))
+    (loop ((j 0) (gx 0.0) (gy 0.0) (gz 0.0))
+      (if (= j m)
+          (TsneGrad3 gx gy gz)
+          (if (= j i)
+              (recur (+ j 1) gx gy gz)
+              (let ((dx (- yi0 (at yflat (* j 3))))
+                    (dy (- yi1 (at yflat (+ (* j 3) 1))))
+                    (dz (- yi2 (at yflat (+ (* j 3) 2))))
+                    (d2 (hsum (* (v4 dx dy dz 0.0) (v4 dx dy dz 0.0)))))
+                (let ((w (/ 1.0 (+ 1.0 (if (< d2 0.0) 0.0 d2))))
+                      (pij (at pmat (+ ibase j))))
+                  (let ((coef (* (- (* pij four) (* w four_one)) w)))
+                    (recur (+ j 1)
+                           (+ gx (* coef dx))
+                           (+ gy (* coef dy))
+                           (+ gz (* coef dz)))))))))))
+
+(defn tsne3_kl (pflat (Vec F64)) (m Int) (yflat (Vec F64)) -> F64
+  (let ((z (loop ((i 0) (acc 0.0))
+             (if (= i m)
+                 acc
+                 (let ((yi0 (at yflat (* i 3)))
+                       (yi1 (at yflat (+ (* i 3) 1)))
+                       (yi2 (at yflat (+ (* i 3) 2))))
+                   (let ((acc2 (loop ((j (+ i 1)) (a2 acc))
+                                  (if (= j m)
+                                      a2
+                                      (let ((dx (- yi0 (at yflat (* j 3))))
+                                            (dy (- yi1 (at yflat (+ (* j 3) 1))))
+                                            (dz (- yi2 (at yflat (+ (* j 3) 2)))))
+                                        (let ((d2 (+ (+ (* dx dx) (* dy dy)) (* dz dz))))
+                                          (recur (+ j 1)
+                                                 (+ a2 (/ 1.0 (+ 1.0 (if (< d2 0.0) 0.0 d2)))))))))))
+                     (recur (+ i 1) acc2)))))))
+    (let ((z_safe (if (<= z 1.0e-300) 1.0e-300 z)))
+      (loop ((i 0) (acc 0.0))
+        (if (= i m)
+            acc
+            (let ((yi0 (at yflat (* i 3)))
+                  (yi1 (at yflat (+ (* i 3) 1)))
+                  (yi2 (at yflat (+ (* i 3) 2))))
+              (let ((acc2 (loop ((j (+ i 1)) (a2 acc))
+                              (if (= j m)
+                                  a2
+                                  (let ((p (at pflat (+ (* i m) j))))
+                                    (if (<= p 1.0e-300)
+                                        (recur (+ j 1) a2)
+                                        (let ((dx (- yi0 (at yflat (* j 3))))
+                                              (dy (- yi1 (at yflat (+ (* j 3) 1))))
+                                              (dz (- yi2 (at yflat (+ (* j 3) 2)))))
+                                          (let ((d2 (+ (+ (* dx dx) (* dy dy)) (* dz dz))))
+                                            (let ((w (/ 1.0 (+ 1.0 (if (< d2 0.0) 0.0 d2)))))
+                                              (let ((q (/ w (* 2.0 z_safe))))
+                                                (recur (+ j 1)
+                                                       (+ a2 (* 2.0 p (log (/ p q)))))))))))))))
+                (recur (+ i 1) acc2))))))))
+
+(defn tsne3_optimize_par (d2flat (Vec F64)) (pmat (Vec F64)) (m Int)
+                          (max_iters Int) (learning_rate F64)
+                          (seed Int) -> Tsne3Result
+  (when (or (< m 2) (< max_iters 1) (<= learning_rate 0.0))
+    (trap E2017 "tsne3_optimize_par: invalid parameters"))
+  (let ((yflat (Vec F64) (vec (* 3 m) 1.0e-4))
+        (vflat (Vec F64) (vec (* 3 m) 0.0))
+        (gbuf (Vec F64) (vec (* 3 m) 0.0))
+        (early (div max_iters 3)))
+    (loop ((k 0) (st (mod seed 2147483648)))
+      (if (= k (* 3 m))
+          ()
+          (let ((nxt (tsne_rng_next st))
+                (u (- (* (/ (toF64 (at nxt 1)) 32768.0) 2.0) 1.0)))
+            (set! (at yflat k) (* u 1.0e-4))
+            (recur (+ k 1) (at nxt 0)))))
+    (loop ((iter 0))
+      (if (= iter max_iters)
+          ()
+          (do
+            (let ((exag (if (< iter early) tsne_exag 1.0))
+                  (momentum (if (< iter early) 0.5 0.8))
+                  (z (tsne3_z d2flat m)))
+              (__par_for 0 m
+                (fn ((i Int))
+                  (let ((g (tsne3_grad_simd yflat pmat m i exag z)))
+                    (set! (at gbuf (* i 3)) (.gx g))
+                    (set! (at gbuf (+ (* i 3) 1)) (.gy g))
+                    (set! (at gbuf (+ (* i 3) 2)) (.gz g)))))
+              (loop ((i 0))
+                (if (= i m)
+                    ()
+                    (do
+                      (let ((vx (- (* momentum (at vflat (* i 3)))
+                                   (* learning_rate (at gbuf (* i 3)))))
+                            (vy (- (* momentum (at vflat (+ (* i 3) 1)))
+                                   (* learning_rate (at gbuf (+ (* i 3) 1)))))
+                            (vz (- (* momentum (at vflat (+ (* i 3) 2)))
+                                   (* learning_rate (at gbuf (+ (* i 3) 2))))))
+                        (set! (at vflat (* i 3)) vx)
+                        (set! (at vflat (+ (* i 3) 1)) vy)
+                        (set! (at vflat (+ (* i 3) 2)) vz)
+                        (set! (at yflat (* i 3)) (+ (at yflat (* i 3)) vx))
+                        (set! (at yflat (+ (* i 3) 1)) (+ (at yflat (+ (* i 3) 1)) vy))
+                        (set! (at yflat (+ (* i 3) 2)) (+ (at yflat (+ (* i 3) 2)) vz)))
+                      (recur (+ i 1))))))
+            (recur (+ iter 1)))))
+    (Tsne3Result yflat (tsne3_kl pmat m yflat))))
+
+; ---------------------------------------------------------------------
+; Allocation-free out-of-sample projection (Student-t kernel weights)
+; ---------------------------------------------------------------------
+(defn tsne3_project_row (x (Arr F64)) (xo Int)
+                         (lm (Arr F64)) (ylm (Vec F64))
+                         (dists (Vec F64)) (doff Int)
+                         (used (Vec Int)) (uoff Int)
+                         (nb (Vec Int)) (sd (Vec F64)) (weights (Vec F64))
+                         (koff Int)
+                         (m Int) (d Int) (k Int)
+                         (yout (Vec F64)) (yi Int) -> Unit
+  (loop ((j 0))
+    (if (< j m)
+        (do (set! (at dists (+ doff j)) (tsne3_sqdist_simd x xo lm (* j d) d))
+            (recur (+ j 1)))
+        ()))
+  (loop ((t 0) (j 0) (best_j -1) (best_d 1.0e300))
+    (if (= t k)
+        ()
+        (if (= j m)
+            (do (set! (at used (+ uoff best_j)) 1)
+                (set! (at nb (+ koff t)) best_j)
+                (set! (at sd (+ koff t)) best_d)
+                (recur (+ t 1) 0 -1 1.0e300))
+            (if (!= (at used (+ uoff j)) 0)
+                (recur t (+ j 1) best_j best_d)
+                (let ((dv (at dists (+ doff j))))
+                  (if (or (= best_j -1) (< dv best_d))
+                      (recur t (+ j 1) j dv)
+                      (recur t (+ j 1) best_j best_d)))))))
+  (loop ((t 0) (wsum 0.0))
+    (if (= t k)
+        (let ((denom (if (> wsum 1.0e-300) wsum 1.0)))
+          (loop ((c 0))
+            (if (= c 3)
+                ()
+                (do (set! (at yout (+ (* yi 3) c))
+                          (/ (loop ((q 0) (acc 0.0))
+                               (if (= q k)
+                                   acc
+                                   (recur (+ q 1)
+                                          (+ acc (* (at weights (+ koff q))
+                                                    (at ylm (+ (* (at nb (+ koff q)) 3) c)))))))
+                             denom))
+                    (recur (+ c 1))))))
+        (let ((w (/ 1.0 (+ 1.0 (at sd (+ koff t))))))
+          (set! (at weights (+ koff t)) w)
+          (recur (+ t 1) (+ wsum w))))))
+
+; ---------------------------------------------------------------------
+; Public entry point: SIMD + parallel 3D t-SNE
+; ---------------------------------------------------------------------
+(defn tsne3_fit_parallel (x (Arr F64)) (n Int) (d Int) (m Int)
+                          (perplexity F64) (max_iters Int)
+                          (learning_rate F64) (seed Int) -> Tsne3Result
+  (when (or (< n 2) (< d 4) (!= (mod d 4) 0)
+            (< m 2) (> m n) (<= perplexity 0.0)
+            (>= perplexity (toF64 (- m 1)))
+            (< max_iters 1) (<= learning_rate 0.0))
+    (trap E2017 "tsne3_fit_parallel: invalid n, d (multiple of 4), m, perplexity, iterations or learning rate"))
+  (when (not (= (len x) (* n d)))
+    (trap E2017 (fmt "tsne3_fit_parallel: data length {} does not match n*d {}" (len x) (* n d))))
+  (let ((stride (div n m))
+        (lm (Arr F64) (arr (* m d) 0.0))
+        (yall (Vec F64) (vec (* 3 n) 0.0)))
+    (__par_for 0 m
+      (fn ((i Int))
+        (let ((src (* (min (- n 1) (* i stride)) d))
+              (dst (* i d)))
+          (loop ((j 0))
+            (if (< j d)
+                (do (set! (at lm (+ dst j)) (at x (+ src j)))
+                    (recur (+ j 1)))
+                ())))))
+    (let ((dm (Vec F64) (vec (* m m) 0.0)))
+      (tsne3_dist_block lm lm m d dm 0 m)
+      (let ((pcond (Vec F64) (vec (* m m) 0.0))
+            (pmat (Vec F64) (vec (* m m) 0.0)))
+        (tsne3_affinities_par dm m perplexity pcond)
+        (tsne3_symmetrize_par pcond m pmat)
+        (let ((res (tsne3_optimize_par dm pmat m max_iters learning_rate seed))
+              (ylm (.embedding res)))
+          (loop ((base 0))
+            (if (>= base n)
+                ()
+                (let ((rows (min tsne_chunk (- n base)))
+                      (dists (Vec F64) (vec (* rows m) 0.0))
+                      (used (Vec Int) (vec (* rows m) 0))
+                      (nb (Vec Int) (vec (* rows 12) 0))
+                      (sd (Vec F64) (vec (* rows 12) 0.0))
+                      (weights (Vec F64) (vec (* rows 12) 0.0)))
+                  (tsne3_dist_block x lm m d dists base rows)
+                  (__par_for 0 rows
+                    (fn ((i Int))
+                      (tsne3_project_row x (* (+ base i) d) lm ylm
+                                         dists (* i m)
+                                         used (* i m)
+                                         nb sd weights (* i 12)
+                                         m d 12 yall (+ base i))))
+                  (recur (+ base rows)))))
+          (Tsne3Result yall (.loss res)))))))

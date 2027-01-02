@@ -4,12 +4,11 @@
 ; Pipeline:
 ;   1. Parallel column means.
 ;   2. Parallel covariance [d d] with (V4 F64) row blocks + __par_for over rows.
-;   3. Top-3 eigenvectors by power iteration with Gram-Schmidt deflation
-;      (SIMD matrix-vector products, deterministic LCG start vector).
+;   3. Top-3 eigenvectors by power iteration with Gram-Schmidt deflation.
 ;   4. Parallel SIMD projection of every sample onto the 3 components.
 ;
-; Hot loops use loop/recur accumulators so no temporary Int objects or
-; containers leak (AXIOM runtime has no GC). Requires d >= 4 and d % 4 == 0.
+; Hot loops use loop/recur accumulators so no temporary Int objects leak
+; (AXIOM runtime has no GC). Requires d >= 4 and d % 4 == 0.
 
 (use coll [vec arr len push! range])
 (use math [sqrt abs])
@@ -31,140 +30,139 @@
 (defn pca3_mean_par (x (Arr F64)) (n Int) (d Int) (meanv (Arr F64)) -> Unit
   (__par_for 0 d
     (fn ((j Int))
-      (let ((acc (loop ((i 0) (s 0.0))
-                   (if (= i n)
-                       s
-                       (recur (+ i 1) (+ s (at x (+ (* i d) j))))))))
-        (set! (at meanv j) (/ acc (toF64 n)))))))
+      (loop ((i 0) (s 0.0))
+        (if (= i n)
+            (do (set! (at meanv j) (/ s (toF64 n)))
+                true)
+            (recur (+ i 1) (+ s (at x (+ (* i d) j))))))
+      ())))
 
 ; ---------------------------------------------------------------------
 ; Parallel covariance matrix [d d] (sample covariance, divisor n-1)
 ; ---------------------------------------------------------------------
+(defn pca3_cov_row (x (Arr F64)) (n Int) (d Int)
+                    (meanv (Arr F64)) (cov (Arr F64)) (p Int) -> Unit
+  (let ((mp (at meanv p))
+        (pbase (* p d))
+        (blocks (div d 4)))
+    (loop ((q 0))
+      (if (= q d)
+          ()
+          (do (set! (at cov (+ pbase q)) 0.0)
+              (recur (+ q 1)))))
+    (loop ((i 0))
+      (if (= i n)
+          ()
+          (do
+            (let ((xbase (* i d))
+                  (scaled (v4_splat (- (at x (+ (* i d) p)) mp))))
+              (loop ((b 0))
+                (if (= b blocks)
+                    ()
+                    (do
+                      (let ((off (* b 4))
+                            (pos (+ pbase (* b 4))))
+                        (let ((acc (v4_load cov pos))
+                              (diff (- (v4_load x (+ xbase off))
+                                       (v4_load meanv off))))
+                          (v4_store cov pos (+ acc (* scaled diff)))))
+                      (recur (+ b 1))))))
+            (recur (+ i 1)))))
+    (let ((inv (if (> n 1) (/ 1.0 (toF64 (- n 1))) 1.0)))
+      (loop ((q 0))
+        (if (= q d)
+            ()
+            (do (set! (at cov (+ pbase q)) (* (at cov (+ pbase q)) inv))
+                (recur (+ q 1))))))))
+
 (defn pca3_cov_par (x (Arr F64)) (n Int) (d Int)
                     (meanv (Arr F64)) (cov (Arr F64)) -> Unit
-  (let ((blocks (div d 4))
-        (inv (if (> n 1) (/ 1.0 (toF64 (- n 1))) 1.0)))
-    (__par_for 0 d
-      (fn ((p Int))
-        (let ((mp (at meanv p))
-              (pbase (* p d)))
-          (loop ((q 0))
-            (if (= q d)
-                true
-                (do (set! (at cov (+ pbase q)) 0.0)
-                    (recur (+ q 1)))))
-          (loop ((i 0))
-            (if (= i n)
-                true
-                (let ((xbase (* i d))
-                      (scaled (v4_splat (- (at x (+ (* i d) p)) mp))))
-                  (loop ((b 0))
-                    (if (= b blocks)
-                        true
-                        (let ((off (* b 4))
-                              (pos (+ pbase (* b 4))))
-                          (let ((acc (v4_load cov pos))
-                                (diff (- (v4_load x (+ xbase off))
-                                         (v4_load meanv off))))
-                            (v4_store cov pos (+ acc (* scaled diff)))
-                            (recur (+ b 1)))))))
-                  (recur (+ i 1)))))
-          (loop ((q 0))
-            (if (= q d)
-                true
-                (do (set! (at cov (+ pbase q)) (* (at cov (+ pbase q)) inv))
-                    (recur (+ q 1)))))))))
+  (__par_for 0 d
+    (fn ((p Int))
+      (pca3_cov_row x n d meanv cov p))))
 
 ; ---------------------------------------------------------------------
-; SIMD matrix-vector product: out = a * v
+; SIMD helpers
 ; ---------------------------------------------------------------------
 (defn pca3_matvec_simd (a (Arr F64)) (v (Arr F64)) (d Int)
                         (out (Arr F64)) -> Unit
   (let ((blocks (div d 4)))
     (loop ((r 0))
       (if (= r d)
-          true
-          (do (let ((acc (loop ((b 0) (s (v4 0.0 0.0 0.0 0.0)))
-                            (if (= b blocks)
-                                s
-                                (recur (+ b 1)
-                                       (+ s (* (v4_load a (+ (* r d) (* b 4)))
-                                               (v4_load v (* b 4)))))))))
-                (set! (at out r) (hsum acc)))
-              (recur (+ r 1)))))))
+          ()
+          (do
+            (let ((acc (loop ((b 0) (s (v4 0.0 0.0 0.0 0.0)))
+                         (if (= b blocks)
+                             s
+                             (recur (+ b 1)
+                                    (+ s (* (v4_load a (+ (* r d) (* b 4)))
+                                            (v4_load v (* b 4)))))))))
+              (set! (at out r) (hsum acc)))
+            (recur (+ r 1)))))))
 
-; Top eigenvector of symmetric `work` by power iteration.
-; v (in/out Arr) holds the eigenvector, returns the eigenvalue.
-(defn pca3_power_eig (work (Arr F64)) (d Int) (seed Int)
-                      (v (Arr F64)) (tmp (Arr F64)) -> F64
-  (let ((blocks (div d 4)))
-    ; deterministic pseudo-random start vector
-    (let ((st (ref (mod (+ seed 17) 2147483648))))
-      (loop ((j 0))
-        (if (= j d)
-            true
-            (let ((nxt (pca3_rng_next (at st))))
-              (set! (at st) (at nxt 0))
-              (set! (at v j) (at nxt 1))
-              (recur (+ j 1))))))
-    ; normalize start vector
-    (let ((nrm (sqrt (loop ((j 0) (s 0.0))
-                      (if (= j d)
-                          s
-                          (recur (+ j 1) (+ s (* (at v j) (at v j)))))))))
-      (let ((inv (if (> nrm 1.0e-300) (/ 1.0 nrm) 1.0)))
-        (loop ((j 0))
+(defn pca3_vec_norm (v (Arr F64)) (d Int) -> F64
+  (sqrt (loop ((j 0) (s 0.0))
           (if (= j d)
-              true
-              (do (set! (at v j) (* (at v j) inv))
-                  (recur (+ j 1)))))))
-    ; power iteration
-    (let ((lam (ref 0.0)))
-      (loop ((it 0))
-        (if (= it 400)
-            (at lam)
-            (do
-              (pca3_matvec_simd work v d tmp)
-              (let ((nrm (sqrt (loop ((j 0) (s 0.0))
-                                (if (= j d)
-                                    s
-                                    (recur (+ j 1) (+ s (* (at tmp j) (at tmp j)))))))))
-                (let ((inv (if (> nrm 1.0e-300) (/ 1.0 nrm) 1.0)))
-                  (set! (at lam) nrm)
-                  (loop ((j 0))
-                    (if (= j d)
-                        true
-                        (do (set! (at v j) (* (at tmp j) inv))
-                            (recur (+ j 1)))))))
-              (recur (+ it 1))))))))
+              s
+              (recur (+ j 1) (+ s (* (at v j) (at v j))))))))
 
-; Gram-Schmidt orthogonalize v against previously found vectors (rows of prev)
+(defn pca3_vec_scale (v (Arr F64)) (d Int) (s F64) -> Unit
+  (loop ((j 0))
+    (if (= j d)
+        ()
+        (do (set! (at v j) (* (at v j) s))
+            (recur (+ j 1))))))
+
+(defn pca3_vec_copy (src (Arr F64)) (dst (Arr F64)) (d Int) -> Unit
+  (loop ((j 0))
+    (if (= j d)
+        ()
+        (do (set! (at dst j) (at src j))
+            (recur (+ j 1))))))
+
+(defn pca3_fill_random (seed Int) (v (Arr F64)) (d Int) -> Unit
+  (let ((st (ref (mod (+ seed 17) 2147483648))))
+    (loop ((j 0))
+      (if (= j d)
+          ()
+          (let ((nxt (pca3_rng_next (at st))))
+            (set! (at st) (at nxt 0))
+            (set! (at v j) (at nxt 1))
+            (recur (+ j 1)))))))
+
+; Gram-Schmidt orthogonalize v against previous vectors (rows of prev)
 (defn pca3_orthogonalize (v (Arr F64)) (prev (Arr F64)) (count Int) (d Int) -> Unit
   (loop ((k 0))
     (if (= k count)
-        true
-        (let ((dot (loop ((j 0) (s 0.0))
-                     (if (= j d)
-                         s
-                         (recur (+ j 1) (+ s (* (at v j) (at prev (+ (* k d) j)))))))))
-          (loop ((j 0))
-            (if (= j d)
-                true
-                (do (set! (at v j) (- (at v j) (* dot (at prev (+ (* k d) j)))))
-                    (recur (+ j 1)))))
+        ()
+        (do
+          (let ((dot (loop ((j 0) (s 0.0))
+                       (if (= j d)
+                           s
+                           (recur (+ j 1)
+                                  (+ s (* (at v j) (at prev (+ (* k d) j)))))))))
+            (loop ((j 0))
+              (if (= j d)
+                  ()
+                  (do (set! (at v j) (- (at v j) (* dot (at prev (+ (* k d) j)))))
+                      (recur (+ j 1))))))
           (recur (+ k 1))))))
 
-(defn pca3_normalize (v (Arr F64)) (d Int) -> Unit
-  (let ((nrm (sqrt (loop ((j 0) (s 0.0))
-                    (if (= j d)
-                        s
-                        (recur (+ j 1) (+ s (* (at v j) (at v j)))))))))
-    (let ((inv (if (> nrm 1.0e-300) (/ 1.0 nrm) 1.0)))
-      (loop ((j 0))
-        (if (= j d)
-            true
-            (do (set! (at v j) (* (at v j) inv))
-                (recur (+ j 1))))))))
+; Top eigenvector of symmetric work by power iteration (fixed 400 iters).
+(defn pca3_power_eig (work (Arr F64)) (d Int) (seed Int)
+                      (v (Arr F64)) (tmp (Arr F64)) -> F64
+  (pca3_fill_random seed v d)
+  (let ((nrm (pca3_vec_norm v d)))
+    (pca3_vec_scale v d (if (> nrm 1.0e-300) (/ 1.0 nrm) 1.0)))
+  (loop ((it 0) (lam 0.0))
+    (if (= it 400)
+        lam
+        (do
+          (pca3_matvec_simd work v d tmp)
+          (let ((nrm (pca3_vec_norm tmp d)))
+            (pca3_vec_scale tmp d (if (> nrm 1.0e-300) (/ 1.0 nrm) 1.0))
+            (pca3_vec_copy tmp v d)
+            (recur (+ it 1) nrm))))))
 
 ; Deflate: work[p,q] -= lam * v[p] * v[q] (parallel rows, SIMD columns)
 (defn pca3_deflate (work (Arr F64)) (d Int) (v (Arr F64)) (lam F64) -> Unit
@@ -175,39 +173,80 @@
               (pbase (* p d)))
           (loop ((b 0))
             (if (= b blocks)
-                true
-                (let ((pos (+ pbase (* b 4)))
-                      (vv (v4_load v (* b 4))))
-                  (v4_store work pos (- (v4_load work pos) (* scaled vv)))
+                ()
+                (do
+                  (let ((pos (+ pbase (* b 4)))
+                        (vv (v4_load v (* b 4))))
+                    (v4_store work pos (- (v4_load work pos) (* scaled vv))))
                   (recur (+ b 1))))))))))
 
 ; ---------------------------------------------------------------------
 ; Parallel SIMD projection: scores[i*3 + k] = dot(x_i - mean, comp_k)
 ; ---------------------------------------------------------------------
+(defn pca3_dot_row (x (Arr F64)) (xbase Int) (meanv (Arr F64))
+                   (comp (Arr F64)) (kbase Int) (d Int) -> F64
+  (let ((blocks (div d 4)))
+    (hsum (loop ((b 0) (s (v4 0.0 0.0 0.0 0.0)))
+            (if (= b blocks)
+                s
+                (let ((off (* b 4)))
+                  (recur (+ b 1)
+                         (+ s (* (- (v4_load x (+ xbase off))
+                                    (v4_load meanv off))
+                                 (v4_load comp (+ kbase off)))))))))))
+
 (defn pca3_project_par (x (Arr F64)) (n Int) (d Int)
                         (meanv (Arr F64)) (comp (Arr F64))
                         (scores (Arr F64)) -> Unit
-  (let ((blocks (div d 4)))
-    (__par_for 0 n
-      (fn ((i Int))
-        (let ((xbase (* i d)))
-          (loop ((k 0))
-            (if (= k 3)
-                true
-                (do (let ((acc (loop ((b 0) (s (v4 0.0 0.0 0.0 0.0)))
-                                  (if (= b blocks)
-                                      s
-                                      (let ((off (* b 4)))
-                                        (recur (+ b 1)
-                                               (+ s (* (- (v4_load x (+ xbase off))
-                                                          (v4_load meanv off))
-                                                       (v4_load comp (+ (* k d) off)))))))))))
-                      (set! (at scores (+ (* i 3) k)) (hsum acc)))
-                    (recur (+ k 1)))))))))
+  (__par_for 0 n
+    (fn ((i Int))
+      (let ((xbase (* i d)))
+        (loop ((k 0))
+          (if (= k 3)
+              ()
+              (do
+                (set! (at scores (+ (* i 3) k))
+                      (pca3_dot_row x xbase meanv comp (* k d) d))
+                (recur (+ k 1)))))))))
 
 ; ---------------------------------------------------------------------
 ; Public entry point: SIMD + parallel 3D PCA
 ; ---------------------------------------------------------------------
+(defn pca3_eigen_next (work (Arr F64)) (d Int) (c Int)
+                       (prev (Arr F64)) (v (Arr F64)) (tmp (Arr F64)) -> F64
+  (pca3_fill_random (+ (* c 7919) 13) v d)
+  (pca3_orthogonalize v prev c d)
+  (let ((nrm0 (pca3_vec_norm v d)))
+    (pca3_vec_scale v d (if (> nrm0 1.0e-300) (/ 1.0 nrm0) 1.0)))
+  (let ((lam (pca3_power_eig work d (+ c 1) v tmp)))
+    (pca3_orthogonalize v prev c d)
+    (let ((nrm1 (pca3_vec_norm v d)))
+      (pca3_vec_scale v d (if (> nrm1 1.0e-300) (/ 1.0 nrm1) 1.0)))
+    lam))
+
+(defn pca3_select_components (cov (Arr F64)) (d Int)
+                               (work (Arr F64)) (prev (Arr F64))
+                               (v (Arr F64)) (tmp (Arr F64))
+                               (evals (Vec F64)) -> Unit
+  (loop ((k 0))
+    (if (= k (* d d))
+        ()
+        (do (set! (at work k) (at cov k))
+            (recur (+ k 1)))))
+  (loop ((c 0))
+    (if (= c 3)
+        ()
+        (do
+          (let ((lam (pca3_eigen_next work d c prev v tmp)))
+            (set! (at evals c) lam)
+            (loop ((j 0))
+              (if (= j d)
+                  ()
+                  (do (set! (at prev (+ (* c d) j)) (at v j))
+                      (recur (+ j 1)))))
+            (pca3_deflate work d v lam))
+          (recur (+ c 1))))))
+
 (defn pca3_fit_parallel (x (Arr F64)) (n Int) (d Int) -> Pca3Result
   (when (or (< n 2) (< d 4) (!= (mod d 4) 0))
     (trap E2017 "pca3_fit_parallel: requires n >= 2, d >= 4 and d divisible by 4"))
@@ -223,41 +262,7 @@
         (scores_arr (Arr F64) (arr (* 3 n) 0.0)))
     (pca3_mean_par x n d mean_arr)
     (pca3_cov_par x n d mean_arr cov)
-    (loop ((k 0))
-      (if (= k (* d d))
-          true
-          (do (set! (at work k) (at cov k))
-              (recur (+ k 1)))))
-    (let ((trace (loop ((j 0) (s 0.0))
-                   (if (= j d)
-                       s
-                       (recur (+ j 1) (+ s (at cov (+ (* j d) j))))))))
-      (loop ((c 0))
-        (if (= c 3)
-            true
-            (do
-              ; deterministic start vector, orthogonalized against previous ones
-              (let ((st (ref (mod (+ (* c 7919) 13) 2147483648))))
-                (loop ((j 0))
-                  (if (= j d)
-                      true
-                      (let ((nxt (pca3_rng_next (at st))))
-                        (set! (at st) (at nxt 0))
-                        (set! (at v j) (at nxt 1))
-                        (recur (+ j 1))))))
-              (pca3_orthogonalize v prev c d)
-              (pca3_normalize v d)
-              (let ((lam (pca3_power_eig work d (+ c 1) v tmp)))
-                (pca3_orthogonalize v prev c d)
-                (pca3_normalize v d)
-                (set! (at evals c) lam)
-                (loop ((j 0))
-                  (if (= j d)
-                      true
-                      (do (set! (at prev (+ (* c d) j)) (at v j))
-                          (recur (+ j 1)))))
-                (pca3_deflate work d v lam)))
-              (recur (+ c 1))))))
+    (pca3_select_components cov d work prev v tmp evals)
     (pca3_project_par x n d mean_arr prev scores_arr)
     (let ((scores (Vec F64) (vec (* 3 n) 0.0))
           (components (Vec F64) (vec (* 3 d) 0.0))
@@ -269,23 +274,23 @@
                     (recur (+ j 1) (+ s (at cov (+ (* j d) j))))))))
       (loop ((i 0))
         (if (= i (* 3 n))
-            true
+            ()
             (do (set! (at scores i) (at scores_arr i))
                 (recur (+ i 1)))))
       (loop ((i 0))
         (if (= i (* 3 d))
-            true
+            ()
             (do (set! (at components i) (at prev i))
                 (recur (+ i 1)))))
       (loop ((i 0))
         (if (= i d)
-            true
+            ()
             (do (set! (at means i) (at mean_arr i))
                 (recur (+ i 1)))))
       (loop ((c 0))
         (if (= c 3)
-            true
+            ()
             (do (set! (at explained c)
                       (if (> (abs tr) 1.0e-15) (/ (at evals c) tr) 0.0))
                 (recur (+ c 1)))))
-      (Pca3Result scores components means explained)))
+      (Pca3Result scores components means explained))))

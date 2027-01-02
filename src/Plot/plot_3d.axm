@@ -131,13 +131,40 @@
         (gfx_fill_circle g (plot_color c) (+ lx 7.0) ly 6.0)
         (gfx_draw_string g (fmt "class {}" c) font ink (+ lx 20.0) (+ ly 5.0))))))
 
-(defn plot_scatter3d_gfx (width F64) (height F64)
-                          (title Str) (points (Vec PlotPoint3))
-                          (num_classes Int) (radius F64) -> Graphics
+(defn plot3_maxabs (points (Vec PlotPoint3)) -> F64
+  (let ((m (ref 0.0)))
+    (for (p points)
+      (let ((a (max (abs (.x p)) (abs (.y p)) (abs (.z p)))))
+        (when (> a (at m))
+          (set! (at m) a))))
+    (if (< (at m) 1.0e-12) 1.0 (at m))))
+
+; Isotropic normalization: one shared scale for x, y and z so PCA components
+; keep their relative variance proportions in the 3D view.
+(defn plot3_project_iso (points (Vec PlotPoint3)) (lim F64) -> Plot3Projected
+  (let ((norm (Vec F64) (vec))
+        (depths (Vec F64) (vec)))
+    (for (p points)
+      (let ((nx (/ (.x p) lim))
+            (ny (/ (.y p) lim))
+            (nz (/ (.z p) lim)))
+        (push! norm nx)
+        (push! norm ny)
+        (push! norm nz)
+        (push! depths (plot_proj_depth nx ny nz))))
+    (Plot3Projected norm depths (- 0.0 1.7320508075688772) 1.7320508075688772
+                    (- 0.0 1.85) 1.85)))
+
+(defn plot_scatter3d_gfx_mode (width F64) (height F64)
+                               (title Str) (points (Vec PlotPoint3))
+                               (num_classes Int) (radius F64)
+                               (iso Bool) -> Graphics
   (let ((n (len points)))
     (when (or (< n 1) (< num_classes 1) (< width 400.0) (< height 300.0))
-      (trap E2017 "plot_scatter3d_gfx: invalid canvas, points or num_classes"))
-    (let ((proj (plot3_project points (plot3_bounds points)))
+      (trap E2017 "plot_scatter3d_gfx_mode: invalid canvas, points or num_classes"))
+    (let ((proj (if iso
+                    (plot3_project_iso points (plot3_maxabs points))
+                    (plot3_project points (plot3_bounds points))))
           (left 88.0)
           (top 66.0)
           (right (- width 215.0))
@@ -177,7 +204,22 @@
         (plot3_draw_legend g right top num_classes)
         g))))
 
+(defn plot_scatter3d_gfx (width F64) (height F64)
+                          (title Str) (points (Vec PlotPoint3))
+                          (num_classes Int) (radius F64) -> Graphics
+  (plot_scatter3d_gfx_mode width height title points num_classes radius false))
+
+(defn plot_scatter3d_gfx_iso (width F64) (height F64)
+                              (title Str) (points (Vec PlotPoint3))
+                              (num_classes Int) (radius F64) -> Graphics
+  (plot_scatter3d_gfx_mode width height title points num_classes radius true))
+
 (defn plot_scatter3d (path Str) (width F64) (height F64)
                       (title Str) (points (Vec PlotPoint3))
                       (num_classes Int) (radius F64) -> Unit
   (plot_write path (plot_scatter3d_gfx width height title points num_classes radius)))
+
+(defn plot_scatter3d_iso (path Str) (width F64) (height F64)
+                          (title Str) (points (Vec PlotPoint3))
+                          (num_classes Int) (radius F64) -> Unit
+  (plot_write path (plot_scatter3d_gfx_iso width height title points num_classes radius)))

@@ -37,7 +37,9 @@
     "plot_jitter",
     "plot_points3_from_flat",
     "plot_scatter3d_gfx",
+    "plot_scatter3d_gfx_iso",
     "plot_scatter3d",
+    "plot_scatter3d_iso",
     "plot_write"
   ]
 }
