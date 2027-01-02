@@ -19,6 +19,7 @@
     "pca_fit_tensor",
     "pca_fit",
     "pca_transform_tensor",
-    "pca_transform"
+    "pca_transform",
+    "pca3_fit_parallel"
   ]
 }
