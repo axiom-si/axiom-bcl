@@ -345,7 +345,7 @@
   (let ((hc (.hc sh)) (wc (.wc sh)) (co (.co sh))
         (hp (.hp sh)) (wp (.wp sh))
         (flat_dim (.flat_dim sh)))
-    (cnn_par_zero dz (* (* (* (* bnum hc) wc) co)))
+    (cnn_par_zero dz (* (* (* bnum hc) wc) co)))
     (__par_for 0 bnum
       (fn ((i Int))
         (let ((cbase (* (* (* i hc) wc) co))
@@ -386,7 +386,7 @@
                           (recur (+ pw 1)))))
                   (recur (+ ph 1)))))))))
     (loop ((i 0))
-      (if (= i (* (* (* (* bnum hc) wc) co)))
+      (if (= i (* (* (* bnum hc) wc) co))
           ()
           (do
             (if (> (at convb i) 0.0)
