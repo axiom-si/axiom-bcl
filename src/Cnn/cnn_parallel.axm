@@ -100,63 +100,74 @@
 ; ---------------------------------------------------------------------
 ; Conv forward: convb[i, oh, ow, :] = bias + sum_{r,c,kk} x * w  (V4 over co)
 ; ---------------------------------------------------------------------
+(defn cnn_par_conv_acc (xb (Arr F64)) (convb (Arr F64))
+                         (wb (Arr F64))
+                         (xbase Int) (obase Int) (pos Int) (wof Int)
+                         (oh Int) (ow Int) (r Int) (c Int) (kk Int)
+                         (w Int) (ci Int) (k Int) (co Int) -> Unit
+  (let ((xv (v4_splat (at xb
+                        (+ xbase
+                          (* (+ (* (+ (* (+ oh r) w)
+                                 (+ ow c))
+                               ci)
+                             kk)))))
+        (wv (v4_load wb
+              (+ (* (+ (* (+ (* r k) c) ci) kk) co)
+                wof))))
+    (v4_store convb pos (+ (v4_load convb pos) (* xv wv)))))
+
+(defn cnn_par_conv_pixel (xb (Arr F64)) (convb (Arr F64))
+                           (wb (Arr F64)) (bb (Arr F64))
+                           (h Int) (w Int) (ci Int) (k Int) (co Int)
+                           (hc Int) (wc Int) (i Int) -> Unit
+  (let ((xbase (* (* (* i h) w) ci))
+        (obase (* (* (* i hc) wc) co))
+        (coblocks (div co 4)))
+    (loop ((oh 0))
+      (if (= oh hc)
+          ()
+          (do
+            (loop ((ow 0))
+              (if (= ow wc)
+                  ()
+                  (do
+                    (loop ((cob 0))
+                      (if (= cob coblocks)
+                          ()
+                          (do
+                            (let ((pos (+ obase (* (+ (* (* oh wc) ow) co) (* cob 4))))
+                                  (wof (* cob 4)))
+                              (v4_store convb pos (v4_load bb wof))
+                              (loop ((r 0))
+                                (if (= r k)
+                                    ()
+                                    (do
+                                      (loop ((c 0))
+                                        (if (= c k)
+                                            ()
+                                            (do
+                                              (loop ((kk 0))
+                                                (if (= kk ci)
+                                                    ()
+                                                    (do
+                                                      (cnn_par_conv_acc xb convb wb bb
+                                                                        xbase obase pos wof
+                                                                        oh ow r c kk
+                                                                        w ci k co)
+                                                      (recur (+ kk 1)))))
+                                              (recur (+ c 1)))))
+                                      (recur (+ r 1)))))
+                            (recur (+ cob 1)))))
+                    (recur (+ ow 1)))))
+            (recur (+ oh 1))))))))
+
 (defn cnn_par_conv_forward (xb (Arr F64)) (bnum Int) (sh CnnParShapes)
                             (model CnnParModel) (convb (Arr F64)) -> Unit
-  (let ((h (.h sh)) (w (.w sh)) (ci (.ci sh)) (k (.k sh)) (co (.co sh))
-        (hc (.hc sh)) (wc (.wc sh))
-        (wb (.conv_w model)) (bb (.conv_b model))
-        (coblocks (div co 4)))
-    (__par_for 0 bnum
-      (fn ((i Int))
-        (let ((xbase (* (* (* i h) w) ci))
-              (obase (* (* (* i hc) wc) co)))
-          (loop ((oh 0))
-            (if (= oh hc)
-                ()
-                (do
-                  (loop ((ow 0))
-                    (if (= ow wc)
-                        ()
-                        (do
-                          (loop ((cob 0))
-                            (if (= cob coblocks)
-                                ()
-                                (do
-                                  (let ((pos (+ obase (* (+ (* (* oh wc) ow) co) (* cob 4))))
-                                        (wof (* cob 4)))
-                                    (v4_store convb pos (v4_load bb wof))
-                                    (loop ((r 0))
-                                      (if (= r k)
-                                          ()
-                                          (do
-                                            (loop ((c 0))
-                                              (if (= c k)
-                                                  ()
-                                                  (do
-                                                    (loop ((kk 0))
-                                                      (if (= kk ci)
-                                                          ()
-                                                          (do
-                                                            (let ((xv (v4_splat
-                                                                        (at xb
-                                                                          (+ xbase
-                                                                            (* (+ (* (+ (* (+ oh k) r) w)
-                                                                                   (+ ow c))
-                                                                                 ci)
-                                                                               kk)))))
-                                                                  (wv (v4_load wb
-                                                                        (+ (* (+ (* (+ (* r k) c) ci) kk) co)
-                                                                           wof))))
-                                                              (v4_store convb pos
-                                                                        (+ (v4_load convb pos)
-                                                                           (* xv wv))))
-                                                            (recur (+ kk 1)))))
-                                                    (recur (+ c 1)))))
-                                            (recur (+ r 1)))))
-                                    (recur (+ cob 1)))))
-                          (recur (+ ow 1)))))
-                  (recur (+ oh 1)))))))))))
-
+  (__par_for 0 bnum
+    (fn ((i Int))
+      (cnn_par_conv_pixel xb convb (.conv_w model) (.conv_b model)
+                          (.h sh) (.w sh) (.ci sh) (.k sh) (.co sh)
+                          (.hc sh) (.wc sh) i))))
 (defn cnn_par_relu_inplace (a (Arr F64)) (n Int) -> Unit
   (loop ((i 0))
     (if (= i n)

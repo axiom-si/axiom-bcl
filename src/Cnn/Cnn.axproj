@@ -15,7 +15,9 @@
     "cnn_forward_logits", "cnn_predict_proba", "cnn_predict", "cnn_loss",
     "cnn_one_hot", "cnn_cross_entropy", "cnn_accuracy", "cnn_train_step", "cnn_fit",
     "cnn_par_shapes", "cnn_par_model_init", "cnn_par_train_epoch",
-    "cnn_par_fit", "cnn_par_predict", "cnn_par_accuracy"
+    "cnn_par_fit", "cnn_par_predict", "cnn_par_accuracy",
+    "cnn_par_conv_forward", "cnn_par_relu_inplace", "cnn_par_pool_forward",
+    "cnn_par_dense_forward", "cnn_par_softmax"
   ],
   "references": [ "../Tensor/Tensor.axproj" ]
 }
