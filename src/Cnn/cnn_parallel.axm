@@ -560,10 +560,10 @@
                                         (recur (+ kk 1)
                                                (if (> (at probsb (+ obase kk)) bv)
                                                    kk
-                                                   bidx))))))
-                          (push! out bj)))
-                      (recur (+ i 1)))))
-              (recur (+ base bnum))))))))
+                                                   bidx)
+                                               (if (> (at probsb (+ obase kk)) bv)
+                                                   (at probsb (+ obase kk))
+                                                   bv))))))))
 (defn cnn_par_accuracy (xs (Arr F64)) (labels (Vec Int)) (n Int)
                         (sh CnnParShapes) (model CnnParModel)
                         (batch Int) -> F64
