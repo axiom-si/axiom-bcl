@@ -7,7 +7,7 @@
 ; All layout is deterministic; colors come from a fixed 12-color palette.
 
 (use coll [vec len push! range])
-(use str [fmt join])
+(use str [fmt join starts_with?])
 (use math [sqrt abs exp log])
 
 (record PlotSeries ()
@@ -40,7 +40,7 @@
 (defn plot_rgba (color Str) (alpha F64) -> Str
   (when (or (< alpha 0.0) (> alpha 1.0))
     (trap E2017 "plot_rgba: alpha must be in [0, 1]"))
-  (let ((hex (if (and (= (len color) 7) (= (at color 0) '#') )
+  (let ((hex (if (and (= (len color) 7) (starts_with? color "#"))
                  color
                  "#2563EB"))
         (r (plot_hex_byte hex 1))
@@ -53,7 +53,7 @@
     (cond ((and (>= c 48) (<= c 57)) (- c 48))
           ((and (>= c 65) (<= c 70)) (- c 55))
           ((and (>= c 97) (<= c 102)) (- c 87))
-          (true (trap E2017 "plot_hex_digit: invalid hex digit")))))
+          (else (trap E2017 "plot_hex_digit: invalid hex digit")))))
 
 (defn plot_hex_byte (hex Str) (start Int) -> Int
   (+ (* 16 (plot_hex_digit (at hex start)))

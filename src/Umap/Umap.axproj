@@ -16,7 +16,9 @@
     "umap_dist2",
     "umap_fuzzy_graph",
     "umap_fit_tensor",
-    "umap_fit"
+    "umap_fit",
+    "umap_fit3_tensor",
+    "umap_fit3"
   ],
   "references": [ "../Tensor/Tensor.axproj" ]
 }
