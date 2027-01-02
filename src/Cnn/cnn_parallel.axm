@@ -1,0 +1,655 @@
+; AXIOM BCL: Cnn - cnn_parallel
+; SIMD + parallel mini-batch SGD convolutional neural network for full-scale
+; datasets (60,000 MNIST samples).
+;
+; Architecture (NHWC, single conv layer):
+;   input [B, H, W, Cin]
+;   -> valid conv2d [K, K, Cin, Cout] + bias            (V4 F64 over Cout)
+;   -> ReLU                                             (in place)
+;   -> 2x2 stride-2 max-pool                            (V4 F64 over Cout)
+;   -> flatten -> dense [flat, classes] + bias -> softmax
+;
+; Training is mini-batch SGD with deterministic LCG shuffling per epoch.
+; Gradients are computed by backpropagation through dense, ReLU, max-pool and
+; convolution; the conv weight gradient pass is parallel over output channels.
+;
+; All hot loops use loop/recur accumulators with preallocated (Arr F64)
+; scratch buffers, so no temporary Int objects or containers are allocated
+; (the AXIOM runtime has no GC). Cout must be a multiple of 4.
+
+(use coll [vec arr len push! range])
+(use math [sqrt exp log abs])
+(use str [fmt])
+
+(record CnnParShapes ()
+  (h Int)
+  (w Int)
+  (ci Int)
+  (k Int)
+  (co Int)
+  (hc Int)
+  (wc Int)
+  (hp Int)
+  (wp Int)
+  (flat_dim Int)
+  (classes Int))
+
+(record CnnParModel ()
+  (conv_w (Arr F64))
+  (conv_b (Arr F64))
+  (dense_w (Arr F64))
+  (dense_b (Arr F64)))
+
+(record CnnParTrainResult ()
+  (model CnnParModel)
+  (losses (Vec F64)))
+
+(defn cnn_par_shapes (h Int) (w Int) (ci Int) (k Int)
+                      (co Int) (classes Int) -> CnnParShapes
+  (when (or (<= h 0) (<= w 0) (<= ci 0) (<= k 0) (> k h) (> k w)
+            (< co 4) (!= (mod co 4) 0) (< classes 1))
+    (trap E2017 "cnn_par_shapes: invalid dimensions (co must be a multiple of 4)"))
+  (let ((hc (+ (- h k) 1))
+        (wc (+ (- w k) 1)))
+    (let ((hp (div hc 2))
+          (wp (div wc 2)))
+      (when (or (< hp 1) (< wp 1))
+        (trap E2017 "cnn_par_shapes: input too small for conv plus 2x2 pool"))
+      (CnnParShapes h w ci k co hc wc hp wp
+                    (* (* hp wp) co) classes))))
+
+(defn cnn_par_rng_next (state Int) -> (Tuple Int Int)
+  (let ((ns (mod (+ (* state 1103515245) 12345) 2147483648)))
+    (tuple ns (div ns 65536))))
+
+(defn cnn_par_zero (a (Arr F64)) (n Int) -> Unit
+  (loop ((i 0))
+    (if (= i n)
+        ()
+        (do (set! (at a i) 0.0)
+            (recur (+ i 1))))))
+
+(defn cnn_par_model_init (sh CnnParShapes) (seed Int) -> CnnParModel
+  (let ((fan_c (* (* (.k sh) (.k sh)) (.ci sh)))
+        (flat (.flat_dim sh))
+        (cls (.classes sh))
+        (ncw (* (* fan_c (.co sh)) 1))
+        (nwd (* flat cls))
+        (lim_c (sqrt (/ 6.0 (toF64 (+ fan_c cls)))))
+        (lim_d (sqrt (/ 6.0 (toF64 (+ flat cls)))))
+        (cw (Arr F64) (arr ncw 0.0))
+        (cb (Arr F64) (arr (.co sh) 0.0))
+        (wd (Arr F64) (arr nwd 0.0))
+        (bd (Arr F64) (arr cls 0.0)))
+    (loop ((i 0) (s (mod seed 2147483648)))
+      (if (= i ncw)
+          ()
+          (let ((nxt (cnn_par_rng_next s))
+                (u (- (* (/ (toF64 (at nxt 1)) 32768.0) 2.0) 1.0)))
+            (set! (at cw i) (* lim_c u))
+            (recur (+ i 1) (at nxt 0)))))
+    (loop ((i 0) (s (mod (+ seed 991) 2147483648)))
+      (if (= i nwd)
+          ()
+          (let ((nxt (cnn_par_rng_next s))
+                (u (- (* (/ (toF64 (at nxt 1)) 32768.0) 2.0) 1.0)))
+            (set! (at wd i) (* lim_d u))
+            (recur (+ i 1) (at nxt 0)))))
+    (CnnParModel cw cb wd bd)))
+
+; ---------------------------------------------------------------------
+; Conv forward: convb[i, oh, ow, :] = bias + sum_{r,c,kk} x * w  (V4 over co)
+; ---------------------------------------------------------------------
+(defn cnn_par_conv_forward (xb (Arr F64)) (bnum Int) (sh CnnParShapes)
+                            (model CnnParModel) (convb (Arr F64)) -> Unit
+  (let ((h (.h sh)) (w (.w sh)) (ci (.ci sh)) (k (.k sh)) (co (.co sh))
+        (hc (.hc sh)) (wc (.wc sh))
+        (wb (.conv_w model)) (bb (.conv_b model))
+        (coblocks (div co 4)))
+    (__par_for 0 bnum
+      (fn ((i Int))
+        (let ((xbase (* (* (* i h) w) ci))
+              (obase (* (* (* i hc) wc) co)))
+          (loop ((oh 0))
+            (if (= oh hc)
+                ()
+                (do
+                  (loop ((ow 0))
+                    (if (= ow wc)
+                        ()
+                        (do
+                          (loop ((cob 0))
+                            (if (= cob coblocks)
+                                ()
+                                (do
+                                  (let ((pos (+ obase (* (+ (* (* oh wc) ow) co)
+                                                         (* cob 4))))
+                                        (wof (* cob 4)))
+                                    (v4_store convb pos (v4_load bb wof))
+                                    (loop ((r 0))
+                                      (if (= r k)
+                                          ()
+                                          (do
+                                            (loop ((c 0))
+                                              (if (= c k)
+                                                  ()
+                                                  (do
+                                                    (loop ((kk 0))
+                                                      (if (= kk ci)
+                                                          ()
+                                                          (do
+                                                            (let ((xv (v4_splat
+                                                                        (at xb
+                                                                            (+ xbase
+                                                                               (* (+ (* (+ (* (+ oh k) r) w) (+ ow c)) ci)
+                                                                                  kk))))
+                                                                  (wv (v4_load wb
+                                                                              (+ (* (* (+ (* (+ (* r k) c) ci) kk) co)
+                                                                                 wof))))
+                                                              (v4_store convb pos
+                                                                        (+ (v4_load convb pos)
+                                                                           (* xv wv)))))
+                                                            (recur (+ kk 1)))))
+                                                    (recur (+ c 1)))))
+                                            (recur (+ r 1)))))
+                                    (recur (+ cob 1)))))
+                          (recur (+ ow 1)))))
+                  (recur (+ oh 1))))))))))))
+
+(defn cnn_par_relu_inplace (a (Arr F64)) (n Int) -> Unit
+  (loop ((i 0))
+    (if (= i n)
+        ()
+        (do
+          (if (> (at a i) 0.0)
+              ()
+              (set! (at a i) 0.0))
+          (recur (+ i 1))))))
+
+; ---------------------------------------------------------------------
+; 2x2 stride-2 max-pool (V4 over co)
+; ---------------------------------------------------------------------
+(defn cnn_par_pool_forward (convb (Arr F64)) (bnum Int) (sh CnnParShapes)
+                            (pooledb (Arr F64)) -> Unit
+  (let ((hc (.hc sh)) (wc (.wc sh)) (co (.co sh))
+        (hp (.hp sh)) (wp (.wp sh)))
+    (__par_for 0 bnum
+      (fn ((i Int))
+        (let ((cbase (* (* (* i hc) wc) co))
+              (pbase (* (* (* i hp) wp) co)))
+          (loop ((ph 0))
+            (if (= ph hp)
+                ()
+                (do
+                  (loop ((pw 0))
+                    (if (= pw wp)
+                        ()
+                        (do
+                          (let ((r0 (+ cbase (* (* (* ph 2) wc) co)))
+                                (r1 (+ cbase (* (* (+ (* ph 2) 1) wc) co)))
+                                (dst (+ pbase (* (+ (* ph wp) pw) co))))
+                            (loop ((cob 0))
+                              (if (= (* cob 4) co)
+                                  ()
+                                  (do
+                                    (let ((off (* cob 4))
+                                          (i0 (+ r0 (* (* pw 2) co) off))
+                                          (i1 (+ i0 4))
+                                          (i2 (+ r1 (* (* pw 2) co) off))
+                                          (i3 (+ i2 4)))
+                                      (v4_store pooledb (+ dst off)
+                                                (max (max (v4_load convb i0)
+                                                          (v4_load convb i1))
+                                                     (max (v4_load convb i2)
+                                                          (v4_load convb i3)))))
+                                    (recur (+ cob 1)))))
+                          (recur (+ pw 1)))))
+                  (recur (+ ph 1)))))))))))
+
+; ---------------------------------------------------------------------
+; Dense forward + softmax
+; ---------------------------------------------------------------------
+(defn cnn_par_dense_forward (pooledb (Arr F64)) (bnum Int) (sh CnnParShapes)
+                             (model CnnParModel) (probsb (Arr F64)) -> Unit
+  (let ((flat_dim (.flat_dim sh))
+        (cls (.classes sh))
+        (wd (.dense_w model))
+        (bd (.dense_b model)))
+    (__par_for 0 bnum
+      (fn ((i Int))
+        (let ((pbase (* i flat_dim))
+              (obase (* i cls)))
+          (loop ((kk 0))
+            (if (= kk cls)
+                ()
+                (do
+                  (let ((s (loop ((j 0) (acc (at bd kk)))
+                             (if (= j flat_dim)
+                                 acc
+                                 (recur (+ j 1)
+                                        (+ acc (* (at pooledb (+ pbase j))
+                                                  (at wd (+ (* j cls) kk)))))))))
+                    (set! (at probsb (+ obase kk)) s))
+                  (recur (+ kk 1))))))))))
+
+(defn cnn_par_softmax (probsb (Arr F64)) (bnum Int) (classes Int) -> Unit
+  (__par_for 0 bnum
+    (fn ((i Int))
+      (let ((obase (* i classes)))
+        (let ((mx (loop ((kk 1) (m (at probsb obase)))
+                    (if (= kk classes)
+                        m
+                        (recur (+ kk 1) (max m (at probsb (+ obase kk))))))))
+          (loop ((kk 0) (z 0.0))
+            (if (= kk classes)
+                ()
+                (do
+                  (let ((e (exp (- (at probsb (+ obase kk)) mx))))
+                    (set! (at probsb (+ obase kk)) e))
+                  (recur (+ kk 1) (+ z (exp (- (at probsb (+ obase kk)) mx)))))))
+          (let ((inv (if (> z 1.0e-300) (/ 1.0 z) 1.0)))
+            (loop ((kk 0))
+              (if (= kk classes)
+                  ()
+                  (do (set! (at probsb (+ obase kk)) (* (at probsb (+ obase kk)) inv))
+                      (recur (+ kk 1)))))))))))
+
+; ---------------------------------------------------------------------
+; Cross-entropy loss for one batch
+; ---------------------------------------------------------------------
+(defn cnn_par_ce_batch (probsb (Arr F64)) (yb (Arr F64)) (bnum Int)
+                        (classes Int) -> F64
+  (loop ((i 0) (acc 0.0))
+    (if (= i bnum)
+        (/ acc (toF64 bnum))
+        (let ((obase (* i classes)))
+          (recur (+ i 1)
+                 (loop ((kk 0) (a2 acc))
+                   (if (= kk classes)
+                       a2
+                       (recur (+ kk 1)
+                              (+ a2 (* (- 0.0 (at yb (+ obase kk)))
+                                       (log (max (at probsb (+ obase kk)) 1.0e-12))))))))))))
+
+; ---------------------------------------------------------------------
+; Backward pass + SGD update (weights updated in place)
+; ---------------------------------------------------------------------
+(defn cnn_par_backward (xb (Arr F64)) (yb (Arr F64)) (bnum Int)
+                        (sh CnnParShapes) (model CnnParModel)
+                        (convb (Arr F64)) (probsb (Arr F64))
+                        (pooledb (Arr F64)) (dz (Arr F64))
+                        (dw (Arr F64)) (db (Arr F64))
+                        (dwd (Arr F64)) (dbd (Arr F64))
+                        (lr F64) -> Unit
+  (let ((classes (.classes sh))
+        (flat_dim (.flat_dim sh))
+        (co (.co sh))
+        (hc (.hc sh)) (wc (.wc sh))
+        (h (.h sh)) (w (.w sh)) (ci (.ci sh)) (k (.k sh))
+        (hp (.hp sh)) (wp (.wp sh))
+        (wd (.dense_w model))
+        (ncw (* (* (* k k) ci) co))
+        (nflat (* flat_dim classes))
+        (inv (if (> bnum 0) (/ 1.0 (toF64 bnum)) 1.0)))
+    (cnn_par_zero dw ncw)
+    (cnn_par_zero db co)
+    (cnn_par_zero dwd nflat)
+    (cnn_par_zero dbd classes)
+    ; dlogits = (probs - y) / B   (in place in probsb)
+    (loop ((i 0))
+      (if (= i bnum)
+          ()
+          (do
+            (let ((obase (* i classes)))
+              (loop ((kk 0))
+                (if (= kk classes)
+                    ()
+                    (do (set! (at probsb (+ obase kk))
+                              (* inv (- (at probsb (+ obase kk)) (at yb (+ obase kk)))))
+                        (recur (+ kk 1))))))
+            (recur (+ i 1)))))
+    ; dwd and dbd
+    (loop ((j 0))
+      (if (= j flat_dim)
+          ()
+          (do
+            (loop ((kk 0))
+              (if (= kk classes)
+                  ()
+                  (do
+                    (let ((s (loop ((i 0) (acc 0.0))
+                               (if (= i bnum)
+                                   acc
+                                   (recur (+ i 1)
+                                          (+ acc (* (at pooledb (+ (* i flat_dim) j))
+                                                    (at probsb (+ (* i classes) kk))))))))
+                      (set! (at dwd (+ (* j classes) kk)) s))
+                    (recur (+ kk 1)))))
+            (recur (+ j 1)))))
+    (loop ((kk 0))
+      (if (= kk classes)
+          ()
+          (do
+            (let ((s (loop ((i 0) (acc 0.0))
+                       (if (= i bnum)
+                           acc
+                           (recur (+ i 1) (at probsb (+ (* i classes) kk)))))))
+              (set! (at dbd kk) s))
+            (recur (+ kk 1)))))
+    ; dflat = dlogits * W^T  (in place in pooledb, after dwd is computed)
+    (loop ((i 0))
+      (if (= i bnum)
+          ()
+          (do
+            (let ((pbase (* i flat_dim))
+                  (obase (* i classes)))
+              (loop ((j 0))
+                (if (= j flat_dim)
+                    ()
+                    (do
+                      (let ((s (loop ((kk 0) (acc 0.0))
+                                 (if (= kk classes)
+                                     acc
+                                     (recur (+ kk 1)
+                                            (+ acc (* (at probsb (+ obase kk))
+                                                      (at wd (+ (* j classes) kk)))))))))
+                        (set! (at pooledb (+ pbase j)) s))
+                      (recur (+ j 1)))))
+              (recur (+ i 1)))))
+    ; unpool into dz + ReLU mask
+    (cnn_par_zero dz (* (* (* (* bnum hc) wc) co)))
+    (__par_for 0 bnum
+      (fn ((i Int))
+        (let ((cbase (* (* (* i hc) wc) co))
+              (pbase (* i flat_dim)))
+          (loop ((ph 0))
+            (if (= ph hp)
+                ()
+                (do
+                  (loop ((pw 0))
+                    (if (= pw wp)
+                        ()
+                        (do
+                          (let ((pidx (+ pbase (* (+ (* ph wp) pw) co)))
+                                (r0 (+ cbase (* (* (* ph 2) wc) co)))
+                                (r1 (+ cbase (* (* (+ (* ph 2) 1) wc) co))))
+                            (loop ((ch 0))
+                              (if (= ch co)
+                                  ()
+                                  (do
+                                    (let ((i0 (+ r0 (* (* pw 2) co) ch))
+                                          (i1 (+ i0 1))
+                                          (i2 (+ r1 (* (* pw 2) co) ch))
+                                          (i3 (+ i2 1))
+                                          (b0 (at convb i0))
+                                          (b1 (at convb i1))
+                                          (b2 (at convb i2))
+                                          (b3 (at convb i3)))
+                                      (let ((ai (if (> b1 b0)
+                                                  (if (> b2 b1)
+                                                      (if (> b3 b2) i3 i2)
+                                                      (if (> b3 b1) i3 i1))
+                                                  (if (> b2 b0)
+                                                      (if (> b3 b2) i3 i2)
+                                                      (if (> b3 b0) i3 i0)))))
+                                        (set! (at dz ai)
+                                              (+ (at dz ai) (at pooledb (+ pidx ch)))))
+                                      (recur (+ ch 1)))))
+                          (recur (+ pw 1)))))
+                  (recur (+ ph 1)))))))))
+    (loop ((i 0))
+      (if (= i (* (* (* (* bnum hc) wc) co)))
+          ()
+          (do
+            (if (> (at convb i) 0.0)
+                ()
+                (set! (at dz i) 0.0))
+            (recur (+ i 1)))))
+    ; conv weight/bias gradients, parallel over output channels
+    (__par_for 0 co
+      (fn ((coch Int))
+        (let ((bsum (loop ((i 0) (acc 0.0))
+                      (if (= i bnum)
+                          acc
+                          (let ((zbase (* (* (* i hc) wc) co)))
+                            (recur (+ i 1)
+                                   (loop ((oh 0) (a2 acc))
+                                     (if (= oh hc)
+                                         a2
+                                         (recur (+ oh 1)
+                                                (loop ((ow 0) (a3 a2))
+                                                  (if (= ow wc)
+                                                      a3
+                                                      (recur (+ ow 1)
+                                                             (+ a3
+                                                                (at dz (+ zbase
+                                                                          (+ (* (+ (* oh wc) ow) co)
+                                                                             coch))))))))))))))))
+          (set! (at db coch) bsum))
+        (loop ((r 0))
+          (if (= r k)
+              ()
+              (do
+                (loop ((c 0))
+                  (if (= c k)
+                      ()
+                      (do
+                        (loop ((kk 0))
+                          (if (= kk ci)
+                              ()
+                              (do
+                                (let ((wpos (+ (* (* (+ (* (+ (* r k) c) ci) kk) co)) coch))
+                                      (s (loop ((i 0) (acc 0.0))
+                                           (if (= i bnum)
+                                               acc
+                                               (do
+                                                 (let ((xbase (* (* (* i h) w) ci))
+                                                       (zbase (* (* (* i hc) wc) co)))
+                                                   (let ((a2 (loop ((oh 0) (acc2 acc))
+                                                                (if (= oh hc)
+                                                                    acc2
+                                                                    (do
+                                                                      (let ((a3 (loop ((ow 0) (acc3 acc2))
+                                                                                   (if (= ow wc)
+                                                                                       acc3
+                                                                                       (do
+                                                                                         (let ((xv (at xb (+ xbase (+ (* (+ (* (+ oh k) r) w) (+ ow c)) ci) kk))))
+                                                                                               (zv (at dz (+ zbase (+ (* (+ (* oh wc) ow) co) coch)))))
+                                                                                           (recur (+ ow 1) (+ acc3 (* xv zv))))))
+                                                                        (recur (+ oh 1) a3)))))
+                                                   (recur (+ i 1) a2)))))))
+                                  (set! (at dw wpos) s))
+                                (recur (+ kk 1)))))
+                        (recur (+ c 1)))))
+                (recur (+ r 1))))))))
+    ; SGD update
+    (loop ((i 0))
+      (if (= i ncw)
+          ()
+          (do (set! (at (.conv_w model) i) (- (at (.conv_w model) i) (* lr (at dw i))))
+              (recur (+ i 1)))))
+    (loop ((i 0))
+      (if (= i co)
+          ()
+          (do (set! (at (.conv_b model) i) (- (at (.conv_b model) i) (* lr (at db i))))
+              (recur (+ i 1)))))
+    (loop ((i 0))
+      (if (= i nflat)
+          ()
+          (do (set! (at (.dense_w model) i) (- (at (.dense_w model) i) (* lr (at dwd i))))
+              (recur (+ i 1)))))
+    (loop ((i 0))
+      (if (= i classes)
+          ()
+          (do (set! (at (.dense_b model) i) (- (at (.dense_b model) i) (* lr (at dbd i))))
+              (recur (+ i 1)))))))
+
+; ---------------------------------------------------------------------
+; Batch assembly and shuffling
+; ---------------------------------------------------------------------
+(defn cnn_par_gather_batch (data (Arr F64)) (labels (Vec Int)) (idx (Vec Int))
+                            (base Int) (bnum Int) (sh CnnParShapes)
+                            (xb (Arr F64)) (yb (Arr F64)) -> Unit
+  (let ((row (* (* (.h sh) (.w sh)) (.ci sh)))
+        (classes (.classes sh)))
+    (loop ((i 0))
+      (if (= i bnum)
+          ()
+          (do
+            (let ((src (* (at idx (+ base i)) row))
+                  (lbl (at labels (at idx (+ base i)))))
+              (loop ((j 0))
+                (if (= j row)
+                    ()
+                    (do (set! (at xb (+ (* i row) j)) (at data (+ src j)))
+                        (recur (+ j 1)))))
+              (loop ((kk 0))
+                (if (= kk classes)
+                    ()
+                    (do (set! (at yb (+ (* i classes) kk)) (if (= kk lbl) 1.0 0.0))
+                        (recur (+ kk 1)))))
+              (recur (+ i 1)))))))
+
+(defn cnn_par_shuffle (idx (Vec Int)) (n Int) (seed Int) -> Unit
+  (let ((st (ref (mod seed 2147483648))))
+    (loop ((i (- n 1)))
+      (if (< i 1)
+          ()
+          (do
+            (let ((nxt (cnn_par_rng_next (at st))))
+              (set! (at st) (at nxt 0))
+              (let ((j (mod (at nxt 1) (+ i 1))))
+                (let ((tmp (at idx i)))
+                  (set! (at idx i) (at idx j))
+                  (set! (at idx j) tmp)))
+              (recur (- i 1))))))))
+
+; ---------------------------------------------------------------------
+; One training epoch; returns the average per-sample loss
+; ---------------------------------------------------------------------
+(defn cnn_par_train_epoch (data (Arr F64)) (labels (Vec Int)) (n Int)
+                           (sh CnnParShapes) (model CnnParModel)
+                           (batch Int) (lr F64) (epoch_seed Int) -> F64
+  (when (or (< n 1) (< batch 1) (> batch n))
+    (trap E2017 "cnn_par_train_epoch: invalid n or batch size"))
+  (let ((idx (Vec Int) (vec n 0)))
+    (loop ((i 0))
+      (if (= i n)
+          ()
+          (do (set! (at idx i) i)
+              (recur (+ i 1)))))
+    (cnn_par_shuffle idx n epoch_seed)
+    (let ((row (* (* (.h sh) (.w sh)) (.ci sh)))
+          (cls (.classes sh))
+          (hcwc (* (.hc sh) (.wc sh)))
+          (xb (Arr F64) (arr (* batch row) 0.0))
+          (yb (Arr F64) (arr (* batch cls) 0.0))
+          (convb (Arr F64) (arr (* (* batch hcwc) (.co sh)) 0.0))
+          (pooledb (Arr F64) (arr (* batch (.flat_dim sh)) 0.0))
+          (probsb (Arr F64) (arr (* batch cls) 0.0))
+          (dz (Arr F64) (arr (* (* batch hcwc) (.co sh)) 0.0))
+          (dw (Arr F64) (arr (* (* (* (.k sh) (.k sh)) (.ci sh)) (.co sh)) 0.0))
+          (db (Arr F64) (arr (.co sh) 0.0))
+          (dwd (Arr F64) (arr (* (.flat_dim sh) cls) 0.0))
+          (dbd (Arr F64) (arr cls 0.0))
+          (nb (div n batch))
+          (losssum (ref 0.0)))
+      (loop ((b 0))
+        (if (= b nb)
+            (/ (at losssum) (toF64 nb))
+            (do
+              (let ((base (* b batch)))
+                (cnn_par_gather_batch data labels idx base batch sh xb yb)
+                (cnn_par_conv_forward xb batch sh model convb)
+                (cnn_par_relu_inplace convb (* (* (* batch hcwc) (.co sh))))
+                (cnn_par_pool_forward convb batch sh pooledb)
+                (cnn_par_dense_forward pooledb batch sh model probsb)
+                (cnn_par_softmax probsb batch cls)
+                (set! (at losssum)
+                      (+ (at losssum)
+                         (* (toF64 batch)
+                            (cnn_par_ce_batch probsb yb batch cls))))
+                (cnn_par_backward xb yb batch sh model convb probsb
+                                  pooledb dz dw db dwd dbd lr))
+              (recur (+ b 1))))))))
+
+; ---------------------------------------------------------------------
+; Inference: prediction and accuracy over a full dataset
+; ---------------------------------------------------------------------
+(defn cnn_par_predict (data (Arr F64)) (n Int) (sh CnnParShapes)
+                        (model CnnParModel) (batch Int) -> (Vec Int)
+  (let ((row (* (* (.h sh) (.w sh)) (.ci sh)))
+        (cls (.classes sh))
+        (hcwc (* (.hc sh) (.wc sh)))
+        (xb (Arr F64) (arr (* batch row) 0.0))
+        (convb (Arr F64) (arr (* (* batch hcwc) (.co sh)) 0.0))
+        (pooledb (Arr F64) (arr (* batch (.flat_dim sh)) 0.0))
+        (probsb (Arr F64) (arr (* batch cls) 0.0))
+        (out (Vec Int) (vec)))
+    (loop ((base 0))
+      (if (>= base n)
+          out
+          (do
+            (let ((bnum (min batch (- n base))))
+              (loop ((i 0))
+                (if (= i bnum)
+                    ()
+                    (do
+                      (loop ((j 0))
+                        (if (= j row)
+                            ()
+                            (do (set! (at xb (+ (* i row) j))
+                                      (at data (+ (* (+ base i) row) j)))
+                                (recur (+ j 1)))))
+                      (recur (+ i 1)))))
+              (cnn_par_conv_forward xb bnum sh model convb)
+              (cnn_par_relu_inplace convb (* (* (* bnum hcwc) (.co sh))))
+              (cnn_par_pool_forward convb bnum sh pooledb)
+              (cnn_par_dense_forward pooledb bnum sh model probsb)
+              (cnn_par_softmax probsb bnum cls)
+              (loop ((i 0))
+                (if (= i bnum)
+                    ()
+                    (do
+                      (let ((obase (* i cls)))
+                        (let ((bj (loop ((kk 1) (bidx 0) (bv (at probsb obase)))
+                                    (if (= kk cls)
+                                        bidx
+                                        (recur (+ kk 1)
+                                               (if (> (at probsb (+ obase kk)) bv)
+                                                   (tuple kk (at probsb (+ obase kk)))
+                                                   (tuple bidx bv)))))))
+                          (push! out (at bj 0))))
+                      (recur (+ i 1)))))
+              (recur (+ base bnum))))))))
+
+(defn cnn_par_accuracy (data (Arr F64)) (labels (Vec Int)) (n Int)
+                        (sh CnnParShapes) (model CnnParModel)
+                        (batch Int) -> F64
+  (when (< n 1)
+    (trap E2017 "cnn_par_accuracy: dataset is empty"))
+  (let ((pred (cnn_par_predict data n sh model batch)))
+    (/ (toF64 (loop ((i 0) (c 0))
+                (if (= i n)
+                    c
+                    (recur (+ i 1) (if (= (at pred i) (at labels i)) (+ c 1) c)))))
+       (toF64 n))))
+
+; ---------------------------------------------------------------------
+; Convenience full training loop over epochs
+; ---------------------------------------------------------------------
+(defn cnn_par_fit (data (Arr F64)) (labels (Vec Int)) (n Int)
+                   (sh CnnParShapes) (model CnnParModel)
+                   (epochs Int) (batch Int) (lr F64) (seed Int)
+                   -> CnnParTrainResult
+  (when (< epochs 1)
+    (trap E2017 "cnn_par_fit: epochs must be positive"))
+  (let ((losses (Vec F64) (vec)))
+    (loop ((e 0))
+      (if (= e epochs)
+          (CnnParTrainResult model losses)
+          (do
+            (push! losses
+                   (cnn_par_train_epoch data labels n sh model
+                                        batch lr (+ seed (* e 7919))))
+            (recur (+ e 1)))))))
