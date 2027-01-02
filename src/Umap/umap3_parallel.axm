@@ -272,5 +272,5 @@
               (fn ((i Int))
                 (umap3_project_row x (* (+ base i) d) lm ylm
                                    dists (* i m) m d n_neighbors
-                                   yall (+ base i)))))))
-        (UmapResult yall (.loss res))))))
+                                   yall (+ base i))))))
+        (UmapResult yall (.loss res)))))
