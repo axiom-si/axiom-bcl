@@ -14,7 +14,7 @@
 
 (use coll [vec len push! range])
 (use str [fmt])
-(use io [println])
+(use io [println flush!])
 (use test [assert!])
 
 (def default_data_dir Str "G:/axiom-lang/bcl/data/mnist_dataset")
@@ -65,20 +65,20 @@
           (n (.count imgs))
           (d (* (.rows imgs) (.cols imgs)))
           (pixels (Arr F64) (arr (* n d) 0.0)))
-      (println (fmt "stage: dataset loaded n={} d={}" n d))
+      (do (println (fmt "stage: dataset loaded n={} d={}" n d)) (flush!))
       (mnist_pixels_arr imgs pixels)
-      (println (fmt "MNIST: n={} d={} classes={}" n d (len (mnist_class_counts (.labs ds) 10))))
+      (do (println (fmt "MNIST: n={} d={} classes={}" n d (len (mnist_class_counts (.labs ds) 10)))) (flush!))
       (let ((res (umap_fit3_parallel pixels n d 512 12 80 0.2 42))
             (emb (.embedding res))
             (points (Vec PlotPoint3) (vec)))
-        (println "stage: umap done")
+        (do (println "stage: umap done") (flush!))
         (for (i (range 0 n))
           (push! points (PlotPoint3
                           (at emb (* i 3))
                           (at emb (+ (* i 3) 1))
                           (at emb (+ (* i 3) 2))
                           (at labs i))))
-        (println "stage: points built")
+        (do (println "stage: points built") (flush!))
         (plot_scatter3d svg_path 1400.0 1000.0
                         "MNIST 3D UMAP (digit classes)" points 10 1.4)
         (println (fmt "UMAP 3D (SIMD+parallel): loss={} -> {}" (.loss res) svg_path))))
