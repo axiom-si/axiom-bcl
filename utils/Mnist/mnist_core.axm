@@ -1,0 +1,193 @@
+; AXIOM BCL: Mnist - mnist_core
+; AXIOM-only reader for the MNIST handwritten digit IDX files.
+;
+; IDX3 image format (train-images-idx3-ubyte / t10k-images-idx3-ubyte):
+;   offset 0:  u32 magic = 2051
+;   offset 4:  u32 count
+;   offset 8:  u32 rows (28)
+;   offset 12: u32 cols (28)
+;   offset 16: count * rows * cols unsigned bytes (row-major)
+;
+; IDX1 label format (train-labels-idx1-ubyte / t10k-labels-idx1-ubyte):
+;   offset 0:  u32 magic = 2049
+;   offset 4:  u32 count
+;   offset 8:  count unsigned bytes (digit class 0..9)
+;
+; All headers are big-endian and decoded with bytes_get_u32.
+; Pixels are normalized to [0, 1] and optionally pooled by an integer block
+; factor (block = 2 turns 28x28 into 14x14 by 2x2 average pooling).
+; Sampling uses stride over the source index: selected i satisfy mod i stride = 0,
+; capped at max_count samples (max_count <= 0 means no cap).
+
+(use coll [vec len push! range slice])
+(use str [fmt])
+
+(def magic_images Int 2051)
+(def magic_labels Int 2049)
+
+(record MnistImages ()
+  (count Int)
+  (rows Int)
+  (cols Int)
+  (pixels (Vec F64)))
+
+(record MnistLabels ()
+  (count Int)
+  (labels (Vec Int)))
+
+(record MnistDataset ()
+  (imgs MnistImages)
+  (labs MnistLabels))
+
+; ---------------------------------------------------------------------
+; In-memory IDX parsing
+; ---------------------------------------------------------------------
+(defn mnist_parse_images (buf (Vec Int)) (max_count Int) (stride Int) (pool Int) -> MnistImages
+  (when (or (< (len buf) 16) (< stride 1) (< pool 1))
+    (trap E2017 "mnist_parse_images: invalid buffer or stride/pool"))
+  (let ((magic (bytes_get_u32 buf 0))
+        (n (bytes_get_u32 buf 4))
+        (rows (bytes_get_u32 buf 8))
+        (cols (bytes_get_u32 buf 12)))
+    (when (!= magic magic_images)
+      (trap E2017 (fmt "mnist_parse_images: expected magic 2051, got {}" magic)))
+    (when (or (< n 1) (< rows 1) (< cols 1))
+      (trap E2017 "mnist_parse_images: invalid image dimensions"))
+    (when (or (!= (mod rows pool) 0) (!= (mod cols pool) 0))
+      (trap E2017 "mnist_parse_images: rows and cols must be divisible by pool"))
+    (when (!= (len buf) (+ 16 (* (* n rows) cols)))
+      (trap E2017 "mnist_parse_images: byte length does not match IDX3 header"))
+    (let ((out_rows (div rows pool))
+          (out_cols (div cols pool))
+          (denom (* (toF64 pool) (toF64 pool) 255.0))
+          (pixels (Vec F64) (vec))
+          (kept (ref 0)))
+      (for (i (range 0 n))
+        (when (and (= (mod i stride) 0)
+                   (or (<= max_count 0) (< (at kept) max_count)))
+          (for (r (range 0 out_rows))
+            (for (c (range 0 out_cols))
+              (let ((acc (ref 0.0)))
+                (for (br (range 0 pool))
+                  (for (bc (range 0 pool))
+                    (let ((src_r (+ (* r pool) br))
+                          (src_c (+ (* c pool) bc))
+                          (off (+ 16 (+ (* (+ (* i rows) src_r) cols) src_c))))
+                      (set! (at acc) (+ (at acc) (toF64 (at buf off)))))))
+                (push! pixels (/ (at acc) denom)))))
+          (set! (at kept) (+ (at kept) 1))))
+      (MnistImages (at kept) out_rows out_cols pixels))))
+
+(defn mnist_parse_labels (buf (Vec Int)) (max_count Int) (stride Int) -> MnistLabels
+  (when (or (< (len buf) 8) (< stride 1))
+    (trap E2017 "mnist_parse_labels: invalid buffer or stride"))
+  (let ((magic (bytes_get_u32 buf 0))
+        (n (bytes_get_u32 buf 4)))
+    (when (!= magic magic_labels)
+      (trap E2017 (fmt "mnist_parse_labels: expected magic 2049, got {}" magic)))
+    (when (!= (len buf) (+ 8 n))
+      (trap E2017 "mnist_parse_labels: byte length does not match IDX1 header"))
+    (let ((out (Vec Int) (vec)))
+      (for (i (range 0 n))
+        (when (and (= (mod i stride) 0)
+                   (or (<= max_count 0) (< (len out) max_count)))
+          (push! out (at buf (+ 8 i)))))
+      (MnistLabels (len out) out))))
+
+; ---------------------------------------------------------------------
+; File loading
+; ---------------------------------------------------------------------
+(defn mnist_load_images (path Str) (max_count Int) (stride Int) (pool Int) -> MnistImages
+  (mnist_parse_images (read_binary path) max_count stride pool))
+
+(defn mnist_load_labels (path Str) (max_count Int) (stride Int) -> MnistLabels
+  (mnist_parse_labels (read_binary path) max_count stride))
+
+(defn mnist_split_prefix (split Str) -> Str
+  (match split
+    ("train" "train")
+    ("test" "t10k")
+    (_ (trap E2017 (fmt "mnist_load_dataset: unknown split '{}'" split)))))
+
+(defn mnist_load_dataset (dir Str) (split Str) (max_count Int) (stride Int) (pool Int) -> MnistDataset
+  (let ((prefix (mnist_split_prefix split))
+        (img_path (append dir (append "/" (append prefix "-images-idx3-ubyte"))))
+        (lbl_path (append dir (append "/" (append prefix "-labels-idx1-ubyte")))))
+    (let ((images (mnist_load_images img_path max_count stride pool))
+          (labels (mnist_load_labels lbl_path max_count stride)))
+      (when (!= (.count images) (.count labels))
+        (trap E2017 "mnist_load_dataset: image and label sample counts differ"))
+      (MnistDataset :imgs images :labs labels))))
+
+; ---------------------------------------------------------------------
+; Accessors and summary statistics
+; ---------------------------------------------------------------------
+(defn mnist_image_pixel (img MnistImages) (i Int) (r Int) (c Int) -> F64
+  (when (or (< i 0) (>= i (.count img)) (< r 0) (>= r (.rows img))
+            (< c 0) (>= c (.cols img)))
+    (trap E2017 "mnist_image_pixel: index out of range"))
+  (at (.pixels img) (+ (* (+ (* i (.rows img)) r) (.cols img)) c)))
+
+(defn mnist_image_row (img MnistImages) (i Int) -> (Vec F64)
+  (when (or (< i 0) (>= i (.count img)))
+    (trap E2017 "mnist_image_row: image index out of range"))
+  (let ((sz (* (.rows img) (.cols img))))
+    (slice (.pixels img) (* i sz) (+ (* i sz) sz))))
+
+(defn mnist_label_at (ds MnistDataset) (i Int) -> Int
+  (let ((labs (.labels (.labs ds))))
+    (at labs i)))
+
+(defn mnist_class_counts (labels MnistLabels) (num_classes Int) -> (Vec Int)
+  (when (< num_classes 1)
+    (trap E2017 "mnist_class_counts: num_classes must be positive"))
+  (let ((counts (Vec Int) (vec num_classes 0))
+        (labs (.labels labels)))
+    (for (i (range 0 (len labs)))
+      (let ((cls (at labs i)))
+        (when (or (< cls 0) (>= cls num_classes))
+          (trap E2017 "mnist_class_counts: label outside class range"))
+        (set! (at counts cls) (+ (at counts cls) 1))))
+    counts))
+
+; ---------------------------------------------------------------------
+; Deterministic synthetic self-test (no external files required)
+; ---------------------------------------------------------------------
+(defn mnist_selftest -> Bool
+  (let ((ib (Vec Int) (vec)))
+    (bytes_push_u32! ib magic_images)
+    (bytes_push_u32! ib 2)
+    (bytes_push_u32! ib 2)
+    (bytes_push_u32! ib 2)
+    (bytes_push_u8! ib 0)
+    (bytes_push_u8! ib 255)
+    (bytes_push_u8! ib 51)
+    (bytes_push_u8! ib 102)
+    (bytes_push_u8! ib 255)
+    (bytes_push_u8! ib 0)
+    (bytes_push_u8! ib 0)
+    (bytes_push_u8! ib 255)
+    (let ((imgs (mnist_parse_images ib 0 1 1)))
+      (when (!= (.count imgs) 2) (trap E2017 "mnist_selftest: image count"))
+      (when (!= (.rows imgs) 2) (trap E2017 "mnist_selftest: rows"))
+      (when (!= (.cols imgs) 2) (trap E2017 "mnist_selftest: cols"))
+      (when (!= (mnist_image_pixel imgs 0 0 0) 0.0) (trap E2017 "mnist_selftest: pixel 0"))
+      (when (!= (mnist_image_pixel imgs 0 0 1) 1.0) (trap E2017 "mnist_selftest: pixel 1"))
+      (when (!= (mnist_image_pixel imgs 0 1 0) (/ 51.0 255.0)) (trap E2017 "mnist_selftest: pixel 2"))
+      (when (!= (mnist_image_pixel imgs 1 1 1) 1.0) (trap E2017 "mnist_selftest: pixel 3"))
+      (let ((pooled (mnist_parse_images ib 0 1 2)))
+        (when (or (!= (.rows pooled) 1) (!= (.cols pooled) 1))
+          (trap E2017 "mnist_selftest: pooled shape"))
+        (when (!= (at (.pixels pooled) 0) (/ 153.0 510.0))
+          (trap E2017 "mnist_selftest: pooled average"))))
+    (let ((lb (Vec Int) (vec)))
+      (bytes_push_u32! lb magic_labels)
+      (bytes_push_u32! lb 3)
+      (bytes_push_u8! lb 7)
+      (bytes_push_u8! lb 0)
+      (bytes_push_u8! lb 9)
+      (let ((labs (mnist_parse_labels lb 0 2)))
+        (when (or (!= (.count labs) 2) (!= (at (.labels labs) 0) 7)
+                  (!= (at (.labels labs) 1) 9))
+          (trap E2017 "mnist_selftest: label stride"))))
+    true))

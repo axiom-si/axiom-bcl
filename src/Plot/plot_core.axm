@@ -1,0 +1,186 @@
+; AXIOM BCL: Plot - plot_core
+; AXIOM-only statistical plotting primitives built on Axiom.BCL.Graphics.
+;
+; PlotSeries = (name, color, xs, ys)
+; PlotArea   = (g, left, top, right, bottom, xmin, xmax, ymin, ymax, legend)
+; Canvas coordinates are SVG user units; gfx_* handles transform and SVG output.
+; All layout is deterministic; colors come from a fixed 12-color palette.
+
+(use coll [vec len push! range])
+(use str [fmt join])
+(use math [sqrt abs exp log])
+
+(record PlotSeries ()
+  (name Str)
+  (color Str)
+  (xs (Vec F64))
+  (ys (Vec F64)))
+
+(record PlotArea ()
+  (g Graphics)
+  (left F64)
+  (top F64)
+  (right F64)
+  (bottom F64)
+  (xmin F64)
+  (xmax F64)
+  (ymin F64)
+  (ymax F64)
+  (legend Bool))
+
+; ---------------------------------------------------------------------
+; Colors and numeric formatting
+; ---------------------------------------------------------------------
+(defn plot_color (idx Int) -> Str
+  (let ((pal (Vec Str) ["#2563EB" "#DC2626" "#16A34A" "#D97706"
+                       "#7C3AED" "#0891B2" "#DB2777" "#65A30D"
+                       "#EA580C" "#4F46E5" "#059669" "#9333EA"]))
+    (at pal (mod idx (len pal)))))
+
+(defn plot_rgba (color Str) (alpha F64) -> Str
+  (when (or (< alpha 0.0) (> alpha 1.0))
+    (trap E2017 "plot_rgba: alpha must be in [0, 1]"))
+  (let ((hex (if (and (= (len color) 7) (= (at color 0) '#') )
+                 color
+                 "#2563EB"))
+        (r (plot_hex_byte hex 1))
+        (g (plot_hex_byte hex 3))
+        (b (plot_hex_byte hex 5)))
+    (gfx_rgba r g b alpha)))
+
+(defn plot_hex_digit (ch Char) -> Int
+  (let ((c (ord ch)))
+    (cond ((and (>= c 48) (<= c 57)) (- c 48))
+          ((and (>= c 65) (<= c 70)) (- c 55))
+          ((and (>= c 97) (<= c 102)) (- c 87))
+          (true (trap E2017 "plot_hex_digit: invalid hex digit")))))
+
+(defn plot_hex_byte (hex Str) (start Int) -> Int
+  (+ (* 16 (plot_hex_digit (at hex start)))
+     (plot_hex_digit (at hex (+ start 1)))))
+
+(defn plot_num (v F64) -> Str
+  (svg_number v))
+
+(defn plot_tick_label (v F64) -> Str
+  (if (or (> (abs v) 1000000.0) (and (< (abs v) 0.001) (!= v 0.0)))
+      (str v)
+      (plot_num v)))
+
+; ---------------------------------------------------------------------
+; Deterministic pseudo-random generator for jitter plots
+; ---------------------------------------------------------------------
+(defn plot_rng_next (state Int) -> (Tuple Int F64)
+  (let ((ns (mod (+ (* state 1103515245) 12345) 2147483648)))
+    (tuple ns (- (* (/ (toF64 ns) 2147483648.0) 2.0) 1.0))))
+
+; ---------------------------------------------------------------------
+; Canvas and axis mapping
+; ---------------------------------------------------------------------
+(defn plot_create (width F64) (height F64)
+                   (title Str) (xlabel Str) (ylabel Str)
+                   (xmin F64) (xmax F64) (ymin F64) (ymax F64)
+                   (legend Bool) -> PlotArea
+  (when (or (< width 400.0) (< height 300.0))
+    (trap E2017 "plot_create: width >= 400 and height >= 300 required"))
+  (when (or (>= xmin xmax) (>= ymin ymax))
+    (trap E2017 "plot_create: axis range must be non-degenerate"))
+  (let ((left 88.0)
+        (top 62.0)
+        (right (- width (if legend 210.0 36.0)))
+        (bottom (- height 76.0)))
+    (let ((g (gfx_new width height))
+          (axis_pen (gfx_pen "#374151" 1.4))
+          (grid_pen (gfx_pen "#E5E7EB" 0.9))
+          (tick_font (gfx_font_default 12.0))
+          (label_font (gfx_font_default 14.0))
+          (title_font (gfx_font_style "sans-serif" 18.0 1))
+          (ink "#1F2937"))
+      (gfx_clear g "#FFFFFF")
+      (gfx_fill_rectangle g "#F9FAFB" left top (- right left) (- bottom top))
+      (let ((nticks 5))
+        (for (k (range 0 (+ nticks 1)))
+          (let ((frac (/ (toF64 k) (toF64 nticks)))
+                (xv (+ xmin (* frac (- xmax xmin))))
+                (yv (+ ymin (* frac (- ymax ymin))))
+                (px (+ left (* frac (- right left))))
+                (py (- bottom (* frac (- bottom top)))))
+            (gfx_draw_line g grid_pen px top px bottom)
+            (gfx_draw_line g grid_pen left py right py)
+            (gfx_draw_string_centered g (plot_tick_label xv) tick_font ink px (+ bottom 18.0))
+            (gfx_draw_string_centered g (plot_tick_label yv) tick_font ink (- left 14.0) py))))
+      (gfx_draw_rectangle g axis_pen left top (- right left) (- bottom top))
+      (when (!= title "")
+        (gfx_draw_string_centered g title title_font ink (/ width 2.0) 28.0))
+      (when (!= xlabel "")
+        (gfx_draw_string_centered g xlabel label_font ink (/ (+ left right) 2.0) (- height 24.0)))
+      (when (!= ylabel "")
+        (gfx_draw_string_centered g ylabel label_font ink 26.0 (/ (+ top bottom) 2.0)))
+      (PlotArea g left top right bottom xmin xmax ymin ymax legend))))
+
+(defn plot_px (a PlotArea) (x F64) -> F64
+  (+ (.left a) (* (/ (- x (.xmin a)) (- (.xmax a) (.xmin a)))
+                  (- (.right a) (.left a)))))
+
+(defn plot_py (a PlotArea) (y F64) -> F64
+  (- (.bottom a) (* (/ (- y (.ymin a)) (- (.ymax a) (.ymin a)))
+                    (- (.bottom a) (.top a)))))
+
+(defn plot_legend (a PlotArea) (names (Vec Str)) (colors (Vec Str)) -> Unit
+  (let ((g (.g a))
+        (font (gfx_font_default 12.0))
+        (x0 (+ (.right a) 16.0))
+        (y0 (+ (.top a) 12.0))
+        (n (min (len names) (len colors))))
+    (when (.legend a)
+      (for (i (range 0 n))
+        (let ((y (+ y0 (* (toF64 i) 24.0))))
+          (gfx_fill_rectangle g (at colors i) x0 (- y 5.0) 14.0 14.0)
+          (gfx_draw_string g (at names i) font "#1F2937" (+ x0 20.0) (+ y 6.0)))))))
+
+(defn plot_series_names (series (Vec PlotSeries)) -> (Vec Str)
+  (let ((out (Vec Str) (vec)))
+    (for (i (range 0 (len series)))
+      (push! out (.name (at series i))))
+    out))
+
+(defn plot_series_colors (series (Vec PlotSeries)) -> (Vec Str)
+  (let ((out (Vec Str) (vec)))
+    (for (i (range 0 (len series)))
+      (push! out (.color (at series i))))
+    out))
+
+(defn plot_pad_range (lo F64) (hi F64) -> (Vec F64)
+  (let ((span (- hi lo)))
+    (if (<= span 0.0)
+        (let ((pad (if (= lo 0.0) 1.0 (* (abs lo) 0.1))))
+          [(- lo pad) (+ hi pad)])
+        [(- lo (* span 0.05)) (+ hi (* span 0.05))])))
+
+(defn plot_series_bounds (series (Vec PlotSeries)) -> (Vec F64)
+  (let ((xlo (ref 1.0e300))
+        (xhi (ref (- 0.0 1.0e300)))
+        (ylo (ref 1.0e300))
+        (yhi (ref (- 0.0 1.0e300)))
+        (found (ref false)))
+    (for (s (range 0 (len series)))
+      (let ((xs (.xs (at series s)))
+            (ys (.ys (at series s)))
+            (n (min (len xs) (len ys))))
+        (for (i (range 0 n))
+          (let ((xv (at xs i))
+                (yv (at ys i)))
+            (when (and (not (nan? xv)) (not (nan? yv)))
+              (set! (at found) true)
+              (when (< xv (at xlo)) (set! (at xlo) xv))
+              (when (> xv (at xhi)) (set! (at xhi) xv))
+              (when (< yv (at ylo)) (set! (at ylo) yv))
+              (when (> yv (at yhi)) (set! (at yhi) yv)))))))
+    (if (at found)
+        (let ((xb (plot_pad_range (at xlo) (at xhi)))
+              (yb (plot_pad_range (at ylo) (at yhi))))
+          [(at xb 0) (at xb 1) (at yb 0) (at yb 1)])
+        [0.0 1.0 0.0 1.0])))
+
+(defn plot_write (path Str) (g Graphics) -> Unit
+  (gfx_write_file path g))

@@ -1,0 +1,27 @@
+{
+  "$schema": "https://axiom-lang.local/schema/axproj-1.0.json",
+  "name": "Axiom.Utils.Mnist",
+  "version": "1.0.0",
+  "description": "AXIOM-only BCL MNIST IDX dataset reader: big-endian IDX3/IDX1 header parsing and validation, deterministic subsampling, 28x28 block average pooling, pixel normalization to [0,1], train/test split loading, pixel/label access and class counts.",
+  "author": "AXIOM BCL",
+  "outputType": "staticLibrary",
+  "outputName": "Axiom.Utils.Mnist",
+  "outputDirectory": "bin",
+  "targetTriple": "x86_64-pc-windows-msvc",
+  "sources": {
+    "include": [ "**/*.axm" ],
+    "exclude": [ "bin/**", "obj/**" ]
+  },
+  "exports": [
+    "mnist_parse_images",
+    "mnist_parse_labels",
+    "mnist_load_images",
+    "mnist_load_labels",
+    "mnist_load_dataset",
+    "mnist_image_pixel",
+    "mnist_image_row",
+    "mnist_label_at",
+    "mnist_class_counts",
+    "mnist_selftest"
+  ]
+}
