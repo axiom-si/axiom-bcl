@@ -1,0 +1,43 @@
+{
+  "$schema": "https://axiom-lang.local/schema/axproj-1.0.json",
+  "name": "Axiom.BCL.Plot",
+  "version": "1.0.0",
+  "description": "AXIOM-only BCL statistical plotting library built on Axiom.BCL.Graphics: multi-series scatter, line, histogram, grouped bar, pie, violin, jitter and 3D scatter plots with axes, ticks, grid, class colors, legends and SVG export.",
+  "author": "AXIOM BCL",
+  "outputType": "staticLibrary",
+  "outputName": "Axiom.BCL.Plot",
+  "outputDirectory": "bin",
+  "targetTriple": "x86_64-pc-windows-msvc",
+  "sources": {
+    "include": [ "**/*.axm" ],
+    "exclude": [ "bin/**", "obj/**" ]
+  },
+  "references": [ "../Graphics/Graphics.axproj", "../Svg/Svg.axproj" ],
+  "exports": [
+    "plot_color",
+    "plot_rgba",
+    "plot_create",
+    "plot_px",
+    "plot_py",
+    "plot_legend",
+    "plot_series_from_classes",
+    "plot_scatter_gfx",
+    "plot_scatter",
+    "plot_line_gfx",
+    "plot_line",
+    "plot_histogram_gfx",
+    "plot_histogram",
+    "plot_bar_gfx",
+    "plot_bar",
+    "plot_pie_gfx",
+    "plot_pie",
+    "plot_violin_gfx",
+    "plot_violin",
+    "plot_jitter_gfx",
+    "plot_jitter",
+    "plot_points3_from_flat",
+    "plot_scatter3d_gfx",
+    "plot_scatter3d",
+    "plot_write"
+  ]
+}
