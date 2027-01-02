@@ -1,0 +1,145 @@
+; AXIOM demo: MNIST handwritten digit classification with SIMD + parallel CNN.
+;
+; Pipeline:
+;   1. mnist_load_dataset (Axiom.Utils.Mnist) loads the IDX3/IDX1 train and test
+;      splits, 14x14 block-averaged and normalized to [0,1].
+;   2. cnn_par_shapes / cnn_par_model_init build the CNN model:
+;        input [B,14,14,1]
+;        -> valid conv2d 3x3, 8 output channels (V4 F64 SIMD over channels)
+;        -> ReLU -> 2x2 stride-2 max-pool -> flatten(288) -> dense(10) -> softmax
+;   3. cnn_par_train_epoch (SIMD + __par_for multi-threaded mini-batch SGD) trains
+;      the model and reports the mean cross-entropy loss at every epoch.
+;   4. cnn_par_predict / cnn_par_accuracy run inference on the train and test
+;      splits, reporting classification accuracy.
+;   5. plot_line (Axiom.BCL.Plot) exports the training loss curve to
+;      G:/axiom-lang/bcl/docs/mnist_cnn_loss.svg.
+;
+; Optional command line arguments:
+;   argv[0] = MNIST dataset directory
+;   argv[1] = output directory for the loss curve SVG
+;   argv[2] = train sample limit (0 = all 60,000)
+;   argv[3] = test sample limit (0 = all 10,000)
+;   argv[4] = epochs
+;   argv[5] = mini-batch size
+;   argv[6] = learning rate
+
+(use coll [vec arr len push! range])
+(use str [fmt])
+(use io [println flush!])
+(use test [assert!])
+
+(def default_data_dir Str "G:/axiom-lang/bcl/data/mnist_dataset")
+(def default_out_dir Str "G:/axiom-lang/bcl/docs")
+
+(defn arg_int (args (Vec Str)) (idx Int) (fallback Int) -> Int
+  (if (<= (len args) idx)
+      fallback
+      (match (parse_int (at args idx))
+        ((Some v) v)
+        (None fallback))))
+
+(defn cnn_demo_checks -> Bool
+  (let ((sh (cnn_par_shapes 8 8 1 3 8 2)))
+    (assert! (= (.hc sh) 6))
+    (assert! (= (.wp sh) 3))
+    (assert! (= (.flat_dim sh) 72))
+    (let ((x (Arr F64) (arr (* 32 64) 0.0))
+          (labels (Vec Int) (vec)))
+      (loop ((i 0))
+        (if (= i 32)
+            ()
+            (do
+              (let ((base (* i 64))
+                    (col (mod i 2)))
+                (loop ((r 0))
+                  (if (= r 8)
+                      ()
+                      (do
+                        (loop ((c 0))
+                          (if (= c 8)
+                              ()
+                              (do
+                                (set! (at x (+ base (+ (* r 8) c)))
+                                      (if (= c (* col 6)) 1.0 0.0))
+                                (recur (+ c 1)))))
+                        (recur (+ r 1)))))
+              (push! labels (mod i 2))
+              (recur (+ i 1)))))
+      (let ((model (cnn_par_model_init sh 42))
+            (acc0 (cnn_par_accuracy x labels 32 sh model 32)))
+        (let ((res (cnn_par_fit x labels 32 sh model 6 32 0.5 7))
+              (losses (.losses res))
+              (m2 (.model res)))
+          (assert! (< (at losses 5) (at losses 0)))
+          (assert! (> (cnn_par_accuracy x labels 32 sh m2 32) acc0)))))))
+  true)
+
+(defn main -> Int
+  (cnn_demo_checks)
+  (let ((args (command_line_args))
+        (data_dir (if (> (len args) 0) (at args 0) default_data_dir))
+        (out_dir (if (> (len args) 1) (at args 1) default_out_dir))
+        (train_limit (arg_int args 2 0))
+        (test_limit (arg_int args 3 0))
+        (epochs (arg_int args 4 5))
+        (batch (arg_int args 5 32))
+        (lr_final (if (> (len args) 6)
+                    (match (parse_f64 (at args 6))
+                      ((Some v) v)
+                      (None 0.02))
+                    0.02)))
+    (let ((sh (cnn_par_shapes 14 14 1 3 8 10))
+          (loss_path (append out_dir "/mnist_cnn_loss.svg")))
+      (let ((ds (mnist_load_dataset data_dir "train" train_limit 1 2))
+            (imgs (.imgs ds))
+            (train_labels (.labels (.labs ds)))
+            (n (.count imgs))
+            (d (* (.rows imgs) (.cols imgs)))
+            (pixels (Arr F64) (arr (* n d) 0.0)))
+        (mnist_pixels_arr imgs pixels)
+        (println (fmt "MNIST CNN: train n={} d={} epochs={} batch={} lr={}"
+                      n d epochs batch lr_final))
+        (flush!)
+        (let ((model (cnn_par_model_init sh 42))
+              (losses (Vec F64) (vec)))
+          (loop ((e 0))
+            (if (= e epochs)
+                ()
+                (do
+                  (let ((l (cnn_par_train_epoch pixels train_labels n sh model
+                                                batch lr_final (+ 42 (* e 7919)))))
+                    (push! losses l)
+                    (println (fmt "epoch {} loss={}" e l))
+                    (flush!))
+                  (recur (+ e 1)))))
+          (let ((xs (Vec F64) (vec))
+                (ys (Vec F64) (vec)))
+            (loop ((e 0))
+              (if (= e (len losses))
+                  ()
+                  (do
+                    (push! xs (toF64 e))
+                    (push! ys (at losses e))
+                    (recur (+ e 1)))))
+            (plot_line loss_path 1200.0 720.0
+                       (fmt "MNIST CNN Training Loss ({} samples, {} epochs)" n epochs)
+                       "Epoch" "Cross-entropy loss"
+                       [(PlotSeries "Training Loss" (plot_color 0) xs ys)]
+                       2.5 true)
+            (println (fmt "loss curve -> {}" loss_path))
+            (flush!))
+          (let ((train_acc (cnn_par_accuracy pixels train_labels n sh model batch)))
+            (println (fmt "inference on train split: n={} accuracy={}" n train_acc))
+            (flush!))
+          (let ((tds (mnist_load_dataset data_dir "test" test_limit 1 2))
+                (timgs (.imgs tds))
+                (test_labels (.labels (.labs tds)))
+                (tn (.count timgs)))
+            (let ((tpixels (Arr F64) (arr (* tn d) 0.0)))
+              (mnist_pixels_arr timgs tpixels)
+              (let ((test_acc (cnn_par_accuracy tpixels test_labels tn sh model batch)))
+                (println (fmt "inference on test split: n={} accuracy={}" tn test_acc))
+                (flush!))))))
+      (println "mnist cnn demo complete")
+      (flush!)
+      0)))
