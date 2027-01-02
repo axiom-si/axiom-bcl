@@ -1,0 +1,20 @@
+{
+  "$schema": "https://axiom-lang.local/schema/axproj-1.0.json",
+  "name": "MnistCnnPlot",
+  "version": "1.0.0",
+  "description": "AXIOM demo: load MNIST IDX dataset via Axiom.Utils.Mnist, train a SIMD+parallel mini-batch SGD CNN (Axiom.BCL.Cnn cnn_par kernels) on the full dataset, evaluate accuracy on the test split and export the training loss/accuracy curve chart as SVG via Axiom.BCL.Plot.",
+  "author": "AXIOM demo",
+  "outputType": "executable",
+  "outputName": "MnistCnnPlot",
+  "outputDirectory": "bin",
+  "targetTriple": "x86_64-pc-windows-msvc",
+  "sources": {
+    "include": [ "**/*.axm" ],
+    "exclude": [ "bin/**", "obj/**" ]
+  },
+  "references": [
+    "../../utils/Mnist/Mnist.axproj",
+    "../../src/Cnn/Cnn.axproj",
+    "../../src/Plot/Plot.axproj"
+  ]
+}

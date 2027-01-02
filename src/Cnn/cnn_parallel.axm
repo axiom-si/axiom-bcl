@@ -564,28 +564,10 @@
                 (if (= i bnum)
                     ()
                     (do
-                      (let ((obase (* i cls))
-                            (mx (loop ((kk 1) (m (at probsb obase)))
-                                  (if (= kk cls)
-                                      m
-                                      (recur (+ kk 1)
-                                             (max m (at probsb (+ obase kk)))))))
-                            (z (loop ((kk 0) (zz 0.0))
-                                  (if (= kk cls)
-                                      zz
-                                      (recur (+ kk 1)
-                                             (+ zz (exp (- (at probsb (+ obase kk)) mx))))))))
-                        (loop ((kk 0))
-                          (if (= kk cls)
-                              ()
-                              (do
-                                (set! (at probsb (+ obase kk))
-                                      (/ (exp (- (at probsb (+ obase kk)) mx)) z))
-                                (recur (+ kk 1)))))
+                      (let ((obase (* i cls)))
                         (let ((bj (loop ((kk 1) (bidx 0) (bv (at probsb obase)))
                                     (if (= kk cls)
                                         bidx
-                                        (recur (+ kk 1)
                                         (recur (+ kk 1)
                                                (if (> (at probsb (+ obase kk)) bv)
                                                    kk
@@ -593,6 +575,12 @@
                                                (if (> (at probsb (+ obase kk)) bv)
                                                    (at probsb (+ obase kk))
                                                    bv))))))
+                          (push! out bj)))
+                      (recur (+ i 1)))))
+              (recur (+ base bnum))))))))
+(defn cnn_par_accuracy (xs (Arr F64)) (labels (Vec Int)) (n Int)
+                        (sh CnnParShapes) (model CnnParModel)
+                        (batch Int) -> F64
   (when (< n 1)
     (trap E2017 "cnn_par_accuracy: dataset is empty"))
   (let ((pred (cnn_par_predict xs n sh model batch)))
@@ -616,19 +604,6 @@
                    (cnn_par_train_epoch xs labels n sh model
                                         batch lr (+ seed (* e 7919))))
             (recur (+ e 1)))))))
-(defn cnn_par_shuffle (idx (Vec Int)) (n Int) (seed Int) -> Unit
-  (let ((st (ref (mod seed 2147483648))))
-    (loop ((i (- n 1)))
-      (if (< i 1)
-          ()
-          (do
-            (let ((nxt (cnn_par_rng_next (at st))))
-              (set! (at st) (at nxt 0))
-              (let ((j (mod (at nxt 1) (+ i 1))))
-                (let ((tmp (at idx i)))
-                  (set! (at idx i) (at idx j))
-                  (set! (at idx j) tmp)))
-              (recur (- i 1))))))))
 
 (defn cnn_par_apply_sgd (model CnnParModel)
                           (dw (Arr F64)) (db (Arr F64))
@@ -663,7 +638,7 @@
             (set! (at (.dense_b model) i) (- (at (.dense_b model) i) (* lr (at dbd i))))
             (recur (+ i 1)))))))
 
-(defn cnn_par_backward (xb (Arr F64)) (yb (Arr F64)) (bnum Int)
+(defn cnn_par_backward (xs (Arr F64)) (yb (Arr F64)) (bnum Int)
                         (sh CnnParShapes) (model CnnParModel)
                         (convb (Arr F64)) (probsb (Arr F64))
                         (pooledb (Arr F64)) (dz (Arr F64))
@@ -683,5 +658,19 @@
     (cnn_par_dense_backward pooledb probsb dwd dbd bnum flat_dim classes)
     (cnn_par_dense_input_grad probsb (.dense_w model) pooledb bnum flat_dim classes)
     (cnn_par_unpool_relu convb pooledb dz bnum sh)
-    (cnn_par_conv_backward xb dz dw db bnum sh)
+    (cnn_par_conv_backward xs dz dw db bnum sh)
     (cnn_par_apply_sgd model dw db dwd dbd lr sh)))
+
+(defn cnn_par_shuffle (idx (Vec Int)) (n Int) (seed Int) -> Unit
+  (let ((st (ref (mod seed 2147483648))))
+    (loop ((i (- n 1)))
+      (if (< i 1)
+          ()
+          (do
+            (let ((nxt (cnn_par_rng_next (at st))))
+              (set! (at st) (at nxt 0))
+              (let ((j (mod (at nxt 1) (+ i 1))))
+                (let ((tmp (at idx i)))
+                  (set! (at idx i) (at idx j))
+                  (set! (at idx j) tmp)))
+              (recur (- i 1))))))))
