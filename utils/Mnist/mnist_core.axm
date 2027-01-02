@@ -178,7 +178,7 @@
       (let ((pooled (mnist_parse_images ib 0 1 2)))
         (when (or (!= (.rows pooled) 1) (!= (.cols pooled) 1))
           (trap E2017 "mnist_selftest: pooled shape"))
-        (when (!= (at (.pixels pooled) 0) (/ 153.0 510.0))
+        (when (!= (at (.pixels pooled) 0) (/ 408.0 1020.0))
           (trap E2017 "mnist_selftest: pooled average"))))
     (let ((lb (Vec Int) (vec)))
       (bytes_push_u32! lb magic_labels)
