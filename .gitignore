@@ -427,3 +427,4 @@ FodyWeavers.xsd
 docs/test_5k.svg
 docs/test_5k.png
 docs/mnist_umap_3d.png
+docs/mnist_cnn_loss_check.png
